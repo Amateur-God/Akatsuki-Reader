@@ -5,6 +5,7 @@ import ca.mpreg.imagedecoder.ImageDecoder
 import ca.mpreg.webgpuviewer.ImageUtil
 import ca.mpreg.webgpuviewer.renderer.Image
 import ca.mpreg.webgpuviewer.renderer.Image.Companion.invoke
+import ca.mpreg.webgpuviewer.renderer.WebGpuRenderer
 import ca.mpreg.webgpuviewer.viewer.ImagePage
 import de.stefan_oltmann.kim.Kim
 import de.stefan_oltmann.kim.android.readMetadata
@@ -576,6 +577,15 @@ internal suspend fun WebGpuViewer.decodeReaderPage(page: ViewerReaderPage, trace
         }
         // KMK <--
 
+        // KMK --> The device this upload belongs to, sampled from the renderer that performs it.
+        // A page shell has no generation of its own until it is adopted, so a viewer-local
+        // counter cannot answer this: once it has moved, every page of the session - including
+        // the ones uploaded to the replacement device - fails the gate and is thrown away.
+        // Sampling before and after the upload also catches a rebuild that lands mid-upload,
+        // where the frame stack can straddle two devices.
+        // KMK <--
+        val generationBeforeUpload = WebGpuRenderer.deviceGeneration
+
         val imagePage = if (pageCount == 1) {
             // KMK --> Nothing may be uploaded for a page nobody will draw. The metadata parse above
             // is the expensive part of a decode, and an eviction landing during it is routine - the
@@ -737,6 +747,12 @@ internal suspend fun WebGpuViewer.decodeReaderPage(page: ViewerReaderPage, trace
             ImagePage.ImageSingle(frames)
         }
 
+        // KMK --> The generation the finished image's textures belong to. `Image(...)` uploaded
+        // against whichever device was live during the block above, so this - not a page field
+        // that starts at zero - is what the adoption gate has to compare.
+        // KMK <--
+        val uploadGeneration = WebGpuRenderer.deviceGeneration
+
         // KMK --> Adopt the finished page, or free it. `Image(...)` has already uploaded a texture
         // and its mip chain by this point, and the swap below is the only thing that will ever own
         // them. When the page left the cache while it was being built - an eviction, or a split
@@ -745,56 +761,71 @@ internal suspend fun WebGpuViewer.decodeReaderPage(page: ViewerReaderPage, trace
         // per wasted split-segment decode, on a path that a split triggers by construction.
         enterPipelineStage(page, trace, PageStage.ADOPT)
         var adopted = false
+        var staleDevice = false
         var replaced: ImagePage? = null
         synchronized(lock) {
             if (pageInCache(page) && !page.isDecoded && !page.imagePage.destroyed) {
-                // Gate texture adoption against the current device generation.
-                // If the device was rebuilt, pages decoded against the old generation
-                // must not be installed on the new device — they will be stale and
-                // render as black. Reset the page and let it re-decode fresh.
-                if (page.deviceGeneration != this.deviceGeneration) {
+                // Gate texture adoption against the device that actually produced the upload.
+                // A texture made on a retired device must never be installed on the new one -
+                // it renders black - but a page decoded *after* a rebuild belongs to the new
+                // device and must adopt normally. The distinction is the generation sampled
+                // around the upload, not the page's own (never-adopted) default.
+                if (!uploadIsOnCurrentDevice(
+                        generationBeforeUpload,
+                        uploadGeneration,
+                        WebGpuRenderer.deviceGeneration,
+                    )
+                ) {
+                    // The device changed while this page was decoding. Put the shell back on a
+                    // placeholder and clear the one-shot demand so the render walk queues it
+                    // again on the live device. An ErrorPage here was terminal: the latch kept
+                    // `wantedByRender` set, so nothing ever asked for the page again and the
+                    // reader sat on a device-rebuild error until it was reopened.
                     logcat(LogPriority.WARN) {
-                        "WebGPU device generation mismatch: page=${
-                            page.page.index}, old generation=${page.deviceGeneration}, current=${
-                            this.deviceGeneration}; resetting."
+                        "WebGPU device changed during decode: page=${page.page.index}, " +
+                            "upload=$uploadGeneration (before=$generationBeforeUpload), " +
+                            "current=${WebGpuRenderer.deviceGeneration}; retrying."
                     }
+                    staleDevice = true
+                    val oldImagePage = page.imagePage
                     page.state = PageState.IDLE
                     page.decodedBytes = 0L
-                    page.imagePage = ErrorPage(this, "device rebuild", page.spreadPosition)
-                    return@synchronized
-                }
-                val oldImagePage = page.imagePage
-                page.imagePage = imagePage
-                page.deviceGeneration = this.deviceGeneration
-                noteIfLone(page)
-                page.state = PageState.IDLE
-                // The old page's cleanup waits until after the lock: it is cleanup()-bearing
-                // work held under the viewer lock, which releasePageResources is deliberately
-                // lock-free to avoid. The swap above has already published the new page to
-                // everything reading page.imagePage, and any snapshot that still carries the
-                // old one outlives it by design (the render path checks destroyed for exactly
-                // this), so releasing one lock-cycle late is safe and keeps the worker from
-                // stalling every other shell's bookkeeping behind a page's own monitor.
-                replaced = oldImagePage
-                val decodedSingle = page.imagePage as? ImagePage.ImageSingle
-                if (decodedSingle != null) {
-                    // KMK -->
-                    // A device whose tile path presents as a black page uses the direct draw
-                    // for the whole session; see WebGpuRenderer.tileCacheUsable.
-                    if (!decodedSingle.isAnimated) {
-                        decodedSingle.highQuality = !config.fastRender &&
-                            ca.mpreg.webgpuviewer.renderer.WebGpuRenderer.tileCacheUsable
+                    page.wantedByRender = false
+                    page.imagePage = ProgressPage(this, predicted = page.page.predictedImageSize)
+                    replaced = oldImagePage
+                } else {
+                    val oldImagePage = page.imagePage
+                    page.imagePage = imagePage
+                    noteIfLone(page)
+                    page.state = PageState.IDLE
+                    // The old page's cleanup waits until after the lock: it is cleanup()-bearing
+                    // work held under the viewer lock, which releasePageResources is deliberately
+                    // lock-free to avoid. The swap above has already published the new page to
+                    // everything reading page.imagePage, and any snapshot that still carries the
+                    // old one outlives it by design (the render path checks destroyed for exactly
+                    // this), so releasing one lock-cycle late is safe and keeps the worker from
+                    // stalling every other shell's bookkeeping behind a page's own monitor.
+                    replaced = oldImagePage
+                    val decodedSingle = page.imagePage as? ImagePage.ImageSingle
+                    if (decodedSingle != null) {
+                        // KMK -->
+                        // A device whose tile path presents as a black page uses the direct draw
+                        // for the whole session; see WebGpuRenderer.tileCacheUsable.
+                        if (!decodedSingle.isAnimated) {
+                            decodedSingle.highQuality = !config.fastRender &&
+                                ca.mpreg.webgpuviewer.renderer.WebGpuRenderer.tileCacheUsable
+                        }
+                        applyZoomPolicy(decodedSingle)
+                        // KMK <--
+                        // KMK --> What this page now costs, so the byte budget is a measurement
+                        // rather than an estimate. Set inside the same lock that installed the image,
+                        // because a reader that saw the new imagePage and the old zero would let the
+                        // budget admit one more oversized page than it can hold.
+                        page.decodedBytes = uploadedImageBytes(decodedSingle.width, decodedSingle.height)
+                        // KMK <--
                     }
-                    applyZoomPolicy(decodedSingle)
-                    // KMK <--
-                    // KMK --> What this page now costs, so the byte budget is a measurement
-                    // rather than an estimate. Set inside the same lock that installed the image,
-                    // because a reader that saw the new imagePage and the old zero would let the
-                    // budget admit one more oversized page than it can hold.
-                    page.decodedBytes = uploadedImageBytes(decodedSingle.width, decodedSingle.height)
-                    // KMK <--
+                    adopted = true
                 }
-                adopted = true
             } else if (pageInCache(page)) {
                 page.state = PageState.IDLE
             }
@@ -804,7 +835,15 @@ internal suspend fun WebGpuViewer.decodeReaderPage(page: ViewerReaderPage, trace
         if (!adopted) {
             page.wantedByRender = false
             imagePage.cleanup()
-            trace?.complete("not-adopted")
+            trace?.complete(if (staleDevice) "stale-device" else "not-adopted")
+            if (staleDevice) {
+                // Wake the walk so it re-demands the page now, rather than after the reader's
+                // next scroll or tap.
+                try {
+                    pager.state.invalidate()
+                } catch (_: Exception) {
+                }
+            }
             return
         }
         trace?.complete("decoded")

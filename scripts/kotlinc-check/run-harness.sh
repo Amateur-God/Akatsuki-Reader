@@ -243,6 +243,11 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
             # discriminator between a dead device and an ordinary map/buffer failure decides
             # whether the reader recovers or keeps drawing black. Pure, linked from the library.
             SOURCES+=("$REPO_ROOT/external/webgpuviewer-houri/library/src/main/java/ca/mpreg/webgpuviewer/renderer/DeviceLossSignal.kt") ;;
+        UploadGenerationHarness)
+            # The adoption gate that decides whether a finished page upload belongs to the live
+            # device. Pure, so the real rule is linked - the 2026-11-28 PowerVR report was this
+            # rule reading a page shell's default instead of the upload's device.
+            SOURCES+=("$WEBGPU_DIR/WebGpuUploadGeneration.kt") ;;
         DiagnosticsHarness)
             # The recorder's own facades are stubbed, so the run writes nothing.
             SOURCES+=("$WEBGPU_DIR/WebGpuDiagnostics.kt")

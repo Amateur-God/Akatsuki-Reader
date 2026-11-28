@@ -209,7 +209,7 @@ cannot arise on its own; it needs a queue/cache mutation, and only a few sites d
 
 The `last=<outcome>` in the log is `decodeOutcomes[pageKey]` — *how the previous decode
 ended*, not why the page is stuck. Outcomes: `no-stream`, `no-bytes`, `rejected:*`,
-`abandoned`, `not-adopted`, `loading`, `decoded`, `threw`, `unfinished` — several of them are
+`abandoned`, `not-adopted`, `stale-device`, `loading`, `decoded`, `threw`, `unfinished` — several of them are
 *normal* returns, and the worker's `finally` cannot tell a return from a throw, so every early
 return in `decodeReaderPage` completes its own trace first (`loading` = the page left for
 `startPageLoad` because bytes were not Ready; `not-adopted` = the finished image was discarded for
@@ -239,6 +239,25 @@ Symptom: one page decodes, the device is lost, and from then on every single dec
 
 `deviceGeneration` is bumped on every successful recreation. Anything caching device-bound
 objects (filters, mipmaps, the shared pineapple texture) keys on it or on `device` identity.
+**The field is `@Volatile`, and adoption is its one cross-thread reader**: the decode worker
+compares the generation sampled around its upload with the current one, so a stale read there
+would let a texture from a retired device install on the replacement.
+
+### The adoption gate samples the device, not the page
+
+A page shell has **no generation of its own until it is adopted**, so a page field defaulting to
+zero cannot answer "which device produced this texture". The 2026-11-28 PowerVR session is the
+shape: the swapchain ladder rebuilt the device mid-decode, every adoption logged
+`WebGPU device generation mismatch: page=0, old generation=0, current=1; resetting.`, and the
+reader stayed blank because the "old" generation was the shell's default. Worse, the reset
+installed an `ErrorPage` while leaving `wantedByRender` set, so the one-shot render demand never
+asked for the page again - a device-rebuild error became terminal for the rest of the session.
+
+`decodeReaderPage` now samples `WebGpuRenderer.deviceGeneration` **before the first `Image(...)`
+and after the last one**, and `uploadIsOnCurrentDevice` requires both samples and the current
+generation to agree. A page decoded after the rebuild therefore adopts; a page whose upload
+straddled or preceded the rebuild is put back on a `ProgressPage`, `wantedByRender` is cleared,
+and the render walk re-queues it on the live device. The trace outcome is `stale-device`.
 
 ### What is alive after a loss
 
@@ -1035,6 +1054,7 @@ above — a type mismatch that a compiler will not catch.
 | `Re-driving ... last=unfinished` | The worker left the page mid-flight without completing a trace. Usually cancellation. |
 | `DecodeTrace STALL` | The watchdog saw a page past its stage deadline. The worker cannot report its own stall. |
 | `Device not available` / blank pages after backgrounding | Device loss; check the recovery path above, not the page. |
+| `WebGPU device generation mismatch: page=N, old generation=0, current=1; resetting.` on every page after a rebuild, reader blank | The **old** adoption gate: it compared the page's never-adopted default (0) with a viewer counter. Every page decoded after the rebuild failed forever, and each failure installed an `ErrorPage` with `wantedByRender` still set. Fixed by sampling `WebGpuRenderer.deviceGeneration` around the upload (`uploadIsOnCurrentDevice`) and retrying with a `ProgressPage`; current builds log `WebGPU device changed during decode` + `last=stale-device` instead. |
 | `stale device-lost callback for a retired device` on the **first** loss, immediately followed by `Device lost detected during texture readback` and a SIGILL in `WebGPU-Render-T` | The stale-fire guard is comparing wrapper **identity**, not the native handle. The glue builds the callback's `GPUDevice` at dispatch time, so the live device is called stale, `deviceLost` stays false, and the readback maps a buffer on a dead device. See *DEVICE LIFECYCLE - a device loss is matched by native handle*. |
 | `tex=map failed 4: [Device] is lost.` in a session that also reports `deviceLosses=0`, `recoveries=0`, `gen=0`, `frames>0` | **The device was dead while the driver's loss callback never reached the process** (2026-11-27 PowerVR dump, Multilaser M8_4G). The readback's answer is proof — it is Dawn's message for a call made on a lost device — and it used to be spent writing `tex=` while the render loop kept presenting black frames into the dead GPU. It is now promoted to a real loss (`DeviceLossSignal.isLostDeviceMessage` → `WebGpuRenderer.noteObservedDeviceLoss`), so the app's recovery chain rebuilds the device and `resetDecodedPagesAfterDeviceLoss` re-decodes the pages; the same promotion is applied to a frame that throws a lost-device message and to a decode upload that does. The report now carries `lastLoss=<seconds>s <source>: <message>`: `callback reason=…` means the driver reported it and recovery failed (the strike path owns that), `observed: …` means no callback arrived and a native answer caught it. **If `tex=` is still the only evidence, read its `t=<ms>` stamp** — it says when the sample resolved, which separates "lost before the first page draw" from "lost at teardown". |
 | `F/libc Fatal signal 11 (SIGSEGV), ... fault addr 0x0 ... (WebGPU-Render-T)` with `Java_androidx_webgpu_GPUQueue_submit` above `submitAndRelease` in the tombstone | Device loss landed **mid-frame**: `render()` passed its entry `isAvailable` gate, then the draw suspended (tile generation), and the loss invalidated the native queue before `submitAndRelease`. Submitting on the dead handle is a null-deref inside `libwebgpu_c_bundled` that kills the process — no Kotlin exception can catch it. `render()` re-checks `isAvailable` immediately before the submit and drops the frame; the residual recheck→JNI window cannot be closed from Kotlin (UNVERIFIED how wide). Same rule as `cleanup()`: once the device is lost, nothing drives its objects. |
@@ -1235,6 +1255,15 @@ line, for instance, does not appear anywhere in the current tree.
   `WebGpuRenderer.device` keeps naming the dead device until recovery replaces it, so the
   `pineappleDevice === device` identity check cannot see the loss. `isAvailable` is the gate
   that can.
+- **A texture's device is the one that uploaded it, never the page's own default.** Page shells
+  are born without a generation and only learn one at adoption, so comparing `page.deviceGeneration`
+  with a viewer counter rejected every page decoded after a rebuild - including pages uploaded to
+  the replacement device - and the reset left an `ErrorPage` with the one-shot `wantedByRender`
+  latch set. The reader went blank for the session (PowerVR, 2026-11-28). Gate adoption on the
+  generation sampled **around the upload** from `WebGpuRenderer.deviceGeneration`, and make a
+  stale rejection retry (`ProgressPage` + `wantedByRender = false`), never an error. **Rule:
+  a generation stored on a page is a record of what was adopted, not evidence of what uploaded
+  it; a default value is never a device identity.**
 - **Never drop a spread or an `ImagePage` reference without `cleanup()`** — it owns uploaded
   textures and its tile grid. The library keys tile caches by page identity, so an abandoned
   spread keeps its whole grid resident and only a *destroyed* page sweeps it.
@@ -1461,6 +1490,7 @@ thing that runs.
 | `SpreadMathHarness` | the height-match plan (never shrinks the taller side, clamps to the upload ceiling), degenerate dimensions as noops, the rescale gate |
 | `MemoryBudgetHarness` | the tier fold (RAM, low-RAM mark, 32-bit cap), pressure thresholds and their ordering, every floor, the JXL-below-page invariant at every tier and pressure, the 4/3 mip measurement — **plus** the shared action policy: hysteresis, cadence, refresh-rate, RGB_565 and JXL-dimension rules |
 | `DeviceMemoryHarness` | the app-wide half: the same fold and ceilings as seen from `core:common`, the 48MB RGB_565 threshold, the JXL dimension cap's monotonicity, and that the fallback is a real 4GB device rather than a silent downgrade |
+| `UploadGenerationHarness` | the adoption gate: an upload wholly on the current device adopts (including generation 0 and a page decoded after a rebuild), a texture from a retired device is rejected, a rebuild that landed during the upload is rejected, and the old page-default-vs-counter comparison is pinned as the false rejection it was |
 | `ImageValidationHarness` | every signature `PageBytesValidator` accepts (JPEG/PNG/GIF/BMP/WebP/JXL/AVIF/HEIF/TIFF/ICO), dimensions where the header is cheap, the refusals it exists for (an HTML body served as a page), and that pathological headers terminate |
 | `ExifRotationHarness` | all eight orientations: dimensions, hand-computed corner pixels, and the composition identities (5∘5, 7∘7, 6∘8, 6∘6 = half turn) |
 | `ChapterPreloadGuardHarness` | one winner per key, release and re-begin, stale requeue, blank/oversized keys, the key-set cap |

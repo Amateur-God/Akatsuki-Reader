@@ -142,7 +142,7 @@ BSAN_USAGE
 }
 
 verbose=0 quiet=0 stop_only=0 fresh=0
-stall_min=10 timeout_min=0
+stall_min=${BSAN_STALL_MIN:-10} timeout_min=${BSAN_TIMEOUT_MIN:-0}
 gradle_args=()
 while [ $# -gt 0 ]; do
     case "$1" in

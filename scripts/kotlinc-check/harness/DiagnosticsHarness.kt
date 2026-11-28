@@ -138,6 +138,20 @@ fun main() {
         WebGpuDiagnostics.render()
     }.isSuccess)
 
+    // --- the live renderer state written at close ---------------------------------------------
+    // The header's surface=/gen= are the construction-time snapshot, so a report needs a second,
+    // live answer. Pinned here because it is the one line that says whether a device rebuild
+    // actually happened in the session that was just read (2026-11-28 PowerVR dump).
+    WebGpuDiagnostics.beginSession("tier=TINY surface=0x0 gen=0")
+    check("a fresh session has no close-time renderer state", WebGpuDiagnostics.render().contains("gpuAtClose=none"))
+    WebGpuDiagnostics.recordFinalGpu("surface=800x1280 configured=22 gen=1 available=true")
+    check(
+        "the close-time renderer state is reported",
+        WebGpuDiagnostics.render().contains("gpuAtClose=surface=800x1280 configured=22 gen=1 available=true"),
+    )
+    WebGpuDiagnostics.beginSession("tier=TINY")
+    check("a new session clears the previous close-time state", WebGpuDiagnostics.render().contains("gpuAtClose=none"))
+
     if (failures == 0) {
         println("ALL PASS")
     } else {

@@ -46,6 +46,15 @@
 -keep,allowoptimization class org.jsoup.** { public protected *; }
 -keep,allowoptimization class rx.** { public protected *; }
 -keep,allowoptimization class app.cash.quickjs.** { public protected *; }
+# KMK -->
+# The QuickJS native bridge (app.cash.quickjs) reads these reflectively via Class.getMethods()
+# on NovelPluginHostApi to build the __host proxy; nothing references the members in bytecode.
+# Under -keep,allowoptimization class eu.kanade.** the shrinker strips every member, leaving
+# __host empty: host.fetch/postJson/postForm/log/now become 'not a function'. Keep them.
+# See NovelPluginHostApi's KDoc. (#104 novel plugins)
+-keep class eu.kanade.tachiyomi.data.novel.NovelPluginHostApi { *; }
+-keep class eu.kanade.tachiyomi.data.novel.NovelPluginRuntime$Bridge { *; }
+# KMK <--
 -keep,allowoptimization class uy.kohesive.injekt.** { public protected *; }
 -keep,allowoptimization class com.squareup.zstd.** { public protected *; }
 

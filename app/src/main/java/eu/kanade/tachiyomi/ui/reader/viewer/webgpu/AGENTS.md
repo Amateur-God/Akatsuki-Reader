@@ -262,10 +262,13 @@ and the render walk re-queues it on the live device. The trace outcome is `stale
 ### What is alive after a loss
 
 `recoverFromDeviceLoss()` → device rebuilt → filters cleaned → swapchain rebuilt from the
-retained platform surface. The app's `deviceLostListener` then calls
-`resetDecodedPagesAfterDeviceLoss()`, which destroys **every** decoded page, clears the tile
-grids, and re-anchors on the current page. Everything device-bound is gone by design; nothing
-cached survives.
+retained platform surface. `noteRecoverySuccess()` then notifies the app's
+`deviceRecoveredListener`, which calls `resetDecodedPagesAfterDeviceLoss()` — destroys **every**
+decoded page, clears the tile grids, and re-anchors on the current page. Everything device-bound
+is gone by design; nothing cached survives. **The recovery chain itself does not reset pages**:
+that ran a second pass over the shells the first pass had just replaced, and its demand wave
+destroyed the first decode started on the new device (2026-11-28 M8_4G dump, two `Queued` bursts
+in the same second). One reset, one owner.
 
 **Recovery retries, bounded.** `recoverDeviceWithRetries` makes 3 attempts with linear backoff
 (250/500/750 ms) before giving up. A loss on a phone is usually backgrounding, and the first
@@ -315,11 +318,26 @@ recovery re-reads `deviceLost`: a surface build that fails (`VK_ERROR_NATIVE_WIN
 loses the fresh device synchronously on the loss-callback executor, and recovery used to return
 `true` for exactly that case — hiding the loop from every caller.
 
+**A recovery that left no surface is not a recovery.** `createSurface()` returns quietly when it
+cannot build one (a deferred pending surface, or dimensions below `MIN_SURFACE_DIMENSION` left
+over from a relayout), and for a long time `recoverFromDeviceLoss` returned `true` for that too:
+the app counted a recovery, reset every page, and the renderer answered `Unavailable` on every
+later frame — a blank reader with `recoveries=1`, `failedRecoveries=0`, `parks=0` and no log line
+anywhere. The 2026-11-28 M8_4G dump is the shape. Recovery now checks `surface == null` after
+`createSurface()`, logs `recovery produced no surface at WxH`, and reports failure so the ladder
+owns it; `init()`/`resize()` rebuilds the surface when real dimensions arrive, exactly as the
+"no live platform surface" branch already promises. `render()` also logs `no surface: frames cannot
+present until init()/resize() builds a swapchain` once per surface-less stretch, because the frame
+loop parks on `Unavailable` and is otherwise silent.
+
 **`DeviceRecoveredListener` for the silent successes.** The loss callback fires once, on the
 loss itself; the library's self-healing retries succeed later with no callback. The app
 registers `WebGpuRenderer.addDeviceRecoveredListener` and re-runs
 `resetDecodedPagesAfterDeviceLoss` there — a page that failed to decode *while the device was
-dead* carries an `ErrorPage` and a latched `wantedByRender` that only a fresh reset clears.
+dead* carries an `ErrorPage` and a latched `wantedByRender` that only a fresh reset clears. It is
+also the **only** reset site now: a successful `recoverFromDeviceLoss` notifies it before
+returning, so the loss chain that called the recovery must not reset again (see *What is alive
+after a loss*).
 
 **A requery must evict the segment key, not just its parent.** A split segment's slice is cached
 under its own derived key; evicting only the parent re-downloads the parent and then
@@ -382,11 +400,16 @@ What a lost device gets instead:
   `WebGpuProvider` calls `WebGpuRenderer.reinit()` before it decides the renderer is unavailable:
   the device-only rebuild needs no surface, and without it one loss confirmed during a previous
   teardown would decline every later reader for the rest of the process.
-- **The page-texture readback stays at the texture's origin on PowerVR.** Its one-shot
-  `copyTextureToBuffer` reads the centre texel everywhere else, but PowerVR's transfer engine is
-  documented to answer `VK_ERROR_OUT_OF_DEVICE_MEMORY` for copies at non-zero offsets — and that
-  error is delivered as a *lost device*. `(0, 0)` still tells a black/empty texture from one with
-  page data, and it is the one offset the driver accepts.
+- **The page-texture readback does not run on PowerVR at all.**
+  `RenderProbePolicy.textureReadbackAllowed` is false for every PowerVR description, and the
+  report says `tex=skipped (powervr: texture copies lose this device)`. The origin offset was
+  believed safe — PowerVR's transfer engine documents `VK_ERROR_OUT_OF_DEVICE_MEMORY` only for
+  copies at non-zero offsets — but the 2026-11-28 M8_4G dump shows the `(0, 0)` copy losing the
+  device too: the session's only loss lands on the exact frame the first sample resolves
+  (`tex=map failed 4: [Device] is lost. t=1752ms`), 22 ms after a page upload that finished
+  cleanly. A diagnostic that costs the session its device is worth nothing, and on this driver it
+  has never returned a texel anyway. **Rule: a measurement may never be the operation that breaks
+  the thing it measures.**
 
 ### WHY THE WEBGPU VIEWER IS NOT OFFERED — the decision, in order
 
@@ -1056,7 +1079,8 @@ above — a type mismatch that a compiler will not catch.
 | `Device not available` / blank pages after backgrounding | Device loss; check the recovery path above, not the page. |
 | `WebGPU device generation mismatch: page=N, old generation=0, current=1; resetting.` on every page after a rebuild, reader blank | The **old** adoption gate: it compared the page's never-adopted default (0) with a viewer counter. Every page decoded after the rebuild failed forever, and each failure installed an `ErrorPage` with `wantedByRender` still set. Fixed by sampling `WebGpuRenderer.deviceGeneration` around the upload (`uploadIsOnCurrentDevice`) and retrying with a `ProgressPage`; current builds log `WebGPU device changed during decode` + `last=stale-device` instead. |
 | `stale device-lost callback for a retired device` on the **first** loss, immediately followed by `Device lost detected during texture readback` and a SIGILL in `WebGPU-Render-T` | The stale-fire guard is comparing wrapper **identity**, not the native handle. The glue builds the callback's `GPUDevice` at dispatch time, so the live device is called stale, `deviceLost` stays false, and the readback maps a buffer on a dead device. See *DEVICE LIFECYCLE - a device loss is matched by native handle*. |
-| `tex=map failed 4: [Device] is lost.` in a session that also reports `deviceLosses=0`, `recoveries=0`, `gen=0`, `frames>0` | **The device was dead while the driver's loss callback never reached the process** (2026-11-27 PowerVR dump, Multilaser M8_4G). The readback's answer is proof — it is Dawn's message for a call made on a lost device — and it used to be spent writing `tex=` while the render loop kept presenting black frames into the dead GPU. It is now promoted to a real loss (`DeviceLossSignal.isLostDeviceMessage` → `WebGpuRenderer.noteObservedDeviceLoss`), so the app's recovery chain rebuilds the device and `resetDecodedPagesAfterDeviceLoss` re-decodes the pages; the same promotion is applied to a frame that throws a lost-device message and to a decode upload that does. The report now carries `lastLoss=<seconds>s <source>: <message>`: `callback reason=…` means the driver reported it and recovery failed (the strike path owns that), `observed: …` means no callback arrived and a native answer caught it. **If `tex=` is still the only evidence, read its `t=<ms>` stamp** — it says when the sample resolved, which separates "lost before the first page draw" from "lost at teardown". |
+| `tex=map failed 4: [Device] is lost.` in a session that also reports `deviceLosses=0`, `recoveries=0`, `gen=0`, `frames>0` | **The device was dead while the driver's loss callback never reached the process** (2026-11-27 PowerVR dump, Multilaser M8_4G). The readback's answer is proof — it is Dawn's message for a call made on a lost device — and it used to be spent writing `tex=` while the render loop kept presenting black frames into the dead GPU. It is now promoted to a real loss (`DeviceLossSignal.isLostDeviceMessage` → `WebGpuRenderer.noteObservedDeviceLoss`), so the app's recovery chain rebuilds the device and `resetDecodedPagesAfterDeviceLoss` re-decodes the pages; the same promotion is applied to a frame that throws a lost-device message and to a decode upload that does. The report now carries `lastLoss=<seconds>s <source>: <message>`: `callback reason=…` means the driver reported it and recovery failed (the strike path owns that), `observed: …` means no callback arrived and a native answer caught it. **If `tex=` is still the only evidence, read its `t=<ms>` stamp** — it says when the sample resolved, which separates "lost before the first page draw" from "lost at teardown". **`gen=` in the session header is not live**: the header is built once when the viewer is constructed, so it is always `gen=0, surface=0x0, configured=0`; read `gpuAtClose=` for the renderer's real state. The 2026-11-28 dump appeared to report `recoveries=1` with `gen=0` for exactly this reason. |
+| `tex=skipped (powervr: texture copies lose this device)` | **Expected on PowerVR, and the reason the 2026-11-28 M8_4G session stopped losing its device.** The readback is the one device operation that driver cannot survive; `RenderProbePolicy` gates it per adapter. Do not "restore" the sample by moving its offset — the origin copy loses the device too. |
 | `F/libc Fatal signal 11 (SIGSEGV), ... fault addr 0x0 ... (WebGPU-Render-T)` with `Java_androidx_webgpu_GPUQueue_submit` above `submitAndRelease` in the tombstone | Device loss landed **mid-frame**: `render()` passed its entry `isAvailable` gate, then the draw suspended (tile generation), and the loss invalidated the native queue before `submitAndRelease`. Submitting on the dead handle is a null-deref inside `libwebgpu_c_bundled` that kills the process — no Kotlin exception can catch it. `render()` re-checks `isAvailable` immediately before the submit and drops the frame; the residual recheck→JNI window cannot be closed from Kotlin (UNVERIFIED how wide). Same rule as `cleanup()`: once the device is lost, nothing drives its objects. |
 | `F/libc Fatal signal 6 (SIGABRT), code -1 (SI_QUEUE) ... (WebGPU-Render-T)` at `Java_androidx_webgpu_GPUQueue_submit`, preceded by a barrage of `GraphicBufferAllocator: Failed to allocate (4 x 4) layerCount 1 format 59 usage b00: 7` / `AHardwareBuffer ... failed` | **A frame landed while the window was being torn down.** `ReaderActivity` used to declare no `configChanges`, so rotating recreated the activity; it now does, so rotation is a surface resize through `WebGpuRenderer.resize()` (no teardown, no re-init — this in-flight wedge was the reason). Recreation still happens for other causes (e.g. locale change) — there, Compose's `dispatchSurfaceDestroyed` cancels the render job but does not wait for it, and the framework dismantles the window — its BufferQueue and every gralloc buffer behind the swapchain images (the format-59 BLOB failures) — as soon as the surfaceDestroyed callbacks return. A cancellation only lands at a suspension point, so a frame already past its last one (the fast tile path suspends only while generating) ran its whole `render` tail — submit and present — into that teardown, and the bundled Dawn aborted inside the submit. Fixed library-side: `ViewerSurface` registers `Surface.onDestroyed` (which runs on main *before* Compose cancels, while the framework is still holding the teardown off) and `WebGpuRenderer.detachSurface` sets a `surfaceDetached` gate plus drains the in-flight frame on the render mutex before returning. If it ever reappears, check that the destroy callback registration survived and that `render()` still gates on `surfaceDetached` at entry and at the submit. |
 | `device lost reason=1: CreateAndroidSurfaceKHR failed with VK_ERROR_NATIVE_WINDOW_IN_USE_KHR`, preceded by `BufferQueueProducer ... connect: already connected` and `vulkan: native_window_api_connect() failed` | A **second** swapchain was created on a window the old one still owned. Dawn can defer `vkDestroySurfaceKHR` past `close()`, so recovery must drop the old `GPUSurface` *and* release the retained `ANativeWindow` (`NativeWindow.release`) **before** it builds the replacement — see `recoverFromDeviceLoss`. The `SurfaceTexture-0-…` name means the TextureView path (API < 34), where the window is a `SurfaceTexture`'s BufferQueue. **If it still appears on a current build, the surface-teardown pump failed — see the landmine below.** |
@@ -1070,6 +1094,7 @@ above — a type mismatch that a compiler will not catch.
 | A field report says the reader "logs nothing" — and the user enabled **verbose logging** (Settings → Advanced) before capturing | Verbose logging wires the **OkHttp logging interceptor only** — it captures HTTP traffic and has nothing to say about a decode/render/GPU failure. The reader's own diagnostics live in logcat (`WebGpuRenderer`/`TileRenderer`/`DecodeTrace` greps, below), and the app-side degraded-session path is mirrored into the in-app file log by `WebGpuHealth.recordStrike` (xLog) since 2026-11. Do not send a user down the verbose-logging path for a render defect. |
 | A field report from a **preview/beta build** shows no Discord RPC lines at all (the external-asset converter this referred to has since been removed — Discord's external-assets API needs the *application's* token, which the app never had) | The Discord RPC port logs through **Timber**, which was planted only in debug builds — every RPC failure (including the external-asset HTTP errors behind "presence has no images") was a silent no-op outside debug. `Timber.plant` is unconditional in `App.onCreate` now. Any future Anikku-style port should assume the same: library code that logs through a facade must have that facade planted in every build type. |
 | `Evicted ch=X/i=N` → `Queued ch=X/i=N` → `Decode skipped ... cached=false` repeating every ~15 ms for the *same* page (the 2026-11-04 field log shows hundreds of cycles) | The evict↔recreate livelock: the shell was the evictor's cheapest victim *and* the render walk kept re-demanding it, so insert evicted it, the walk rebuilt it next frame, and the decode queue gained a dead entry per frame while every pop skipped it — the page never decoded and the cache never settled. Fixed twice over: `evictFarthestPage` no longer ranks wanted-undecoded shells as victims, and `queueForDecode` drops a shell that is no longer `pageInCache`. If it returns, check both halves. |
+| `Evicted ch=X/i=N state=IDLE decoded=true drawn=false` → `Queued` → a full re-decode, repeating every second or two, with `recoveries=1` and no page ever visible (2026-11-28 M8_4G) | **The renderer is not putting pages on screen, so the evictor sees every decoded page as undrawn and takes the only safe victim.** This is not an eviction-policy defect: `drawn=false` is the consequence. Check `gpuAtClose=` (does a swapchain exist, did the generation move), `lastLoss=`, and whether the frame loop is parked on `Unavailable`. A blank session that keeps decoding and evicting is the display half failing, never the cache. |
 | `Downsampled ch=X/i=N to WxH (budget N px)` + a `downsample` trace stage | Normal, not a defect: the page exceeded `Budget.maxDecodedPixels` (display-derived, tier-capped, pressure-scaled) and was resized before upload instead of eating ~600MB of GPU textures. Pages of one chapter may differ in resolution across the session as pressure moves the ceiling — that is the budget's byte-scale philosophy applied to pixels. If the same page repeatedly downsampled *and* the reader still loses the device, compare the `px<=` figure in `MemBudget` against the page's actual area. |
 | A single page draws at a few dozen pixels after surface churn (e-ink refresh-mode switches, sleep/resume, or a fast back-then-forward on a small cache) | A **degenerate-scale latch**: the surface reported 0x0 in a teardown/relayout window and one of the scale paths latched the 0.01 sentinel. Three latches existed; all closed — `resize`/`init` refuse to store sub-8px dimensions (library `WebGpuRenderer`), the page's parent-setter home init defers instead of latching (library `ImagePage`, re-applied by `attach`), and the app's `applyDoubleTapZoomPolicy` no longer reads `homeScale` from a parentless page. If a page still lands tiny, check whether `page.scale` itself holds ~0.01 and which of the three wrote it. |
 | `Transition ensureTextures clamped WxH -> W'xH'` | The device's `maxTextureDimension2D` is below 8192 (4096 on PowerVR-class Compatibility-mode adapters) and the transition cache was sized for a larger surface — now clamped so the turn renders. Before the clamp the symptom was `ensureTextures create failed` **every page turn, for the whole session**. |
@@ -1501,6 +1526,7 @@ thing that runs.
 | `WebGpuOfferHarness` | the provider's gate order: switch → health latch → renderer probe, that the probe is skipped once an earlier gate declines (it initialises the GPU device), and the precedence between all three |
 | `SwapchainRecoveryHarness` | the library's surface-recovery ladder, linked straight from `SwapchainRecoveryPolicy.kt`: the four exact boundaries, that a rung never repeats on the frames above it, the surface → device → GLES order, that a full streak reaches every step, and that a past-ceiling streak stays parked |
 | `TileCachePolicyHarness` | the cache switch and direct-path mip rule from the library: PowerVR is forced off regardless of the host request, every other adapter follows it, the chain is built to the 8px floor, and a 0.6x draw selects level 1 instead of aliasing on level 0 |
+| `RenderProbePolicyHarness` | the page-texture readback gate from the library: every PowerVR spelling (vendor, architecture, legacy Imagination) is refused, and Mali, Adreno and unknown adapters keep the sample |
 
 The WebGPU JUnit suites (`WebGpuHealthPolicyTest`, `WebGpuSessionHealthTest`,
 `WebGpuDiagnosticsDrawnTest`, `WebGpuOfferTest`, plus `BasePreferencesRendererDefaultTest` for the
@@ -1583,7 +1609,11 @@ A clean session writes nothing to the in-app log: the log is read by someone cha
 The session header carries `gpu=` — vendor, architecture, device, description and **backend**
 from `WebGpuRenderer.adapterDescription`. That backend is load-bearing for a field report: Dawn on
 Android may run Vulkan or fall back to OpenGLES, and the PowerVR failures documented above are
-Vulkan-shaped. The library's own logs go through `android.util.Log`, not the app's `logcat { }`
+Vulkan-shaped. **Everything in the header is a snapshot of the viewer at construction** — including
+`surface=` and `gen=` — so a report's `surface=0x0 configured=0 gen=0` describes the moment before
+any surface existed, not the session that was read. The close-out writes the live answer as
+`gpuAtClose=<surface/gen/available>`; read that pair together, and never infer a device rebuild
+from the header's generation. The library's own logs go through `android.util.Log`, not the app's `logcat { }`
 bus, so a dump also appends the own-process **system logcat** (`LogcatCapture.systemSnapshot`) —
 without it a phone-only report cannot carry an uncaptured validation error, a shader compile
 failure, or the adapter line at all.

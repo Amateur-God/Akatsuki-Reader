@@ -123,6 +123,12 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
         SOURCES+=("$REPO_ROOT/external/webgpuviewer-houri/library/src/main/java/ca/mpreg/webgpuviewer/renderer/TileCachePolicy.kt")
         SOURCES+=("$REPO_ROOT/external/webgpuviewer-houri/library/src/main/java/ca/mpreg/webgpuviewer/renderer/ImageMipPolicy.kt")
     fi
+    # The readback gate: a diagnostic must never be the operation that costs the session its
+    # device. PowerVR's transfer engine does exactly that (2026-11-28 M8_4G dump).
+    if [ "$NAME" = "RenderProbePolicyHarness" ]; then
+        SOURCES+=("$REPO_ROOT/external/webgpuviewer-houri/library/src/main/java/ca/mpreg/webgpuviewer/renderer/RenderProbePolicy.kt")
+        SOURCES+=("$REPO_ROOT/external/webgpuviewer-houri/library/src/main/java/ca/mpreg/webgpuviewer/renderer/TileCachePolicy.kt")
+    fi
     # The highlights model is pure but carries the framework's `@JavascriptInterface` marker on
     # its bridge; the harness gets the one-line stub rather than dragging Android in.
     if [ "$NAME" = "PlainTextHarness" ]; then

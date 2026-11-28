@@ -143,6 +143,19 @@ internal object WebGpuDiagnostics {
     private var lastBudget: String = "none"
 
     /**
+     * KMK --> The renderer's own state at close.
+     *
+     * The session header is a snapshot taken when the viewer was constructed, and it is the only
+     * place `surface=`/`gen=` appear - so in every field report those numbers describe the frame
+     * *before* the surface existed, not the session that was just read. The 2026-11-28 PowerVR dump
+     * proves how misleading that is: it closes with `recoveries=1` and `gen=0` in the same block,
+     * because `gen=` was frozen at construction while the device generation had already moved. This
+     * is the live answer, written by the viewer's close-out.
+     * KMK <--
+     */
+    private var finalGpu: String = "none"
+
+    /**
      * Opens a session. The header is built by the caller because only the viewer knows the tier,
      * the preload window and the renderer's own flags - this object deliberately knows nothing
      * about any of them.
@@ -170,6 +183,7 @@ internal object WebGpuDiagnostics {
             ladder.clear()
             budgets.clear()
             lastBudget = "none"
+            finalGpu = "none"
         }
     }
 
@@ -273,6 +287,14 @@ internal object WebGpuDiagnostics {
         }
     }
 
+    /**
+     * The renderer's live state at close - see [finalGpu]. Written by the viewer before the
+     * session record is rendered.
+     */
+    fun recordFinalGpu(description: String) {
+        synchronized(this) { finalGpu = description }
+    }
+
     fun recordPark(count: Int = 1) {
         synchronized(this) { parks += count.coerceAtLeast(0) }
     }
@@ -315,6 +337,7 @@ internal object WebGpuDiagnostics {
                 pageDrawn = pageDrawn,
                 drawnPage = drawnPage,
                 presentedFrames = presentedFrames,
+                finalGpu = finalGpu,
                 ladder = ladder.toMap(),
                 budgets = budgets.toList(),
                 lastBudget = lastBudget,
@@ -349,6 +372,11 @@ internal object WebGpuDiagnostics {
                     "failedRecoveries=${snapshot.failedRecoveries} parks=${snapshot.parks}" +
                     (if (snapshot.lastLoss == "none") "" else " lastLoss=${snapshot.lastLoss}"),
             )
+            // KMK --> The header above was captured at open; this is the renderer as it stands
+            // now, which is the half of the pair that says whether the device was ever rebuilt
+            // and whether a swapchain still exists.
+            appendLine("  gpuAtClose=${snapshot.finalGpu}")
+            // KMK <--
             if (snapshot.ladder.isNotEmpty()) {
                 appendLine("  ladder=" + snapshot.ladder.entries.joinToString(" ") { "${it.key}:${it.value}" })
             }
@@ -417,6 +445,7 @@ internal object WebGpuDiagnostics {
         val pageDrawn: Boolean,
         val drawnPage: String,
         val presentedFrames: Int,
+        val finalGpu: String,
         val ladder: Map<String, Int>,
         val budgets: List<String>,
         val lastBudget: String,

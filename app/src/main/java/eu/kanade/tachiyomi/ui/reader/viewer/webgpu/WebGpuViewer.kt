@@ -693,8 +693,17 @@ open class WebGpuViewer(
             if (!recoveryChainRunning.compareAndSet(false, true)) return@DeviceLostListener
             scope.launch {
                 try {
+                    // KMK --> The page reset is the recovered listener's job, not this chain's.
+                    // Every successful `recoverFromDeviceLoss` notifies that listener before it
+                    // returns, so resetting here as well ran `resetDecodedPagesAfterDeviceLoss`
+                    // twice: the first pass destroyed the shells the first decode of the new device
+                    // had just started on, and the second laid a fresh demand wave over it. The
+                    // 2026-11-28 M8_4G dump shows the double `Queued` burst, and on that device
+                    // the wasted decodes were the difference between a page and a placeholder for
+                    // seconds. The listener also covers the library's silent self-healing retries,
+                    // which this chain never sees.
+                    // KMK <--
                     recoverDeviceWithRetries()
-                    resetDecodedPagesAfterDeviceLoss()
                     try {
                         pager.state.invalidate()
                     } catch (_: Exception) {
@@ -1168,6 +1177,16 @@ open class WebGpuViewer(
                     .toInt()
             }.getOrDefault(0)
             WebGpuDiagnostics.recordPresentedFrames(framesThisSession)
+            // KMK --> The header was captured at open (surface 0x0, generation 0); this is the
+            // live renderer at close, which is what says whether a device rebuild actually
+            // happened and whether a swapchain still exists. Written before the session record
+            // is rendered below.
+            runCatching {
+                WebGpuDiagnostics.recordFinalGpu(
+                    pager.state.renderer.debugSummary +
+                        " available=${ca.mpreg.webgpuviewer.renderer.WebGpuRenderer.isAvailable}",
+                )
+            }
             // KMK <--
             // KMK --> The verdict is one named decision ([sessionVerdict], Android-free so
             // SessionHealthHarness asserts every branch offline), not four inline conditions.

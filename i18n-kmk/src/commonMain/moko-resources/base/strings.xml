@@ -658,6 +658,7 @@
     <!-- Novel plugins (#104) -->
     <string name="pref_novel_plugins_title">Novel plugins</string>
     <string name="pref_novel_plugins">Novel plugins</string>
+    <string name="novel_plugins_guide">Novel plugins guide</string>
     <string name="pref_novel_plugins_summary">Install JavaScript novel sources that run in a sandboxed QuickJS runtime. A plugin talks to the network only through the host, and store imports never execute at load time.</string>
     <string name="novel_plugins_import">Import plugin file</string>
     <string name="novel_plugins_import_summary">Pick a .js file with an @id/@name header. The plugin is validated but not run until you browse with it.</string>

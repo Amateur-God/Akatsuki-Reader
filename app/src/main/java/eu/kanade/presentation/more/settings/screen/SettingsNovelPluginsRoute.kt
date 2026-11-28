@@ -3,9 +3,19 @@ package eu.kanade.presentation.more.settings.screen
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults.rememberTooltipPositionProvider
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.collectAsState
@@ -15,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.navigation3.runtime.NavKey
 import eu.kanade.presentation.more.settings.Preference
 import eu.kanade.tachiyomi.data.novel.NovelPlugin
@@ -39,6 +50,29 @@ data object SettingsNovelPluginsRoute : NavKey, SearchableRoute {
     @ReadOnlyComposable
     @Composable
     override fun getTitleRes() = KMR.strings.pref_novel_plugins_title
+
+    @Composable
+    override fun RowScope.AppBarAction() {
+        val uriHandler = LocalUriHandler.current
+        val guideTitle = stringResource(KMR.strings.novel_plugins_guide)
+        TooltipBox(
+            positionProvider = rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+            tooltip = {
+                PlainTooltip {
+                    Text(guideTitle)
+                }
+            },
+            state = rememberTooltipState(),
+            focusable = false,
+        ) {
+            IconButton(onClick = { uriHandler.openUri(GUIDE_URL) }) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.HelpOutline,
+                    contentDescription = guideTitle,
+                )
+            }
+        }
+    }
 
     @Composable
     override fun getPreferences(): List<Preference> {
@@ -117,4 +151,5 @@ data object SettingsNovelPluginsRoute : NavKey, SearchableRoute {
     }
 
     private const val MAX_PLUGIN_BYTES = 2 * 1024 * 1024
+    private const val GUIDE_URL = "https://pineappletwilight.github.io/hyoukan/guide/novel-plugins/"
 }

@@ -48,6 +48,8 @@ files moved. See .github/scripts/release_notes.py.
 
 ### Improve
 
+- **Novel plugins: a help button in the app bar** opens the novel-plugin guide — installation, the sandbox's limits, using a plugin source and what a plugin author has to implement — in your browser. Long-press the **?** for its tooltip; the in-app log and store imports are unchanged.
+
 - **Per-category update intervals now inherit down the tree.** A subcategory with no interval of its own follows its parent's, and one with its own keeps it; deleting or moving a category falls back to the parent/global interval instead of silently stopping updates.
 
 - **Reader: the high-quality WebGPU renderer is now the default, and no longer withheld from low-memory devices.** It used to fall back to the standard viewer on any device below a fixed RAM class, even where WebGPU itself worked, and it was off unless you found the switch under Settings → Advanced. It is now offered wherever the device supports WebGPU and is on by default, the reader's existing memory budgeting sizes pages and tiles to the device, and a device that loses its GPU device is now recovered — including a move to the GLES backend on PowerVR — rather than being demoted to the standard viewer.

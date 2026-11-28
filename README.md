@@ -1,7 +1,7 @@
 <div align="center">
 
 <br/>
-<img src="./.github/readme-images/houri-icon.svg" width="200" height="200" alt="Houri icon"/>
+<img src="./.github/readme-images/hyoukan-icon.svg" width="200" height="200" alt="Hyoukan icon"/>
 <br/>
  <h1 align="center">Hyoukan</h1>
 
@@ -22,9 +22,13 @@ A free, open source, and bleeding edge manga & novel reader, forked from Komikku
 
 <div align="left">
 
+## Wiki
+
+[Hyoukan wiki](https://pineappletwilight.github.io/hyoukan)
+
 ## Features
 
-### Houri's unique features:
+### Hyoukan's unique features:
 - Pineapple-themed UI and branding (adaptive icon with monochrome variant).
 - **A full EPUB & novel reader** — open `.epub` files as *books*, not image strips: the publisher's own typography survives (drop caps, ruby annotations, vertical writing, tables), illustrations, stylesheets and embedded fonts are carried inside the page itself so they always render, and DRM-locked books are detected and refused instead of shown as garbage. Handles both EPUB 2 (`toc.ncx`) and EPUB 3 (`nav.xhtml`) contents, declares the charset from the file itself (Shift_JIS/EUC-JP books are not mojibake), and resolves percent-encoded and non-ASCII file names.
 - **Books live in the manga library** — an `.epub` dropped into any library folder opens as a novel. Entries are auto-detected as BOOK or COMIC from the file's own content, art-book imports keep the comic reader, and a per-entry "Render as book / Render as comic" choice survives library updates; extensions can declare their entry types through a new optional API. A book's real title, author(s), description and declared cover land in the library.
@@ -62,7 +66,7 @@ A free, open source, and bleeding edge manga & novel reader, forked from Komikku
 - **Self-updating extensions** — new versions of your extensions install in the background on a schedule you pick (6-hourly to weekly), with the Private or Shizuku installers.
 - **Private extension installer** — the only installer that needs no install permission at all, verified against the repository signing key before it is stored, and fast even on a large collection.
 - **Extension diagnostics** — failed extensions say why (icon, version, repository, failing source), with one-tap reporting and switchable error popups.
-- **FlareSolverr support** — point Houri at your own FlareSolverr instance for Cloudflare challenges, with a test action and automatic fallback to the built-in solver.
+- **FlareSolverr support** — point Hyoukan at your own FlareSolverr instance for Cloudflare challenges, with a test action and automatic fallback to the built-in solver.
 - **Reader fixes for e-ink / ereaders** — deterministic double-page height matching, corrected scaling and RTL/LTR progress bar inversion, page offset for WebGPU, and other rendering fixes.
 - **Achievements** — collectible rank system (Novice → Ultimate) with 50+ achievements, negative/shame, backlog, reading-time, daily/weekly rotating pools (with real progress bars and a library tab that puts the active ones first), per-achievement progress and animated tier gradients — and nothing unlocks until you've finished onboarding and decided to have them.
 - **WebAssembly engine for extensions** — J2V8 + WASM runtime for site WASM bundles (keygen/auth via `WebAssembly.Memory/Table`), LRU module cache and standalone fallback, used for MangaBaka auth and other site WASM.
@@ -180,7 +184,7 @@ See [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md).
 Thank you to all the people who have contributed!
 
 <a href="https://github.com/PineappleTwilight/komikku-pineapple/graphs/contributors">
-    <img src="https://contrib.rocks/image?repo=PineappleTwilight/komikku-pineapple" alt="Houri contributors" title="Houri contributors" width="800"/>
+    <img src="https://contrib.rocks/image?repo=PineappleTwilight/komikku-pineapple" alt="Hyoukan contributors" title="Hyoukan contributors" width="800"/>
 </a>
 
 ### Disclaimer

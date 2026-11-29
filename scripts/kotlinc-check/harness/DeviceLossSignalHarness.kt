@@ -73,85 +73,9 @@ fun main() {
     check("the observed reason is not a driver reason", DeviceLossSignal.REASON_OBSERVED != 0 &&
         DeviceLossSignal.REASON_OBSERVED != 1)
 
-    // --- which backend a session starts on ---------------------------------------------------
-    // The 2026-11-29 M8_4G session lost its Vulkan device during the first page upload, before any
-    // frame was presented, and kept rebuilding Vulkan: 53 generations, no image. A PowerVR session
-    // starts on the backend the swapchain ladder already proved on that device.
-    check(
-        "a PowerVR Vulkan adapter starts on GLES",
-        DeviceLossSignal.shouldPreferGlesAtStart(powerVr = true, backendIsVulkan = true),
-    )
-    check(
-        "a PowerVR session already on GLES is left alone",
-        !DeviceLossSignal.shouldPreferGlesAtStart(powerVr = true, backendIsVulkan = false),
-    )
-    check(
-        "a non-PowerVR Vulkan adapter keeps Vulkan",
-        !DeviceLossSignal.shouldPreferGlesAtStart(powerVr = false, backendIsVulkan = true),
-    )
-    check(
-        "an unknown backend is not forced",
-        !DeviceLossSignal.shouldPreferGlesAtStart(powerVr = true, backendIsVulkan = false),
-    )
-
-    // --- which backend a recovery asks for -----------------------------------------------------------
-    // PowerVR's failures are Vulkan-shaped, and the swapchain ladder has already proven Dawn's GLES
-    // backend on these devices. Rebuilding the same Vulkan path is what turns one fault into a
-    // session-long loop; moving to GLES is the way out.
-    check(
-        "an observed PowerVR fault moves the recovery to GLES",
-        DeviceLossSignal.shouldSwitchToGles(
-            powerVr = true,
-            alreadyOnGles = false,
-            reason = DeviceLossSignal.REASON_OBSERVED,
-            message = "4: [Device] is lost.",
-        ),
-    )
-    check(
-        "a PowerVR device-memory fault moves the recovery to GLES",
-        DeviceLossSignal.shouldSwitchToGles(
-            powerVr = true,
-            alreadyOnGles = false,
-            reason = 0,
-            message = "vkQueueSubmit failed with VK_ERROR_OUT_OF_DEVICE_MEMORY",
-        ),
-    )
-    check(
-        "a PowerVR device-lost callback moves the recovery to GLES",
-        DeviceLossSignal.shouldSwitchToGles(
-            powerVr = true,
-            alreadyOnGles = false,
-            reason = 0,
-            message = "VK_ERROR_DEVICE_LOST",
-        ),
-    )
-    check(
-        "a backgrounding loss keeps the current backend",
-        !DeviceLossSignal.shouldSwitchToGles(
-            powerVr = true,
-            alreadyOnGles = false,
-            reason = 0,
-            message = "Device lost",
-        ),
-    )
-    check(
-        "a non-PowerVR device keeps its backend",
-        !DeviceLossSignal.shouldSwitchToGles(
-            powerVr = false,
-            alreadyOnGles = false,
-            reason = DeviceLossSignal.REASON_OBSERVED,
-            message = "4: [Device] is lost.",
-        ),
-    )
-    check(
-        "a session already on GLES is not switched again",
-        !DeviceLossSignal.shouldSwitchToGles(
-            powerVr = true,
-            alreadyOnGles = true,
-            reason = DeviceLossSignal.REASON_OBSERVED,
-            message = "4: [Device] is lost.",
-        ),
-    )
+    // The "which backend does a PowerVR session use" assertions moved out with the rule itself:
+    // the bundled Dawn is Vulkan-only, so there is no backend to switch to. What a PowerVR device
+    // is created *with* is asserted by DriverWorkaroundPolicyHarness.
 
     // --- which loss callbacks are a late record from a retired device ---------------------------
     // The 2026-11-28 M8_4G dump made this the difference between a repaired session and a blank

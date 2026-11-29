@@ -249,6 +249,15 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
             # discriminator between a dead device and an ordinary map/buffer failure decides
             # whether the reader recovers or keeps drawing black. Pure, linked from the library.
             SOURCES+=("$REPO_ROOT/external/webgpuviewer-houri/library/src/main/java/ca/mpreg/webgpuviewer/renderer/DeviceLossSignal.kt") ;;
+        DriverWorkaroundPolicyHarness)
+            # Which Dawn toggles a device is created with. The bundled Dawn is Vulkan-only, so the
+            # old "switch PowerVR to OpenGLES" rule could never produce an adapter - the workarounds
+            # are device toggles instead (suballocation off, uploads through a blit). Pure, linked
+            # from the library with the vendor matcher it reuses.
+            SOURCES+=(
+                "$REPO_ROOT/external/webgpuviewer-houri/library/src/main/java/ca/mpreg/webgpuviewer/renderer/DriverWorkaroundPolicy.kt"
+                "$REPO_ROOT/external/webgpuviewer-houri/library/src/main/java/ca/mpreg/webgpuviewer/renderer/TileCachePolicy.kt"
+            ) ;;
         GenerationCacheHarness)
             # Every device-bound cache in the renderer follows the device generation. A cached
             # sampler/layout/pipeline from a retired device is rejected by Dawn and, on PowerVR,

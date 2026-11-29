@@ -289,16 +289,28 @@ used to stay dead until recreated even after the pressure passed. The app's
 `recoveryChainRunning` guard keeps parallel chains from stacking on top of a running one: a new
 loss while recovery is in flight is absorbed by the running chain's retries.
 
-**A device loss is matched by native handle, never by wrapper identity.** The loss callback carries
-a `GPUDevice`; the companion holds another wrapper for the same native device, and the glue builds
-the callback's wrapper at dispatch time. Comparing the two with `!==` therefore calls a **live**
-device "stale" whenever the wrappers differ. The M8_4G report (2026-11-26) is the shape: a real
-`vkQueueSubmit failed with VK_ERROR_OUT_OF_DEVICE_MEMORY` was logged as `stale device-lost callback
-for a retired device`, `deviceLost` stayed false, and the next frame's texture readback mapped a
-buffer on the dead device — SIGILL, before any Kotlin recovery could run. `WebGpuRenderer` compares
-`lost.handle` with `deviceOrNull()?.handle`, so the stale guard still ignores a genuinely retired
-device without ever swallowing the current one. **If a dump shows that "stale" line immediately
-before a device-dependent native fault, this comparison is the first thing to check.**
+**A device loss is matched by native handle, never by wrapper identity — and a handle mismatch is
+still not proof of staleness.** The loss callback carries a `GPUDevice`; the companion holds
+another wrapper for the same native device, and the glue builds the callback's wrapper at dispatch
+time. Comparing the two with `!==` therefore calls a **live** device "stale" whenever the wrappers
+differ. The M8_4G report (2026-11-26) is the shape: a real `vkQueueSubmit failed with
+VK_ERROR_OUT_OF_DEVICE_MEMORY` was logged as `stale device-lost callback for a retired device`,
+`deviceLost` stayed false, and the next frame's texture readback mapped a buffer on the dead device
+— SIGILL, before any Kotlin recovery could run. Comparing handles fixed that case, but **the
+2026-11-28 dump is the same swallow with a handle comparison in place**: generation 0 (no device
+had ever been retired), the first page upload's submit failed with the same
+`VK_ERROR_OUT_OF_DEVICE_MEMORY`, and the callback's wrapper still carried a different handle, so
+`lost.handle != deviceOrNull()?.handle` read as "retired" and the loss was dropped again. The
+session presented 75 frames into a dead swapchain, `deviceLosses=0`, `recoveries=0`, pages decoded
+and evicted, no image. The rule is now: a mismatch is staleness **only** when the handle is one this
+process actually retired (`WebGpuRenderer` records every retired handle in
+`retiredDeviceHandleSet` at `destroyRetired`) or the reason says the callback never described a live
+session (`Destroyed`, `FailedCreation`, `CallbackCancelled`); a foreign handle with a driver fault is
+accepted as the session's loss, with a warning naming both handles. The decision is pure —
+`DeviceLossSignal.isStaleDeviceLossCallback`, asserted by `DeviceLossSignalHarness` and
+`WebGpuDeviceLossCallbackTest`. **If a dump shows a "stale" line, read the `callback=`/`current=`
+handles it now carries: equal or a retired handle is the real thing, anything else is the bug this
+rule exists to prevent.**
 
 **A loss the callback never delivers is still a loss.** The native callback is the designed
 signal, and the 2026-11-27 field report is a session where it never arrived: the device was dead
@@ -1079,6 +1091,7 @@ above — a type mismatch that a compiler will not catch.
 | `Device not available` / blank pages after backgrounding | Device loss; check the recovery path above, not the page. |
 | `WebGPU device generation mismatch: page=N, old generation=0, current=1; resetting.` on every page after a rebuild, reader blank | The **old** adoption gate: it compared the page's never-adopted default (0) with a viewer counter. Every page decoded after the rebuild failed forever, and each failure installed an `ErrorPage` with `wantedByRender` still set. Fixed by sampling `WebGpuRenderer.deviceGeneration` around the upload (`uploadIsOnCurrentDevice`) and retrying with a `ProgressPage`; current builds log `WebGPU device changed during decode` + `last=stale-device` instead. |
 | `stale device-lost callback for a retired device` on the **first** loss, immediately followed by `Device lost detected during texture readback` and a SIGILL in `WebGPU-Render-T` | The stale-fire guard is comparing wrapper **identity**, not the native handle. The glue builds the callback's `GPUDevice` at dispatch time, so the live device is called stale, `deviceLost` stays false, and the readback maps a buffer on a dead device. See *DEVICE LIFECYCLE - a device loss is matched by native handle*. |
+| `stale device-lost callback for a retired device (callback=0x… current=0x… reason=1: vkQueueSubmit failed with VK_ERROR_OUT_OF_DEVICE_MEMORY …)` in a session with `gen=0`, `deviceLosses=0`, `recoveries=0`, `frames>0` and no image (2026-11-28 M8_4G) | The old handle comparison calling a **real first loss** stale - nothing had been retired, so nothing could be stale. The loss was dropped at the first page upload, every later frame presented into the dead swapchain, and pages kept decoding and evicting. Fixed: a mismatch is stale only for a handle this process retired or a non-fault reason (`DeviceLossSignal.isStaleDeviceLossCallback`). In a current dump this line with `callback=`/`current=` now means what it says - a handle from a device `destroyRetired` actually recorded. |
 | `tex=map failed 4: [Device] is lost.` in a session that also reports `deviceLosses=0`, `recoveries=0`, `gen=0`, `frames>0` | **The device was dead while the driver's loss callback never reached the process** (2026-11-27 PowerVR dump, Multilaser M8_4G). The readback's answer is proof — it is Dawn's message for a call made on a lost device — and it used to be spent writing `tex=` while the render loop kept presenting black frames into the dead GPU. It is now promoted to a real loss (`DeviceLossSignal.isLostDeviceMessage` → `WebGpuRenderer.noteObservedDeviceLoss`), so the app's recovery chain rebuilds the device and `resetDecodedPagesAfterDeviceLoss` re-decodes the pages; the same promotion is applied to a frame that throws a lost-device message and to a decode upload that does. The report now carries `lastLoss=<seconds>s <source>: <message>`: `callback reason=…` means the driver reported it and recovery failed (the strike path owns that), `observed: …` means no callback arrived and a native answer caught it. **If `tex=` is still the only evidence, read its `t=<ms>` stamp** — it says when the sample resolved, which separates "lost before the first page draw" from "lost at teardown". **`gen=` in the session header is not live**: the header is built once when the viewer is constructed, so it is always `gen=0, surface=0x0, configured=0`; read `gpuAtClose=` for the renderer's real state. The 2026-11-28 dump appeared to report `recoveries=1` with `gen=0` for exactly this reason. |
 | `tex=skipped (powervr: texture copies lose this device)` | **Expected on PowerVR, and the reason the 2026-11-28 M8_4G session stopped losing its device.** The readback is the one device operation that driver cannot survive; `RenderProbePolicy` gates it per adapter. Do not "restore" the sample by moving its offset — the origin copy loses the device too. |
 | `F/libc Fatal signal 11 (SIGSEGV), ... fault addr 0x0 ... (WebGPU-Render-T)` with `Java_androidx_webgpu_GPUQueue_submit` above `submitAndRelease` in the tombstone | Device loss landed **mid-frame**: `render()` passed its entry `isAvailable` gate, then the draw suspended (tile generation), and the loss invalidated the native queue before `submitAndRelease`. Submitting on the dead handle is a null-deref inside `libwebgpu_c_bundled` that kills the process — no Kotlin exception can catch it. `render()` re-checks `isAvailable` immediately before the submit and drops the frame; the residual recheck→JNI window cannot be closed from Kotlin (UNVERIFIED how wide). Same rule as `cleanup()`: once the device is lost, nothing drives its objects. |

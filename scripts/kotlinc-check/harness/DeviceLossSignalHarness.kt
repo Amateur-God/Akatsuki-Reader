@@ -132,6 +132,55 @@ fun main() {
         ),
     )
 
+    // --- which loss callbacks are a late record from a retired device ---------------------------
+    // The 2026-11-28 M8_4G dump made this the difference between a repaired session and a blank
+    // one: generation 0 (nothing was ever retired), `vkQueueSubmit failed with
+    // VK_ERROR_OUT_OF_DEVICE_MEMORY` on the first page upload, and the callback's wrapper carried
+    // a handle that did not match the companion's device - so a plain handle comparison called a
+    // real loss "stale ... retired device" and nothing recovered. `deviceLosses=0`, `frames=75`,
+    // no image.
+    fun stale(
+        callback: Long,
+        current: Long?,
+        retired: Set<Long> = emptySet(),
+        reason: Int = DeviceLossSignal.REASON_UNKNOWN,
+    ) = DeviceLossSignal.isStaleDeviceLossCallback(callback, current, retired, reason)
+
+    check("a callback for the live device is never stale", !stale(callback = 7, current = 7))
+    check(
+        "a foreign handle with a driver fault is this session's loss, not a stale record",
+        !stale(callback = 9, current = 7),
+    )
+    check(
+        "a foreign handle is still this session's loss when nothing was ever retired",
+        !stale(callback = 0, current = 7),
+    )
+    check(
+        "a handle this process retired is a stale record",
+        stale(callback = 9, current = 7, retired = setOf(9L)),
+    )
+    check(
+        "a retired handle with a driver fault is still stale - the record outlives the device",
+        stale(callback = 9, current = 7, retired = setOf(9L), reason = DeviceLossSignal.REASON_UNKNOWN),
+    )
+    check(
+        "a discarded device creation is not this session's loss",
+        stale(callback = 9, current = 7, reason = DeviceLossSignal.REASON_FAILED_CREATION),
+    )
+    check(
+        "a destroyed foreign device is not this session's loss",
+        stale(callback = 9, current = 7, reason = DeviceLossSignal.REASON_DESTROYED),
+    )
+    check(
+        "a cancelled callback is not this session's loss",
+        stale(callback = 9, current = 7, reason = DeviceLossSignal.REASON_CALLBACK_CANCELLED),
+    )
+    check("a callback with no current device is stale", stale(callback = 7, current = null))
+    check(
+        "the live device's own handle wins even if it were listed as retired",
+        !stale(callback = 7, current = 7, retired = setOf(7L)),
+    )
+
     if (failures == 0) {
         println("ALL PASS")
     } else {

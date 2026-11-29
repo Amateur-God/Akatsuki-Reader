@@ -243,6 +243,17 @@ objects (filters, mipmaps, the shared pineapple texture) keys on it or on `devic
 compares the generation sampled around its upload with the current one, so a stale read there
 would let a texture from a retired device install on the replacement.
 
+**Every library-side cache of a device object follows the generation, and none of them may rely
+on a hand-maintained reset list.** The 2026-11-29 M8_4G dump is the lesson: after each recovery
+the frame still used `Draw.text`'s sampler, the transition samplers and page cache, the tile
+blitter's sampler/layouts and the filter uniforms from the retired device. Dawn rejected the bind
+group (`[Sampler] is associated with [Device]`), the command buffer became invalid, and on that
+driver the failed submit lost the *replacement* device — 13 losses in 19 s with no image ever
+shown. `FormatKeyed` now clears itself when the generation moves, and `GenerationCache`
+(`renderer/GenerationCache.kt`, `GenerationCacheHarness`) does the same for single objects. Old
+handles are dropped, never destroyed. When adding a sampler, bind-group layout, pipeline layout,
+uniform buffer or query set, wrap it in one of those instead of `by lazy`.
+
 ### The adoption gate samples the device, not the page
 
 A page shell has **no generation of its own until it is adopted**, so a page field defaulting to
@@ -269,6 +280,14 @@ is gone by design; nothing cached survives. **The recovery chain itself does not
 that ran a second pass over the shells the first pass had just replaced, and its demand wave
 destroyed the first decode started on the new device (2026-11-28 M8_4G dump, two `Queued` bursts
 in the same second). One reset, one owner.
+
+**A live-device rebuild asks the host to drop its device-bound caches first.** When
+`recoverFromDeviceLoss` is about to retire a *live* device (the swapchain ladder), it runs
+`notifyBeforeDeviceRebuild()` before anything is replaced: the app releases the decoded page
+shells and the library releases its tile grids. A loss-driven recovery skips that hook, because
+the device is already dead and native teardown on it is unsafe; the loss listener and the
+recovered listener own that path instead. The two hooks have different jobs (drop before,
+rebuild after) and must both stay.
 
 **Recovery retries, bounded.** `recoverDeviceWithRetries` makes 3 attempts with linear backoff
 (250/500/750 ms) before giving up. A loss on a phone is usually backgrounding, and the first
@@ -1090,6 +1109,7 @@ above — a type mismatch that a compiler will not catch.
 | `DecodeTrace STALL` | The watchdog saw a page past its stage deadline. The worker cannot report its own stall. |
 | `Device not available` / blank pages after backgrounding | Device loss; check the recovery path above, not the page. |
 | `WebGPU device generation mismatch: page=N, old generation=0, current=1; resetting.` on every page after a rebuild, reader blank | The **old** adoption gate: it compared the page's never-adopted default (0) with a viewer counter. Every page decoded after the rebuild failed forever, and each failure installed an `ErrorPage` with `wantedByRender` still set. Fixed by sampling `WebGpuRenderer.deviceGeneration` around the upload (`uploadIsOnCurrentDevice`) and retrying with a `ProgressPage`; current builds log `WebGPU device changed during decode` + `last=stale-device` instead. |
+| `Uncaptured WebGPU error type=2: [Sampler] is associated with [Device], and cannot be used with [Device]` on every frame after a recovery, with `deviceLosses` climbing about once a second, `recoveries` equal to it and no image (2026-11-29 M8_4G) | A **device-bound cache survived the rebuild**: a text/transition/tile/filter sampler or layout from the retired device. Dawn rejects the bind group, the command buffer becomes invalid, and on PowerVR the failed submit loses the replacement device — so the recovery loop never gets a frame that draws. Every such cache now follows `WebGpuRenderer.deviceGeneration` (`FormatKeyed`, `GenerationCache`); if the row returns, find the one still using `by lazy`. |
 | `stale device-lost callback for a retired device` on the **first** loss, immediately followed by `Device lost detected during texture readback` and a SIGILL in `WebGPU-Render-T` | The stale-fire guard is comparing wrapper **identity**, not the native handle. The glue builds the callback's `GPUDevice` at dispatch time, so the live device is called stale, `deviceLost` stays false, and the readback maps a buffer on a dead device. See *DEVICE LIFECYCLE - a device loss is matched by native handle*. |
 | `stale device-lost callback for a retired device (callback=0x… current=0x… reason=1: vkQueueSubmit failed with VK_ERROR_OUT_OF_DEVICE_MEMORY …)` in a session with `gen=0`, `deviceLosses=0`, `recoveries=0`, `frames>0` and no image (2026-11-28 M8_4G) | The old handle comparison calling a **real first loss** stale - nothing had been retired, so nothing could be stale. The loss was dropped at the first page upload, every later frame presented into the dead swapchain, and pages kept decoding and evicting. Fixed: a mismatch is stale only for a handle this process retired or a non-fault reason (`DeviceLossSignal.isStaleDeviceLossCallback`). In a current dump this line with `callback=`/`current=` now means what it says - a handle from a device `destroyRetired` actually recorded. |
 | `tex=map failed 4: [Device] is lost.` in a session that also reports `deviceLosses=0`, `recoveries=0`, `gen=0`, `frames>0` | **The device was dead while the driver's loss callback never reached the process** (2026-11-27 PowerVR dump, Multilaser M8_4G). The readback's answer is proof — it is Dawn's message for a call made on a lost device — and it used to be spent writing `tex=` while the render loop kept presenting black frames into the dead GPU. It is now promoted to a real loss (`DeviceLossSignal.isLostDeviceMessage` → `WebGpuRenderer.noteObservedDeviceLoss`), so the app's recovery chain rebuilds the device and `resetDecodedPagesAfterDeviceLoss` re-decodes the pages; the same promotion is applied to a frame that throws a lost-device message and to a decode upload that does. The report now carries `lastLoss=<seconds>s <source>: <message>`: `callback reason=…` means the driver reported it and recovery failed (the strike path owns that), `observed: …` means no callback arrived and a native answer caught it. **If `tex=` is still the only evidence, read its `t=<ms>` stamp** — it says when the sample resolved, which separates "lost before the first page draw" from "lost at teardown". **`gen=` in the session header is not live**: the header is built once when the viewer is constructed, so it is always `gen=0, surface=0x0, configured=0`; read `gpuAtClose=` for the renderer's real state. The 2026-11-28 dump appeared to report `recoveries=1` with `gen=0` for exactly this reason. |
@@ -1538,7 +1558,8 @@ thing that runs.
 | `WebGpuHealthHarness` | the strike record's transitions: the threshold, the cap, the build scope (foreign and untagged counts discarded, re-tag on the next strike), the crash-surviving unclean-session marker's build scope, a clean session clearing, the reset |
 | `WebGpuOfferHarness` | the provider's gate order: switch → health latch → renderer probe, that the probe is skipped once an earlier gate declines (it initialises the GPU device), and the precedence between all three |
 | `SwapchainRecoveryHarness` | the library's surface-recovery ladder, linked straight from `SwapchainRecoveryPolicy.kt`: the four exact boundaries, that a rung never repeats on the frames above it, the surface → device → GLES order, that a full streak reaches every step, and that a past-ceiling streak stays parked |
-| `TileCachePolicyHarness` | the cache switch and direct-path mip rule from the library: PowerVR is forced off regardless of the host request, every other adapter follows it, the chain is built to the 8px floor, and a 0.6x draw selects level 1 instead of aliasing on level 0 |
+| `TileCachePolicyHarness` | the cache switch and direct-path mip rule from the library: PowerVR is forced off regardless of the host request, every other adapter follows it, the chain is built to the 8px floor, and a 0.6x draw selects level 1 instead of aliasing on level 0. Also the PowerVR-Vulkan chain rule: no mip chain on Vulkan, a full one on GLES and every other adapter |
+| `GenerationCacheHarness` | the renderer's generation-keyed device cache from the library: reuse while the device stands, a fresh object after any generation move, no stale value left behind by a throwing factory, and independence between caches |
 | `RenderProbePolicyHarness` | the page-texture readback gate from the library: every PowerVR spelling (vendor, architecture, legacy Imagination) is refused, and Mali, Adreno and unknown adapters keep the sample |
 
 The WebGPU JUnit suites (`WebGpuHealthPolicyTest`, `WebGpuSessionHealthTest`,

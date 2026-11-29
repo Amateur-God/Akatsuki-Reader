@@ -441,9 +441,14 @@ class ProgressPage(
          */
         fun destroyPineappleTexture() {
             synchronized(ProgressPage) {
-                try {
-                    pineappleTexture?.destroy()
-                } catch (_: Exception) {
+                // A texture from the retired device must be dropped, not destroyed: native
+                // teardown on a lost device is the SIGILL class the renderer's own cleanup
+                // paths avoid. The memory goes with the device.
+                if (WebGpuRenderer.isAvailable) {
+                    try {
+                        pineappleTexture?.destroy()
+                    } catch (_: Exception) {
+                    }
                 }
                 pineappleTexture = null
                 pineappleView = null

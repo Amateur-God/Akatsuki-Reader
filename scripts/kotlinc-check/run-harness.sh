@@ -249,6 +249,12 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
             # discriminator between a dead device and an ordinary map/buffer failure decides
             # whether the reader recovers or keeps drawing black. Pure, linked from the library.
             SOURCES+=("$REPO_ROOT/external/webgpuviewer-houri/library/src/main/java/ca/mpreg/webgpuviewer/renderer/DeviceLossSignal.kt") ;;
+        GenerationCacheHarness)
+            # Every device-bound cache in the renderer follows the device generation. A cached
+            # sampler/layout/pipeline from a retired device is rejected by Dawn and, on PowerVR,
+            # loses the replacement device on the submit - the 2026-11-29 M8_4G loss loop. Pure,
+            # linked from the library.
+            SOURCES+=("$REPO_ROOT/external/webgpuviewer-houri/library/src/main/java/ca/mpreg/webgpuviewer/renderer/GenerationCache.kt") ;;
         UploadGenerationHarness)
             # The adoption gate that decides whether a finished page upload belongs to the live
             # device. Pure, so the real rule is linked - the 2026-11-28 PowerVR report was this

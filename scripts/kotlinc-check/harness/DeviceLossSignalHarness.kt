@@ -73,6 +73,27 @@ fun main() {
     check("the observed reason is not a driver reason", DeviceLossSignal.REASON_OBSERVED != 0 &&
         DeviceLossSignal.REASON_OBSERVED != 1)
 
+    // --- which backend a session starts on ---------------------------------------------------
+    // The 2026-11-29 M8_4G session lost its Vulkan device during the first page upload, before any
+    // frame was presented, and kept rebuilding Vulkan: 53 generations, no image. A PowerVR session
+    // starts on the backend the swapchain ladder already proved on that device.
+    check(
+        "a PowerVR Vulkan adapter starts on GLES",
+        DeviceLossSignal.shouldPreferGlesAtStart(powerVr = true, backendIsVulkan = true),
+    )
+    check(
+        "a PowerVR session already on GLES is left alone",
+        !DeviceLossSignal.shouldPreferGlesAtStart(powerVr = true, backendIsVulkan = false),
+    )
+    check(
+        "a non-PowerVR Vulkan adapter keeps Vulkan",
+        !DeviceLossSignal.shouldPreferGlesAtStart(powerVr = false, backendIsVulkan = true),
+    )
+    check(
+        "an unknown backend is not forced",
+        !DeviceLossSignal.shouldPreferGlesAtStart(powerVr = true, backendIsVulkan = false),
+    )
+
     // --- which backend a recovery asks for -----------------------------------------------------------
     // PowerVR's failures are Vulkan-shaped, and the swapchain ladder has already proven Dawn's GLES
     // backend on these devices. Rebuilding the same Vulkan path is what turns one fault into a

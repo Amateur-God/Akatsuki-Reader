@@ -420,13 +420,22 @@ WebGPU is the standard, not an upgrade.
 
 What a lost device gets instead:
 
-- **A PowerVR device fault moves the recovery onto the GLES backend.**
-  `WebGpuRenderer.recordLostDevice` sets `preferBackend = OpenGLES` when a PowerVR adapter loses
-  its device to a Vulkan-shaped fault (`LOSS_REASON_OBSERVED`, `OUT_OF_DEVICE_MEMORY`,
-  `DEVICE_LOST`) and the session is not already on GLES. The swapchain ladder already proved Dawn's
-  GLES backend presents on these devices (`swapchain recovered after switching to the OpenGLES
-  backend`), and it does not share the Vulkan driver's transfer/memory paths. A callback loss that
-  names no fault (backgrounding, surface teardown) keeps the default backend.
+- **A PowerVR device fault moves the recovery onto the GLES backend — and a PowerVR Vulkan
+  session now starts there.** `WebGpuRenderer.recordLostDevice` sets `preferBackend = OpenGLES`
+  when a PowerVR adapter loses its device to a Vulkan-shaped fault (`LOSS_REASON_OBSERVED`,
+  `OUT_OF_DEVICE_MEMORY`, `DEVICE_LOST`) and the session is not already on GLES. The swapchain
+  ladder already proved Dawn's GLES backend presents on these devices
+  (`swapchain recovered after switching to the OpenGLES backend`), and it does not share the
+  Vulkan driver's transfer/memory paths. The 2026-11-29 M8_4G dump showed the limit of a
+  loss-time-only switch: the very first page upload lost the Vulkan device
+  (`vkQueueSubmit … VK_ERROR_OUT_OF_DEVICE_MEMORY`) before any frame presented, and every
+  rebuild asked for Vulkan again — 53 generations, `frames=0`, no image. `WebGpuRenderer`'s
+  adapter selection now applies `DeviceLossSignal.shouldPreferGlesAtStart` at `init` too: a
+  PowerVR adapter reporting `backend=Vulkan` is replaced with a GLES adapter before the first
+  page exists, with a fresh Dawn instance as the fallback when the current one cannot enumerate
+  GLES. `gpuAtClose=` now carries `backend=`, so the next report says which backend actually ran.
+  A callback loss that names no fault (backgrounding, surface teardown) does not itself switch
+  the backend, but the PowerVR start rule applies to the adapter that replaces it.
 - **A dead device from a previous session is rebuilt at the next reader open.**
   `WebGpuProvider` calls `WebGpuRenderer.reinit()` before it decides the renderer is unavailable:
   the device-only rebuild needs no surface, and without it one loss confirmed during a previous

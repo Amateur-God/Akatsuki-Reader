@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onCompletion
@@ -224,11 +225,27 @@ class ExtensionsViewModel(
 
     fun updateAllExtensions() {
         viewModelScope.launchIO {
-            state.value.items.values.flatten()
+            val pending = state.value.items.values.flatten()
                 .map { it.extension }
                 .filterIsInstance<Extension.Installed>()
                 .filter { it.hasUpdate }
-                .forEach(::updateExtension)
+            // KMK --> One at a time, with a short pause between them. This used to start every
+            // update at once: with a large catalog (300+ extensions after a Keiyoushi release)
+            // that put hundreds of downloads and PackageInstaller sessions in flight together,
+            // and the app stopped responding (#113). Each flow is drained until it reports the
+            // outcome, so one extension that fails cannot leave the queue waiting on a flow that
+            // will never emit `Installed` - the same stop condition the background worker uses.
+            pending.forEachIndexed { index, extension ->
+                if (index > 0) delay(UPDATE_ALL_PAUSE_MILLIS)
+                try {
+                    extensionManager.updateExtension(extension)
+                        .onEach { addDownloadState(extension, it) }
+                        .firstOrNull { it == InstallStep.Installed || it == InstallStep.Error }
+                } finally {
+                    removeDownloadState(extension)
+                }
+            }
+            // KMK <--
         }
     }
 
@@ -342,6 +359,11 @@ class ExtensionsViewModel(
 }
 
 typealias ItemGroups = Map<ExtensionUiModel.Header, List<ExtensionUiModel.Item>>
+
+// KMK --> Breathing room between the installs of a bulk "update all", so the UI thread and the
+// package installer get a turn between sessions (#113).
+private const val UPDATE_ALL_PAUSE_MILLIS = 300L
+// KMK <--
 
 object ExtensionUiModel {
     sealed interface Header {

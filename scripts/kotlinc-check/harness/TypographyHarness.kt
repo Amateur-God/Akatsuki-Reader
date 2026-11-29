@@ -286,21 +286,40 @@ fun main() {
     // gets the palette, and the hand-typed rule overrides it there by source order.
     val yielded = NovelTypographyCss.stylesheet(darkBg, customCssActive = true)
     checkTrue(
-        "palette colour still emitted on html/body",
-        yielded.contains("color: #ffffff !important;\n  background-color: #000000 !important;"),
+        "palette colour still emitted on html/body, without !important",
+        yielded.contains("color: #ffffff;\n  background-color: #000000 !important;"),
     )
-    checkTrue(
-        "custom css active yields the ladder colour",
-        // darkBg carries no letter-spacing, so this is the ladder block exactly as emitted.
-        yielded.contains(
-            "section, article, h1, h2, h3, h4, h5, h6 " +
-                "{ font-size: var(--kmk-font-size) !important; line-height: var(--kmk-line) !important; }",
-        ),
+    // The flow yields as a whole, not only its colour. A pasted site stylesheet describes the
+    // book's own classes - per-element sizes, its own rhythm, margins on the boxes - and every
+    // `!important` ladder rule outranks those by definition. So the ladder and the paragraph
+    // margin pair are simply not emitted while the sheet is active.
+    check(
+        "custom css active drops the element ladder",
+        yielded.contains("font-size: var(--kmk-font-size) !important; line-height: var(--kmk-line)"),
+        false,
+    )
+    check(
+        "custom css active drops the paragraph margin pair",
+        yielded.contains("margin-bottom: var(--kmk-para) !important"),
+        false,
+    )
+    check(
+        "custom css active lets a rule restyle the body's line-height",
+        yielded.contains("line-height: var(--kmk-line);"),
+        true,
     )
     check(
         "no heading colour under custom css",
         yielded.contains("h1, h2, h3, h4, h5, h6 { color: #ffffff !important; }"),
         false,
+    )
+    // A reader who chose a family must not lose it to a publisher rule, so it stays `!important`
+    // without custom CSS; with the sheet active their own rule has to be able to win.
+    check(
+        "custom css active drops the important from the family",
+        NovelTypographyCss.stylesheet(NovelTypography(fontFamily = "Georgia"), customCssActive = true)
+            .contains("font-family: Georgia;"),
+        true,
     )
     // With the sheet inactive the ladder is intact — the reason it exists, a publisher rule on
     // `p`, is unchanged.

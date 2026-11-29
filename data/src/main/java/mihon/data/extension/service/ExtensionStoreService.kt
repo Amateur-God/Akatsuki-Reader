@@ -17,10 +17,12 @@ import mihon.data.extension.model.NetworkLegacyExtension
 import mihon.data.extension.model.NetworkLegacyExtensionRepo
 import mihon.data.extension.model.toAvailableExtensions
 import mihon.domain.extension.model.ExtensionStore
+import okhttp3.Response
 import okio.BufferedSource
 import okio.buffer
 import okio.gzip
 import tachiyomi.core.common.util.system.logcat
+import java.io.IOException
 import kotlin.coroutines.cancellation.CancellationException
 
 @Inject
@@ -35,7 +37,7 @@ class ExtensionStoreService(
         return try {
             // KMK -->
             val store = network.client.newCall(GET(updatedIndexUrl)).awaitSuccess().use { response ->
-                val source = response.body.source().decompressIfGzipped()
+                val source = response.bodySource()
                 // KMK <--
                 val networkStore = when (source.peek().readByte()) {
                     // "[..."
@@ -45,7 +47,7 @@ class ExtensionStoreService(
                         }
                         updatedIndexUrl = indexUrl.replace("/index.min.json", "/repo.json")
                         network.client.newCall(GET(updatedIndexUrl)).awaitSuccess().use {
-                            json.decodeFromBufferedSource<NetworkLegacyExtensionRepo>(it.body.source())
+                            json.decodeFromBufferedSource<NetworkLegacyExtensionRepo>(it.bodySource())
                         }
                     }
                     // "{..."
@@ -57,7 +59,9 @@ class ExtensionStoreService(
                         // KMK <--
                         json.decodeFromBufferedSource<NetworkExtensionStore>(source)
                     }
-                    else -> protoBuf.decodeFromByteArray<NetworkExtensionStore>(source.readBoundedByteArray())
+                    else -> protoBuf.decodeFromByteArray<NetworkExtensionStore>(
+                        source.readBoundedByteArray(MAX_DECOMPRESSED_BYTES),
+                    )
                 }
 
                 if (networkStore is NetworkLegacyExtensionRepo && networkStore.indexV2 != null) {
@@ -82,13 +86,13 @@ class ExtensionStoreService(
             val extensions = if (store.extensionListUrl != null) {
                 // KMK -->
                 network.client.newCall(GET(store.extensionListUrl!!)).awaitSuccess().use { response ->
-                    val source = response.body.source().decompressIfGzipped()
+                    val source = response.bodySource()
                     // KMK <--
                     when (source.peek().readByte()) {
                         // "{..."
                         0x7B.toByte() -> json.decodeFromBufferedSource<NetworkExtensionStore.ExtensionList>(source)
                         else -> protoBuf.decodeFromByteArray<NetworkExtensionStore.ExtensionList>(
-                            source.readBoundedByteArray(),
+                            source.readBoundedByteArray(MAX_DECOMPRESSED_BYTES),
                         )
                     }
                         .toAvailableExtensions(store)
@@ -96,12 +100,14 @@ class ExtensionStoreService(
             } else if (!store.isLegacy) {
                 // KMK -->
                 network.client.newCall(GET(store.indexUrl)).awaitSuccess().use { response ->
-                    val source = response.body.source().decompressIfGzipped()
+                    val source = response.bodySource()
                     // KMK <--
                     when (source.peek().readByte()) {
                         // "{..."
                         0x7B.toByte() -> json.decodeFromBufferedSource<NetworkExtensionStore>(source)
-                        else -> protoBuf.decodeFromByteArray<NetworkExtensionStore>(source.readBoundedByteArray())
+                        else -> protoBuf.decodeFromByteArray<NetworkExtensionStore>(
+                            source.readBoundedByteArray(MAX_DECOMPRESSED_BYTES),
+                        )
                     }
                         .extensionList!!
                         .toAvailableExtensions(store)
@@ -110,7 +116,7 @@ class ExtensionStoreService(
                 val storeBaseUrl = store.indexUrl.removeSuffix("/repo.json")
                 // KMK -->
                 network.client.newCall(GET("$storeBaseUrl/index.min.json")).awaitSuccess().use { response ->
-                    val source = response.body.source()
+                    val source = response.bodySource()
                     // KMK <--
                     json.decodeFromBufferedSource<List<NetworkLegacyExtension>>(source)
                         .map { it.toAvailableExtension(store, storeBaseUrl) }
@@ -124,10 +130,31 @@ class ExtensionStoreService(
         }
     }
 
+    /**
+     * The response body, decompressed when gzipped, capped on both sides (#114).
+     *
+     * The declared `Content-Length` is checked first so an oversized body is refused before it is
+     * downloaded; the streamed cap is what actually enforces the limit, because a missing length
+     * reads as -1 and a server is free to lie. The cap is applied to the *decompressed* stream so
+     * a small gzipped index cannot expand past it while a decoder reads it to the end.
+     */
+    private fun Response.bodySource(): BufferedSource {
+        val declared = body.contentLength()
+        if (declared > MAX_COMPRESSED_BYTES) {
+            throw IOException("Extension index too large: declared ${declared}B exceeds $MAX_COMPRESSED_BYTES")
+        }
+        return body.source()
+            .withByteLimit(MAX_COMPRESSED_BYTES)
+            .decompressIfGzipped()
+            .withByteLimit(MAX_DECOMPRESSED_BYTES)
+    }
+
     private fun BufferedSource.decompressIfGzipped(): BufferedSource {
         val isGzip = peek().use { peeked ->
             try {
-                peeked.readShort().toInt() == 0x1f8b
+                // readShort() is signed; mask before comparing so the magic is a byte pair rather
+                // than a value that happens to stay positive.
+                (peeked.readShort().toInt() and 0xFFFF) == 0x1f8b
             } catch (_: Exception) {
                 false
             }

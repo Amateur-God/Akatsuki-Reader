@@ -30,6 +30,17 @@ package eu.kanade.tachiyomi.ui.reader.viewer.novel
  * dark plate came out as black on black. Deriving the foreground from the background is the fix, and
  * it is deliberately the only colour logic here — the alternative, guessing a "best" text colour for
  * every book, is what turned a missing rule into a wrong one.
+ *
+ * ### Custom CSS owns the flow
+ *
+ * A reader who pastes a stylesheet is styling the book's own classes — quote frames, system boxes,
+ * per-element sizes, a rhythm of its own — and every `!important` rule this sheet emits outranks
+ * them by definition. So while a non-blank custom sheet is active, this sheet yields the whole
+ * flow: no element ladder, no paragraph margins, no `!important` on the body's colour, line-height,
+ * tracking, alignment or family. What remains is the page frame — the base font size, the chosen
+ * background, the reader's margins and the image clamp — which a book stylesheet is not expressing.
+ * Force dark keeps its palette rewrite and its neutraliser: there the palette itself is the feature,
+ * and an unopposed publisher colour on a classed box reads as dark-on-dark.
  */
 object NovelTypographyCss {
 
@@ -69,6 +80,18 @@ object NovelTypographyCss {
         // on one of those elements then *needs* the re-assertion, or the book goes dark-on-dark.
         val reassertedColour = if (customCssActive && !forDark) null else textColor
 
+        // With custom CSS active the reader's own sheet yields the *flow* to it, not just the
+        // colour. A pasted site stylesheet is written against the book's classes - quote frames,
+        // system-message boxes, per-element font sizes - and every `!important` rule the ladder
+        // emits here outranks those by definition: `font-size` on `div` flattened the box title's
+        // `1.5em`, `line-height` on `p` flattened the site's own rhythm, and the paragraph-margin
+        // pair overwrote every `margin-top` the sheet set. The frame's own rules (the base size,
+        // the page background and margins) stay, because those are what a reader stylesheet is not
+        // trying to express. Force dark keeps the full ladder for the same reason it keeps the
+        // colour: its neutral already removed the flow's backgrounds and a publisher colour left
+        // unopposed there reads as dark-on-dark.
+        val yieldsFlow = customCssActive && !forDark
+
         return buildString {
             appendLine("/* komikku reader typography */")
             appendLine(":root {")
@@ -86,13 +109,15 @@ object NovelTypographyCss {
             appendLine("html, body {")
             appendLine("  font-size: var(--kmk-font-size) !important;")
             t.fontFamily.takeIf { it.isNotBlank() }?.let {
-                appendLine("  font-family: ${quoteFamily(it)} !important;")
+                appendLine("  font-family: ${quoteFamily(it)}${if (yieldsFlow) "" else " !important"};")
             }
-            textColor?.let { appendLine("  color: $it !important;") }
+            textColor?.let { appendLine("  color: $it${if (yieldsFlow) "" else " !important"};") }
             t.backgroundColor?.let { appendLine("  background-color: $it !important;") }
-            appendLine("  line-height: var(--kmk-line) !important;")
-            appendLine("  letter-spacing: var(--kmk-tracking) !important;")
-            t.justified?.let { appendLine("  text-align: ${if (it) "justify" else "left"} !important;") }
+            appendLine("  line-height: var(--kmk-line)${if (yieldsFlow) "" else " !important"};")
+            appendLine("  letter-spacing: var(--kmk-tracking)${if (yieldsFlow) "" else " !important"};")
+            t.justified?.let {
+                appendLine("  text-align: ${if (it) "justify" else "left"}${if (yieldsFlow) "" else " !important"};")
+            }
             t.hyphenation?.let { appendLine("  ${hyphens(it)} !important;") }
             appendLine("  ${fontSmoothing(t)} !important;")
             t.verticalWriting?.let { appendLine("  ${writingMode(it)} !important;") }
@@ -102,15 +127,18 @@ object NovelTypographyCss {
             appendLine("}")
 
             // Re-asserted on the text-bearing elements because a publisher rule on `p` or a class
-            // outranks a rule on `body` regardless of where it appears in the document. The colour
-            // re-assertion yields to active custom CSS (see [reassertedColour]); the sizing and
-            // spacing stay, because nobody restyles those page-wide through a `body` rule.
-            appendLine(elementsRule(t, reassertedColour))
+            // outranks a rule on `body` regardless of where it appears in the document. Both the
+            // colour and the sizing yield to active custom CSS (see [yieldsFlow]).
+            if (!yieldsFlow) appendLine(elementsRule(t, reassertedColour))
 
-            appendLine("p, div, blockquote, li, dd, section, article {")
-            appendLine("  margin-top: 0 !important;")
-            appendLine("  margin-bottom: var(--kmk-para) !important;")
-            appendLine("}")
+            if (!yieldsFlow) {
+                appendLine("p, div, blockquote, li, dd, section, article {")
+                appendLine("  margin-top: 0 !important;")
+                // Paragraph indent and spacing are the reader's only when they did not bring their
+                // own stylesheet: a site's `.orv_line { margin-top: … }` is exactly this rule.
+                appendLine("  margin-bottom: var(--kmk-para) !important;")
+                appendLine("}")
+            }
             // Paragraph indent is the publisher's; spacing is ours. Keeping both is what stops the
             // page looking like a wall of unindented lines - so `on` emits the indent and `off` has to
             // emit `0` rather than nothing, or a publisher that indents would keep indenting and the

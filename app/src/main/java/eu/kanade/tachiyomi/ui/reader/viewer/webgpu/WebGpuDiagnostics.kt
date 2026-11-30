@@ -377,6 +377,12 @@ internal object WebGpuDiagnostics {
             // and whether a swapchain still exists.
             appendLine("  gpuAtClose=${snapshot.finalGpu}")
             // KMK <--
+            // KMK --> The chronological GPU operation trace: which submit died, with its
+            // parameters, and the native memory the process was holding. Bounded ring, so this is
+            // the last few seconds before close, not the whole session.
+            appendLine("  gpuTrace=")
+            append(ca.mpreg.webgpuviewer.renderer.GpuTrace.recentEvents())
+            // KMK <--
             if (snapshot.ladder.isNotEmpty()) {
                 appendLine("  ladder=" + snapshot.ladder.entries.joinToString(" ") { "${it.key}:${it.value}" })
             }

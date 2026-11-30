@@ -600,6 +600,9 @@ internal suspend fun WebGpuViewer.decodeReaderPage(page: ViewerReaderPage, trace
         }
         WebGpuUploadPace.noteUploadStarted(System.currentTimeMillis())
         // KMK <--
+        ca.mpreg.webgpuviewer.renderer.GpuTrace.mark(
+            "decode ch=${page.page.chapter.chapter.id}/i=${page.page.index} ${frameWidth}x$frameHeight",
+        )
 
         val imagePage = if (pageCount == 1) {
             // KMK --> Nothing may be uploaded for a page nobody will draw. The metadata parse above

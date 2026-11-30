@@ -1706,6 +1706,15 @@ bus, so a dump also appends the own-process **system logcat** (`LogcatCapture.sy
 without it a phone-only report cannot carry an uncaptured validation error, a shader compile
 failure, or the adapter line at all.
 
+**`gpuTrace=` is the chronological record of what the GPU was asked to do** (library `GpuTrace`,
+96-event ring): every `tex+` allocation, every `span` with its source offset, destination origin,
+write size and row strides, every `frame N acquire/submit/present`, device and surface creation,
+and any uncaptured error. It ends with live-texture accounting and the ABI + native-heap figures
+(this device is 32-bit, so address space is the other hypothesis). `recordLostDevice` logs the same
+block to logcat on a loss, and the close-out appends it, so a phone-only dump names the operation
+that died instead of inferring it from the decode stage. The harness uses a stub
+(`scripts/kotlinc-check/stubs/GpuTrace.kt`) because the real object reads `android.os.*`.
+
 The block's `frames=` is `WebGpuRenderer.presentedFrames` diffed across the session — the count of
 frames that reached `surface.present()`. It exists because `drawn=` cannot answer the question a
 black-screen report asks: `drawn` is the walk's optimistic flag (see *A strike is a session

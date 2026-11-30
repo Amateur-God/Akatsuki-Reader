@@ -54,7 +54,7 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
              -o -name 'NovelTypography.kt' -o -name 'NovelTypographyCss.kt' -o -name 'NovelProgress.kt' \
              -o -name 'NovelBuiltinFonts.kt' \
              -o -name 'NovelDocument.kt' -o -name 'NovelScrollBridge.kt' \
-             -o -name 'NovelNavigation.kt' -o -name 'NovelReaderTheme.kt' \
+             -o -name 'NovelNavigation.kt' -o -name 'NovelReaderTheme.kt' -o -name 'NovelBaseUrl.kt' \
              -o -name 'NovelContinuous.kt' -o -name 'NovelInline.kt' \
              -o -name 'NovelPageLayout.kt' \
              -o -name 'NovelPlainText.kt' -o -name 'NovelStatusLine.kt' -o -name 'NovelAutoScroll.kt' \
@@ -277,6 +277,7 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
             # The recorder's own facades are stubbed, so the run writes nothing.
             SOURCES+=("$WEBGPU_DIR/WebGpuDiagnostics.kt")
             SOURCES+=("$REPO_ROOT/scripts/kotlinc-check/stubs/RenderProbe.kt")
+            SOURCES+=("$REPO_ROOT/scripts/kotlinc-check/stubs/GpuTrace.kt")
             SOURCES+=("$REPO_ROOT/scripts/kotlinc-check/stubs/logcat/LogPriority.kt")
             SOURCES+=("$REPO_ROOT/scripts/kotlinc-check/stubs/tachiyomi/core/common/util/system/LogcatStub.kt")
             SOURCES+=("$REPO_ROOT/scripts/kotlinc-check/stubs/exh/log/XLogStub.kt") ;;
@@ -294,6 +295,30 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
             SOURCES+=("$REPO_ROOT/data/src/main/java/tachiyomi/data/BlacklistColumnAdapter.kt")
             SOURCES+=("$REPO_ROOT/scripts/kotlinc-check/stubs/app/cash/sqldelight/ColumnAdapter.kt") ;;
     esac
+
+    # Issue-specific pure-JVM checks link the same production files the app uses. Their small
+    # dependency additions stay scoped to the harness that needs them instead of raising the cost
+    # of every other one-second check.
+    FEATURE_CP=""
+    if [ "$NAME" = "NovelPluginHarness" ]; then
+        SOURCES+=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/data/novel/NovelPluginCodec.kt")
+        SOURCES+=("$REPO_ROOT/source-api/src/commonMain/kotlin/eu/kanade/tachiyomi/source/text/TextPage.kt")
+        while IFS= read -r f; do SOURCES+=("$f"); done < <(
+            find "$REPO_ROOT/source-api/src/commonMain/kotlin/eu/kanade/tachiyomi/source/model" \
+                -name 'SChapter.kt' -o -name 'SChapterImpl.kt' \
+                -o -name 'SManga.kt' -o -name 'SMangaImpl.kt' -o -name 'UpdateStrategy.kt' \
+            2>/dev/null | sort -u
+        )
+        SOURCES+=("$REPO_ROOT/core/common/src/main/kotlin/mihon/core/common/extensions/JsonObject.kt")
+        FEATURE_CP=":$COROUTINES:$(find_jar org.jetbrains.kotlinx kotlinx-serialization-json-jvm):$(find_jar org.jetbrains.kotlinx kotlinx-serialization-core-jvm)"
+    fi
+    if [ "$NAME" = "MangaBakaSearchHarness" ]; then
+        SOURCES+=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/data/track/mangabaka/MangaBakaSearchRequest.kt")
+        FEATURE_CP=":$(find_jar com.squareup.okhttp3 okhttp-jvm):$(find_jar com.squareup.okio okio-jvm)"
+    fi
+    if [ "$NAME" = "LogFilePolicyHarness" ]; then
+        SOURCES+=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/crash/CrashLogFilePolicy.kt")
+    fi
 
     # The blacklist harness drives the real JSON primitives, so the serialization runtime
     # rides both the compile and the runtime classpath for that one harness.
@@ -324,7 +349,7 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
     # A hard compile error must fail the run, not fall through to "class not found".
     # Annotations on the compile classpath: kotlinc 2.4 codegen emits nullability annotations.
     if ! java -cp "$COMPILER_CP" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
-            -no-stdlib -nowarn -cp "$STDLIB:$ANNOTATIONS$KXML_CP$MTL_CP$UPSCALE_CP$BLACKLIST_CP$RELEASE_CP" -d "$OUT/classes" "${SOURCES[@]}" "${OPF_SOURCES[@]}" "$MAIN" 2>&1 \
+            -no-stdlib -nowarn -cp "$STDLIB:$ANNOTATIONS$KXML_CP$MTL_CP$UPSCALE_CP$BLACKLIST_CP$RELEASE_CP$FEATURE_CP" -d "$OUT/classes" "${SOURCES[@]}" "${OPF_SOURCES[@]}" "$MAIN" 2>&1 \
             | grep -E 'error:' | grep -vE 'unresolved reference'; then
         :
     else
@@ -335,7 +360,7 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
     fi
 
     # Kotlin file-facade class for a top-level main() is the file name plus "Kt".
-    if java -cp "$OUT/classes:$STDLIB:$ANNOTATIONS$KXML_CP$MTL_CP$UPSCALE_CP$RUN_CP$RELEASE_CP" "${NAME}Kt" 2> "$OUT/run.err"; then
+    if java -cp "$OUT/classes:$STDLIB:$ANNOTATIONS$KXML_CP$MTL_CP$UPSCALE_CP$RUN_CP$RELEASE_CP$FEATURE_CP" "${NAME}Kt" 2> "$OUT/run.err"; then
         RAN=$((RAN + 1))
     else
         # A runtime crash must name the crash: everything above succeeds and passes silently

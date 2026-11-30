@@ -93,6 +93,10 @@ files moved. See .github/scripts/release_notes.py.
 - SyncYomi manga `version` now bumps when an entry's categories change, and no longer bumps when chapters are read (chapter progress is versioned on the chapter itself)
 
 
+### Improve
+
+- **Crash logs now name the exact GPU operation that failed.** The reader's device-loss report and the in-app log dump include a chronological trace of the last ~96 GPU operations — every texture allocation, every upload with its offset/origin/size/strides, every frame acquire/submit/present, and any validation error — plus the live texture count, the process ABI and native heap. A PowerVR "black screen" report now says which submit died instead of leaving it to be guessed.
+
 ### Fix
 
 - **WebGPU reader: PowerVR devices now run the same device configuration upstream Mihon reads normally with.** The 2026-11-29 dumps showed the Vulkan adapter losing its device on nearly every page upload (`vkQueueSubmit … VK_ERROR_OUT_OF_DEVICE_MEMORY`) — 179 losses and 179 device rebuilds in one six-minute session, on a 32-bit tablet. Two earlier answers were wrong and are gone: asking for an OpenGLES backend (the WebGPU runtime this app ships has none, so every request fell back to Vulkan and each recovery also rebuilt a Dawn instance), and a set of Dawn transfer toggles (the losses continued, and disabling resource sub-allocation spends mappings a 32-bit process does not have). The remaining difference from upstream was the `core-features-and-limits` upgrade, so PowerVR devices now stay in Compatibility mode at startup and after every rebuild, exactly as upstream runs them. The session report's `gpuAtClose=` line records `mode=`, so a future report proves which mode the device was in.

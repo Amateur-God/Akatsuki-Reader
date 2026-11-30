@@ -2,6 +2,12 @@
 -keep class eu.kanade.tachiyomi.source.online.** { public protected *; }
 -keep class eu.kanade.tachiyomi.source.** extends eu.kanade.tachiyomi.source.Source { public protected *; }
 
+# SY -->
+-keep class eu.kanade.tachiyomi.source.PagePreviewSource { public protected *; }
+-keep class eu.kanade.tachiyomi.source.PagePreviewPage { public protected *; }
+-keep class eu.kanade.tachiyomi.source.PagePreviewInfo { public protected *; }
+# SY <--
+
 # Keep ALL constructors for Filter model classes (including synthetic constructors
 # generated for Kotlin default parameters). Extensions compiled against this API
 # call these constructors directly via bytecode; R8 must not strip them.

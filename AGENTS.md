@@ -385,7 +385,7 @@ Package roots: `eu.kanade.tachiyomi.*` (legacy UI), `tachiyomi.*` (domain/data),
 
 ## Tests
 
-22 test files in 3 modules: `domain/src/test` (11), `app/src/test` (10, incl. `MigratorTest`), `yakuyomi-engine` (1).
+86 test files in 3 modules: `domain/src/test` (22), `app/src/test` (57, incl. `MigratorTest`), `yakuyomi-engine` (7).
 `data/`, presentation, and core modules have zero tests. No `androidTest`, no Robolectric.
 
 Each tested module opts in with: `testImplementation(libs.bundles.test)` (JUnit Jupiter 6 + Kotest

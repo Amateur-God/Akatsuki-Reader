@@ -1706,6 +1706,16 @@ bus, so a dump also appends the own-process **system logcat** (`LogcatCapture.sy
 without it a phone-only report cannot carry an uncaptured validation error, a shader compile
 failure, or the adapter line at all.
 
+**The root cause, found by that trace: the frame's `queue.writeBuffer` calls, not the upload.**
+The 2026-11-30 dump shows every `LOSS` immediately after a `frame N submit` and never after a
+`span`. Upstream passes placements as `var<immediate>` + `setImmediates` and requests
+`maxImmediateSize`; the fork had replaced that with uniform buffers rewritten per tile per frame,
+which this driver fails on when the queue is flushed. The renderer now uses immediates again
+(`TILE_HEADER`, `HEADER`, `MASKED_RECT_SHADER`) and requests the limit. If a future dump still
+shows losses, check for `writeBuffer frameUniform` / `writeBuffer instances` events — those are
+`TileRenderer`'s remaining queue writes (tile-cache path, disabled on PowerVR) and would be the
+next candidates.
+
 **`gpuTrace=` is the chronological record of what the GPU was asked to do** (library `GpuTrace`,
 96-event ring): every `tex+` allocation, every `span` with its source offset, destination origin,
 write size and row strides, every `frame N acquire/submit/present`, device and surface creation,

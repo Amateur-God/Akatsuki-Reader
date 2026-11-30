@@ -551,6 +551,11 @@ internal suspend fun WebGpuViewer.decodeReaderPage(page: ViewerReaderPage, trace
         )
         if (target != null) {
             val (dstW, dstH) = target
+            // KMK --> The whole decision in one line: a long-strip quality report has to show the
+            // original size, the panel width the floor was taken from, and where it landed.
+            val fromW = frameWidth
+            val fromH = frameHeight
+            // KMK <--
             traceStage(trace, "downsample", "${frameWidth}x$frameHeight -> ${dstW}x$dstH cap=$maxPixels")
             // Set before the resize is attempted: a downsample that then OOMs and uploads the
             // original is still a session that hit its pixel ceiling, which is the fact worth
@@ -568,13 +573,23 @@ internal suspend fun WebGpuViewer.decodeReaderPage(page: ViewerReaderPage, trace
                 downsampleTo = dstW to dstH
                 logcat(LogPriority.INFO) {
                     "Downsampled ch=${page.page.chapter.chapter.id}/i=${page.page.index} " +
-                        "to ${dstW}x$dstH (budget $maxPixels px)"
+                        "${fromW}x$fromH -> ${dstW}x$dstH " +
+                        "(budget $maxPixels px, displayW=${memoryBudget.displayWidthPx}, " +
+                        "fitFloor=${if (fromW > 0) memoryBudget.displayWidthPx.toFloat() / fromW else 0f})"
                 }
             } catch (e: OutOfMemoryError) {
                 System.gc()
                 logcat(LogPriority.WARN) { "Downsample OOM; uploading original resolution" }
             } catch (e: Throwable) {
                 logcat(LogPriority.WARN, e) { "Downsample failed; uploading original resolution" }
+            }
+        } else if (frameHeight > frameWidth * 2 && frameWidth.toLong() * frameHeight > maxPixels) {
+            // KMK --> The other half of that report: a long strip that kept its full width because
+            // the fit floor overrode the area cap. Without this line a pixelation complaint cannot
+            // be told apart from a downsample that never ran.
+            logcat(LogPriority.INFO) {
+                "Kept full resolution ch=${page.page.chapter.chapter.id}/i=${page.page.index} " +
+                    "${frameWidth}x$frameHeight (over $maxPixels px, fit floor ${memoryBudget.displayWidthPx}px)"
             }
         }
         // KMK <--

@@ -555,7 +555,16 @@ open class WebGpuViewer(
     open val cacheSize: Int
         get() {
             val base = 1 + preloadAhead + preloadBehind + if (isDualPageMode()) 3 else 1
-            val visible = if (isDualPageMode()) 4 else 2
+            // KMK --> The floor is the window the render walk *demands*, not the window that is
+            // merely on screen: current page, one each side, plus the transition/spread slack the
+            // base formula already budgets for. A smaller cache cannot hold that, so every new
+            // shell is evicted at birth as the cheapest idle page and rebuilt by the walk on the
+            // next frame - hundreds of evictions a second, no decode ever queued (2026-11-30
+            // M8_4G: 25s of `Evicted ch=8/i=0` at ~15ms intervals and zero decodes, which only an
+            // activity resume broke). With preload 1/1 and pressure TIGHT the old floor of 2 put
+            // the cache exactly there: base*2/3 = 2 against a 3-page demand.
+            // KMK <--
+            val visible = 1 + minOf(preloadAhead, 1) + minOf(preloadBehind, 1) + if (isDualPageMode()) 3 else 1
             return when (memoryBudget.budget().pressure) {
                 MemoryPressure.CRITICAL -> maxOf(visible, base / 3)
                 MemoryPressure.TIGHT -> maxOf(visible, base * 2 / 3)

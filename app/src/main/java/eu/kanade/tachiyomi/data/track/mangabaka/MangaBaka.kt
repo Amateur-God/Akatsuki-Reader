@@ -200,6 +200,9 @@ class MangaBaka(id: Long) : BaseTracker(id, "MangaBaka"), DeletableTracker {
         return track
     }
 
+    /** Public series art, used to enrich site-export shells whose file carries no cover field. */
+    suspend fun getSeriesCover(remoteId: Long): String? = api.getSeriesItem(remoteId)?.cover?.bestUrl()
+
     override suspend fun getMangaMetadata(track: DomainTrack): TrackMangaMetadata {
         val remote = api.getMangaDetails(track.remoteId.toInt()) ?: throw Exception("Could not find manga")
         // KMK -->

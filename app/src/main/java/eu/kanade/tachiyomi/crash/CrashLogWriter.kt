@@ -25,6 +25,10 @@ object CrashLogWriter {
     private const val FILE_PREFIX = "houri_crash_"
     private const val FILE_SUFFIX = ".log"
 
+    private fun clearableFiles(context: Context): List<File> = context.logFileDir().listFiles { f ->
+        CrashLogFilePolicy.isClearableLogFile(f.name)
+    }?.toList().orEmpty()
+
     /** Hard cap on the logcat section appended to a crash file. */
     private const val MAX_LOGCAT_BYTES = 600_000
 
@@ -64,7 +68,7 @@ object CrashLogWriter {
 
     private fun crashFiles(context: Context): List<File> {
         val files = context.logFileDir().listFiles { f ->
-            f.name.startsWith(FILE_PREFIX) && f.name.endsWith(FILE_SUFFIX)
+            CrashLogFilePolicy.isCrashLogFile(f.name)
         }
         return files?.sortedByDescending { it.lastModified() } ?: emptyList()
     }
@@ -77,7 +81,7 @@ object CrashLogWriter {
     }
 
     fun deleteAll(context: Context): Int = try {
-        crashFiles(context).count { it.delete() }
+        clearableFiles(context).count { it.delete() }
     } catch (_: Exception) {
         0
     }

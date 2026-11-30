@@ -1,10 +1,13 @@
 // Assertions for NovelDocument (the markup handed to the WebView) and NovelScrollBridge (the JS
 // contract with the loaded document). Both are deliberately Android-free, so they link directly.
 // Run via scripts/kotlinc-check/run-harness.sh document
+import eu.kanade.tachiyomi.ui.reader.viewer.novel.NovelBaseUrl
 import eu.kanade.tachiyomi.ui.reader.viewer.novel.NovelContinuous
 import eu.kanade.tachiyomi.ui.reader.viewer.novel.NovelDocument
 import eu.kanade.tachiyomi.ui.reader.viewer.novel.NovelInline
+import eu.kanade.tachiyomi.ui.reader.viewer.novel.NovelMarkup
 import eu.kanade.tachiyomi.ui.reader.viewer.novel.NovelPageLayout
+import eu.kanade.tachiyomi.ui.reader.viewer.novel.NovelPlainText
 import eu.kanade.tachiyomi.ui.reader.viewer.novel.NovelReaderTheme
 import eu.kanade.tachiyomi.ui.reader.viewer.novel.NovelScrollBridge
 import eu.kanade.tachiyomi.ui.reader.viewer.novel.NovelTypography
@@ -13,11 +16,11 @@ import mihon.core.archive.EpubArchiveUrls
 import mihon.core.archive.EpubDoctype
 import mihon.core.archive.EpubMimeSniff
 import mihon.core.archive.MAX_SEARCH_HITS
-import tachiyomi.source.local.io.LocalBookFolder
 import mihon.core.archive.descriptionTextOf
 import mihon.core.archive.indexesOf
 import mihon.core.archive.plainTextOf
 import mihon.core.archive.stripImages
+import tachiyomi.source.local.io.LocalBookFolder
 import java.io.ByteArrayInputStream
 
 private var failures = 0
@@ -83,6 +86,25 @@ fun main() {
     contains("base url emitted", built, """<base href="$BASE">""")
     checkTrue("base url ends with a slash", built.contains("""<base href="$BASE">"""))
     checkTrue("only one base tag", built.split("<base").size - 1 == 1)
+
+    // A webnovel's absolute baseHref needs no TextBaseUrlSource: the API already names the chapter.
+    // EPUB-relative paths and malformed input must still fall back to the archive origin instead of
+    // being treated as web addresses.
+    check(
+        "absolute webnovel base accepted",
+        NovelBaseUrl.webOrNull("https://example.test/books/one/chapter/2"),
+        "https://example.test/books/one/chapter/2",
+    )
+    check("insecure webnovel base accepted", NovelBaseUrl.webOrNull("http://example.test/chapter"), "http://example.test/chapter")
+    check("EPUB path is not a web base", NovelBaseUrl.webOrNull("OEBPS/Text/ch1.xhtml"), null)
+    check(
+        "archive base is not mistaken for an external web page",
+        NovelBaseUrl.webOrNull("https://book.internal/OEBPS/"),
+        "https://book.internal/OEBPS/",
+    )
+    check("blank base refused", NovelBaseUrl.webOrNull("  "), null)
+    check("hostile non-web base refused", NovelBaseUrl.webOrNull("file:///data/data/app/db"), null)
+    check("malformed base refused", NovelBaseUrl.webOrNull("https://example.test/\""), null)
 
     // A publisher's own <base> would outrank ours because the first one in the document wins.
     val withBase = NovelDocument.build(
@@ -673,6 +695,29 @@ fun main() {
     absent("empty picture removed", stripImages("<picture><img src='a.png'/></picture>"), "picture")
     absent("css image url removed", stripImages("""<div style="background:url(a.png)">x</div>"""), "a.png")
     check("a figure with a caption is left alone", stripImages("<figure><p>caption</p></figure>"), "<figure><p>caption</p></figure>")
+
+    // Show images is a render-time switch in both directions: the loader keeps the source markup, so
+    // turning it on cannot require reopening the chapter. The cache key changes with the answer.
+    val imagesOn = NovelMarkup.Settings(showImages = true, plainCleanup = NovelPlainText.Cleanup())
+    val imagesOff = imagesOn.copy(showImages = false)
+    val illustrated = "<p>Before<img src='plate.jpg'>After</p>"
+    check("images on preserves the plate", NovelMarkup.of(illustrated, false, imagesOn), illustrated)
+    check("images off strips before fetch", NovelMarkup.of(illustrated, false, imagesOff), "<p>BeforeAfter</p>")
+    check(
+        "image visibility changes cache identity",
+        NovelMarkup.cacheSuffix(false, imagesOn) == NovelMarkup.cacheSuffix(false, imagesOff),
+        false,
+    )
+    check(
+        "plain text and image transforms share one build",
+        NovelMarkup.of("Before\nhttps://cdn.example/plate.jpg", true, imagesOff).contains("<p>Before</p>"),
+        true,
+    )
+    check(
+        "plain cleanup remains in cache identity",
+        NovelMarkup.cacheSuffix(true, imagesOn).contains(imagesOn.plainCleanup.cacheToken),
+        true,
+    )
 
     // Offsets travel in stripped units, so the strip and the offset have to agree.
     val plain = plainTextOf("<p>The quick brown fox</p><img src='x.png'/><p>jumps over</p>")

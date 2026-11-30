@@ -13,9 +13,6 @@ import eu.kanade.tachiyomi.source.text.TextSearchSource
 import eu.kanade.tachiyomi.source.text.TextSource
 import eu.kanade.tachiyomi.source.text.TextTocSource
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
-import mihon.app.di.globalAppGraph
-import mihon.core.archive.stripImages
-import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.util.lang.withIOContext
 
 /**
@@ -51,16 +48,6 @@ internal class TextPageLoader(
     private val source: TextSource,
     private val chapter: Chapter,
 ) : PageLoader() {
-
-    /**
-     * Whether the reader wants a book's inline illustrations drawn.
-     *
-     * Read through the global graph rather than injected: the loader is constructed by the plugin
-     * chain, which has no injector, and this is the same preference store the reader's own typography
-     * lives in.
-     */
-    private val showImages: Preference<Boolean>
-        get() = globalAppGraph.novelTypographyPreferences.showImages
 
     /** True when the source can serve a chapter one document at a time. See [TextIncrementalSource]. */
     private val incremental: TextIncrementalSource? = source as? TextIncrementalSource
@@ -123,10 +110,9 @@ internal class TextPageLoader(
      * to callers that go through [ensureText] — which is every renderer path — and only observable to
      * a caller that reads [ReaderPage.textPage] directly, which none does.
      *
-     * The image toggle is applied where the markup is produced rather than here: a CSS rule that hid
-     * the images would still leave every plate fetched and decoded, which is the cost the setting
-     * exists to avoid. On the eager path that is immediately; on the incremental path it is in
-     * [ensureText], per document.
+     * The image toggle is applied by the novel renderer rather than here. Keeping the source markup
+     * intact means turning illustrations back on can rebuild the visible document immediately instead
+     * of requiring a chapter reload; stripping still happens before any image is fetched or decoded.
      */
     override suspend fun getPages(): List<ReaderPage> = withIOContext {
         val sChapter = sChapter
@@ -135,9 +121,7 @@ internal class TextPageLoader(
         val pages = if (incremental != null) {
             incremental.getTextPageIndex(sChapter)
         } else {
-            source.getTextPageList(sChapter).let { list ->
-                if (showImages.get()) list else list.map { it.copy(text = stripImages(it.text)) }
-            }
+            source.getTextPageList(sChapter)
         }
         loadedPages = pages
         // Seeded with the lengths already known, which on the eager path is all of them and on the
@@ -186,7 +170,7 @@ internal class TextPageLoader(
         val incremental = this@TextPageLoader.incremental ?: return@withIOContext true
         val markup = incremental.getTextPageText(sChapter, textPage) ?: return@withIOContext false
 
-        val ready = textPage.copy(text = if (showImages.get()) markup else stripImages(markup))
+        val ready = textPage.copy(text = markup)
         page.textPage = ready
         if (page.index < documentLengths.size) documentLengths[page.index] = ready.text.length
         true

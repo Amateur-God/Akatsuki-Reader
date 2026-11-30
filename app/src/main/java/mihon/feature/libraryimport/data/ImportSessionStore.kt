@@ -85,6 +85,16 @@ class ImportSessionStore(
 
     override suspend fun markPending(sessionId: String, entryId: String) = updateEntry(sessionId, entryId) { it.withPending(entryId) }
 
+    override suspend fun setEntryCover(sessionId: String, entryId: String, coverUrl: String) =
+        updateEntry(sessionId, entryId) { session ->
+            session.copy(
+                entries = session.entries.map { entry ->
+                    if (entry.id == entryId) entry.copy(coverUrl = coverUrl) else entry
+                },
+                updatedAt = System.currentTimeMillis(),
+            )
+        }
+
     private suspend fun updateEntry(
         sessionId: String,
         entryId: String,

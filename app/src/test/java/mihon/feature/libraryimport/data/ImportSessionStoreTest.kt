@@ -158,6 +158,37 @@ class ImportSessionStoreTest {
     }
 
     @Test
+    fun `a fetched cover persists without replacing entry progress`() = runTest {
+        val original = session().copy(
+            importedEntryIds = setOf("1"),
+            entries = listOf(
+                ImportEntry(id = "1", title = "One", progressChapter = 8.0),
+                ImportEntry(id = "2", title = "Two", progressChapter = 3.0),
+            ),
+        )
+        store().save(original)
+
+        val writer = store()
+        writer.setEntryCover("session-1", "2", "https://cdn.example/two.jpg")
+
+        val loaded = store().get("session-1").shouldNotBeNull()
+        loaded.entries[0].coverUrl shouldBe null
+        loaded.entries[1].coverUrl shouldBe "https://cdn.example/two.jpg"
+        loaded.entries[1].progressChapter shouldBe 3.0
+        loaded.importedEntryIds shouldBe setOf("1")
+    }
+
+    @Test
+    fun `a cover for an unknown session or entry is a no-op`() = runTest {
+        val writer = store()
+        writer.save(session())
+        writer.setEntryCover("session-1", "missing", "https://cdn.example/missing.jpg")
+        writer.setEntryCover("missing", "1", "https://cdn.example/missing.jpg")
+
+        writer.get("session-1").shouldNotBeNull().entries.all { it.coverUrl == null } shouldBe true
+    }
+
+    @Test
     fun `deleting a session removes it`() = runTest {
         val store = store()
         store.save(session())

@@ -146,10 +146,12 @@ The reader's preferences are layered on as an injected stylesheet; the document 
 | `NovelPageLayout.kt` | The book as discrete pages: the column CSS, the `KmkPaged` bridge script, and the pure parsers for its replies. Pure |
 | `NovelContinuous.kt` | The book as one continuous scroll: segment markers, the probe, append/prepend/trim/seek scripts. Pure strings |
 | `NovelInline.kt` | Rewrites a document's images and stylesheets into `data:` URIs. Pure |
+| `NovelBaseUrl.kt` | Absolute HTTP(S) `TextPage.baseHref` handling for webnovels/plugins; EPUB sources keep their own mapping. Pure |
+| `NovelMarkup.kt` | Render-time plain-text/image transforms and their inline-cache identity. Pure; this is where Show images is applied in both directions |
 | `NovelPlainText.kt` | The webnovel converter: `Kind.PLAIN` text → paragraph HTML, with Moon+'s cleanup passes; also `chunkForSpeech`, the read-aloud queue's sentence-aware chunker. Pure |
 | `NovelFootnotes.kt` | Footnote popups: the document-side click detector (capture-phase, `epub:type` + id/class conventions) and the `@JavascriptInterface` receiver |
 | `NovelAutoScroll.kt` | The continuous auto-scroll engine script (`window.KmkAutoScroll`): rAF-paced `scrollBy`, self-stops at the document's end, pauses on touch. Pure strings |
-| `NovelPageTurn.kt` | The paged turn animation: `PageTurnAnimation` + the snapshot overlay that animates the old page away over the live document |
+| `NovelPageTurnOverlay.kt` / `PageTurnAnimation.kt` | The paged turn's snapshot overlay / its Android-free animation setting and preference parser |
 | `NovelStatusLine.kt` | The status line's formatting: fields, order, missing values drop out. Pure |
 | `NovelHighlights.kt` | Highlights & selection actions: the quotation-anchored model, hand-rolled JSON (harness-safe), the re-marking/unwrapping engine script, the `selectionchange` watcher, and the `KmkHighlight` receiver. Store via `NovelTypographyPreferences.highlights` |
 | `NovelTts.kt` | The read-aloud controller over `TextToSpeech`: queues `chunkForSpeech` output, chains across documents through the viewer's advance path; Android-only |
@@ -237,13 +239,19 @@ simply omitted when null.
 specificity grounds those win over a host rule and the user's font size silently does nothing. This is
 the single most common complaint about EPUB readers.
 
-**The base URL is per document, and it is the highest-consequence detail in the folder.** It comes
-from `TextPage.baseHref` through `TextBaseUrlSource`, which for an EPUB is the *directory* the spine
-item sits in — not the archive root. With the root as the base, a document at `OEBPS/Text/ch1.xhtml`
-resolves `../styles/main.css` to `styles/main.css` instead of `OEBPS/styles/main.css`: every
-stylesheet, illustration and embedded font 404s and the book renders as bare text wearing only the
-reader's own styling. Nothing errors, which is exactly why it presents as "the reader shows nothing"
-rather than "a file is missing".
+**The base URL is per document, and it is the highest-consequence detail in the folder.** For an EPUB
+it comes from `TextPage.baseHref` through `TextBaseUrlSource`, which maps the spine item to the
+*directory* containing it — not the archive root. With the root as the base, a document at
+`OEBPS/Text/ch1.xhtml` resolves `../styles/main.css` to `styles/main.css` instead of
+`OEBPS/styles/main.css`: every stylesheet, illustration and embedded font 404s and the book renders
+as bare text wearing only the reader's own styling. Nothing errors, which is exactly why it presents
+as "the reader shows nothing" rather than "a file is missing".
+
+A webnovel or plugin needs no archive mapper: `NovelBaseUrl.webOrNull` accepts its absolute HTTP(S)
+`TextPage.baseHref` directly. `NovelPluginCodec` fills that field from the chapter URL (resolved
+against `@site` when necessary), so relative illustrations no longer fall into `book.internal`.
+Absolute `<img>` URLs still pass through untouched; a plugin document consisting solely of a
+recognised image URL becomes an `<img>`, while URLs in prose stay text.
 
 **Injected at two points, for two reasons.** `NovelDocument` puts `<base>` and the charset at the
 *top* of the head and the reader's stylesheet at the *end*. The base has to precede every element
@@ -378,7 +386,15 @@ happens to lay out today, not of the chapter, and losing it costs one lost posit
 so the first document is never painted unstyled, then observed for the rest of its life — otherwise the
 settings screen re-lays-out a book nobody reopens and the reader concludes the setting does nothing.
 The job is cancelled in `destroy()`, because the activity's scope outlives a viewer that a
-reading-mode switch has already torn down.
+reading-mode switch has already torn down. Every field in `NovelTypography` must be represented in
+`changes()` — word spacing and text outline were the two omissions that made a reopen necessary.
+
+**Show images is a live, two-way render setting, not a loader-time deletion.** `TextPageLoader` keeps
+the source markup intact. `NovelMarkup` strips illustrations before the inliner can fetch them when
+the switch is off, and its cache suffix includes the switch plus the plain-text cleanup token. A
+separate viewer subscription re-renders the open document at the same fraction when it changes, so
+turning images back on does not re-fetch the chapter or require reopening it. The `DocumentHarness`
+covers both markup answers and the cache identity; `NovelPreferenceHarness` covers live settings.
 
 **The general reader theme's background reaches the book, through the appearance tab's value.** The
 novel viewer merges `readerTheme`'s colour into the typography it applies: a dark theme (black, gray,

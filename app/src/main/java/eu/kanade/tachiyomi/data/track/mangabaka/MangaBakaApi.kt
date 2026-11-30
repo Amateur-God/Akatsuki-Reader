@@ -179,12 +179,9 @@ class MangaBakaApi(
 
     suspend fun search(search: String): List<TrackSearch> {
         return withIOContext {
-            val url = "$API_BASE_URL/v1/series/search".toUri().buildUpon()
-                .appendQueryParameter("q", search)
-                .appendQueryParameter("type_not", "novel")
-                .build()
+            val url = mangaBakaSearchUrl("$API_BASE_URL/v1/series/search", search)
             with(json) {
-                client.newCall(GET(url.toString()))
+                client.newCall(GET(url))
                     .awaitSuccess()
                     .parseAs<MangaBakaSearchResult>()
                     .data

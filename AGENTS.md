@@ -72,7 +72,7 @@ a missing `mockk-core`/`mockk-dsl`/`mockk-agent-api` jar in the spec list.
 
 `run-harness.sh` is the half that asserts behaviour rather than compilability: one `*Harness.kt` per
 subject in `scripts/kotlinc-check/harness/`, each linking the *real* project source (never a copy)
-and printing `ok:`/`FAIL:` per case. 19 harnesses at the time of writing, covering the archive and
+and printing `ok:`/`FAIL:` per case. 40 harnesses at the time of writing, covering the archive and
 novel readers, the MTL and upscale spines, and — since the WebGPU reader's policy was extracted into
 Android-free files — its decode priority, stuck ladder, spread geometry, memory budget, image-header
 validation, EXIF rotation, chapter-preload guard, continuous column width and session diagnostics.
@@ -233,7 +233,7 @@ The clean `tachiyomi.*` root does **not** live in `app/` — it lives in the ded
 
 ## Domain module patterns
 
-104 interactors (`Get*`/`Set*`/`Insert*`/`Delete*`/`Update*`; `await()` one-shot, `subscribe()` Flow,
+116 interactors (`Get*`/`Set*`/`Insert*`/`Delete*`/`Update*`; `await()` one-shot, `subscribe()` Flow,
 `invoke()` single-use), 18 repo interfaces (implemented in `data/`), 28 models + update DTOs.
 Full archetypes and DI wiring: `domain/AGENTS.md`.
 

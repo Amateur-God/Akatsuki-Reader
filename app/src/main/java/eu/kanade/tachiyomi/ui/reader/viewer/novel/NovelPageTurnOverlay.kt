@@ -17,55 +17,13 @@ import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
 
 /**
- * How a paged document's page turn is animated — Moon+ Reader's flip list
- * (`R.array.flip_animation_list`: none, two curls, slide horizontal, slide vertical, plus a speed
- * setting; decompiled `PrefVisual.setFlipValue`), reduced to the effects a snapshot overlay can
- * render honestly.
- *
- * ### Why one snapshot, animated away
- *
- * The obvious implementation captures the old page *and* the new one and animates between them.
- * The second capture races the WebView's compositor: the bridge's turn script has already moved
- * `scrollLeft`, but whether the next `draw()` shows the new column or the stale frame is a timing
- * property of the renderer, not of our code. So the animation is one-sided instead: the *old*
- * page is captured before the turn, the turn happens live underneath, and the old page's bitmap
- * animates away on top — slides off an edge, fades out, or swings over on its spine. The reader
- * ends on the live page by construction, a missed frame can only make the effect start a moment
- * early, and the overlay never draws content it does not have.
- */
-enum class PageTurnAnimation {
-    /** No overlay: the turn is the bridge's instant scroll, exactly as before. */
-    NONE,
-
-    /** The old page slides off the edge the reader is heading for. */
-    SLIDE_HORIZONTAL,
-
-    /** The old page slides off the top (or bottom, going back). */
-    SLIDE_VERTICAL,
-
-    /** The old page dissolves into the new one. */
-    FADE,
-
-    /**
-     * The old page swings over on its spine — a `rotateY` about the leading edge, the simplified
-     * member of Moon+'s curl family. Their `NewCurl3D` is a full canvas simulation of a bending
-     * sheet; a snapshot cannot bend, so the flip is the honest part of that effect.
-     */
-    CURL,
-    ;
-
-    val isNone: Boolean get() = this == NONE
-
-    companion object {
-        /** The animation a stored ordinal names; out-of-range values (old build, hand edit) read as none. */
-        fun fromPreference(value: Int): PageTurnAnimation =
-            entries.getOrElse(value) { NONE }
-    }
-}
-
-/**
  * The fullscreen overlay a paged turn animates: one bitmap of the page just left, drawn over the
  * live WebView and carried off by the [PageTurnAnimation] the reader chose.
+ *
+ * The animation is deliberately one-sided: capturing both pages races the compositor, because the
+ * bridge has already moved the next column while the previous frame may still be waiting to draw.
+ * Only the old page is captured; the turn happens live underneath and the snapshot moves away, so a
+ * missed frame can never replace the live document with a stale next-page image.
  *
  * Owns its own animator and removes itself from its parent when done — the caller adds nothing,
  * sets nothing, and recycles nothing. The bitmap is recycled on the way out. A plain `View`

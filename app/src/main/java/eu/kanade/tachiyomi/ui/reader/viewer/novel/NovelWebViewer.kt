@@ -357,6 +357,11 @@ internal class NovelWebViewer(
 
     private data class InlineKey(val chapterUrl: String, val documentUrl: String, val kind: String)
 
+    private fun markupSettings() = NovelMarkup.Settings(
+        showImages = novelPrefs.showImages.get(),
+        plainCleanup = novelPrefs.plainTextCleanup(),
+    )
+
     /**
      * The markup [page]'s document inlines into, from the cache when it is warm.
      *
@@ -366,8 +371,14 @@ internal class NovelWebViewer(
      */
     private fun documentInline(page: ReaderPage): String {
         val textPage = page.textPage ?: return ""
-        return cachedInline(page, INLINE_KIND_DOCUMENT + plainCacheSuffix(textPage)) {
-            NovelInline.inline(plainTextOf(textPage), baseUrlFor(textPage), inlineFetcher)
+        val settings = markupSettings()
+        val cacheKind = INLINE_KIND_DOCUMENT + NovelMarkup.cacheSuffix(textPage.kind == TextPage.Kind.PLAIN, settings)
+        return cachedInline(page, cacheKind) {
+            NovelInline.inline(
+                NovelMarkup.of(textPage.text, textPage.kind == TextPage.Kind.PLAIN, settings),
+                baseUrlFor(textPage),
+                inlineFetcher,
+            )
         }
     }
 
@@ -381,9 +392,13 @@ internal class NovelWebViewer(
      */
     private fun fragmentInline(page: ReaderPage): String {
         val textPage = page.textPage ?: return ""
-        return cachedInline(page, INLINE_KIND_FRAGMENT + plainCacheSuffix(textPage)) {
+        val settings = markupSettings()
+        val cacheKind = INLINE_KIND_FRAGMENT + NovelMarkup.cacheSuffix(textPage.kind == TextPage.Kind.PLAIN, settings)
+        return cachedInline(page, cacheKind) {
             NovelInline.inline(
-                NovelContinuous.bodyFragment(plainTextOf(textPage)),
+                NovelContinuous.bodyFragment(
+                    NovelMarkup.of(textPage.text, textPage.kind == TextPage.Kind.PLAIN, settings),
+                ),
                 baseUrlFor(textPage),
                 inlineFetcher,
             )
@@ -391,28 +406,6 @@ internal class NovelWebViewer(
     }
 
     // KMK -->
-    /**
-     * The markup [textPage] hands the inliner, converted first when it is a **webnovel's plain
-     * text**: `Kind.PLAIN` promises "line breaks are paragraph breaks", and this is where the
-     * promise is kept — at the inline-build seam, before any document or window fragment is built
-     * from it. The converter and its cleanup passes are [NovelPlainText].
-     */
-    private fun plainTextOf(textPage: TextPage): String =
-        if (textPage.kind == TextPage.Kind.PLAIN) {
-            NovelPlainText.toHtml(textPage.text, novelPrefs.plainTextCleanup())
-        } else {
-            textPage.text
-        }
-
-    /**
-     * The inline-cache key's suffix for [textPage]'s kind: a plain page's build depends on the
-     * cleanup passes, so a settings change must re-build rather than serve a document converted
-     * under the old flags. HTML pages carry no suffix — their build does not depend on those
-     * settings, and suffixing them would needlessly invalidate the cache.
-     */
-    private fun plainCacheSuffix(textPage: TextPage): String =
-        if (textPage.kind == TextPage.Kind.PLAIN) "-" + novelPrefs.plainTextCleanup().cacheToken else ""
-
     /**
      * The reader feature scripts this document is built with: the footnote click listener when
      * popups are on, the auto-scroll engine in continuous documents (a paged document is
@@ -1367,7 +1360,9 @@ internal class NovelWebViewer(
 
     /** The URL a document must be loaded at so its own relative references resolve. */
     private fun baseUrlFor(textPage: TextPage): String =
-        (resources as? TextBaseUrlSource)?.baseUrlFor(textPage) ?: EpubArchiveUrls.BASE_URL
+        (resources as? TextBaseUrlSource)?.baseUrlFor(textPage)
+            ?: NovelBaseUrl.webOrNull(textPage.baseHref)
+            ?: EpubArchiveUrls.BASE_URL
 
     // KMK -->
     /**
@@ -2489,6 +2484,7 @@ internal class NovelWebViewer(
             merge(
                 novelPrefs.ignorePublisherCss.changes(),
                 novelPrefs.plainTextCleanupChanges(),
+                novelPrefs.showImages.changes().drop(1),
             ).collect { rerenderCurrentDocument() }
         }
         // Auto-scroll follows its two settings live: on with a speed in continuous documents,

@@ -35,7 +35,7 @@ module.exports = {
     return [{ name: "Chapter 1", url: "https://...", chapterNumber: 1 }];
   },
 
-  // One HTML string, or an array of them.
+  // One HTML string, an image URL, or an array mixing text and illustrations.
   text: function (url) {
     return "<html>...</html>";
   },
@@ -50,6 +50,18 @@ module.exports = {
 | `url` | yes | Stable; used as the entry's identity |
 | `cover` | no | Absolute URL |
 | `author`, `artist`, `description`, `genre` | no | |
+
+## Chapter documents and illustrations
+
+`text` accepts one HTML string or an array of document strings. Ordinary `<img>` elements load their
+HTTP(S) images in the reader. Relative image and stylesheet URLs resolve against the chapter URL;
+when a plugin uses relative chapter URLs, `@site` supplies the absolute root.
+
+A document consisting solely of an HTTP(S) image URL (`.jpg`, `.png`, `.webp`, `.avif`, `.jxl`, and
+other common image extensions) is rendered as that illustration. This makes it possible to return
+`["<p>Before</p>", "https://cdn.example/plate.jpg", "<p>After</p>"]` without constructing an
+`<img>` element. A URL inside prose, or a bare URL without a recognised image extension, is left as
+text. HTTPS is recommended: the reader blocks insecure subresources on an HTTPS chapter.
 
 ## Host API
 

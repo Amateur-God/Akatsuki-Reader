@@ -77,6 +77,7 @@ class NovelPluginSource(
         NovelPluginCodec.pages(
             runtime.invoke(plugin, "text", listOf(chapter.url)),
             chapter.url,
+            plugin.site,
         )
 
     override suspend fun getPageList(chapter: SChapter): List<Page> =

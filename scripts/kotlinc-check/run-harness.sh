@@ -54,9 +54,9 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
              -o -name 'NovelTypography.kt' -o -name 'NovelTypographyCss.kt' -o -name 'NovelProgress.kt' \
              -o -name 'NovelBuiltinFonts.kt' \
              -o -name 'NovelDocument.kt' -o -name 'NovelScrollBridge.kt' \
-             -o -name 'NovelNavigation.kt' -o -name 'NovelReaderTheme.kt' -o -name 'NovelBaseUrl.kt' \
+             -o -name 'NovelNavigation.kt' -o -name 'NovelReaderTheme.kt' -o -name 'NovelBaseUrl.kt' -o -name 'NovelMarkup.kt' \
              -o -name 'NovelContinuous.kt' -o -name 'NovelInline.kt' \
-             -o -name 'NovelPageLayout.kt' \
+             -o -name 'NovelPageLayout.kt' -o -name 'PageTurnAnimation.kt' \
              -o -name 'NovelPlainText.kt' -o -name 'NovelStatusLine.kt' -o -name 'NovelAutoScroll.kt' \
         2>/dev/null | sort -u
     )
@@ -318,6 +318,25 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
     fi
     if [ "$NAME" = "LogFilePolicyHarness" ]; then
         SOURCES+=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/crash/CrashLogFilePolicy.kt")
+    fi
+    if [ "$NAME" = "ImportCoverHarness" ]; then
+        SOURCES+=("$REPO_ROOT/app/src/main/java/mihon/feature/libraryimport/domain/ImportCoverEnrichment.kt")
+        SOURCES+=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/data/track/core/TrackerId.kt")
+        SOURCES+=("$REPO_ROOT/domain/src/main/java/tachiyomi/domain/importer/model/ImportSession.kt")
+        SOURCES+=("$REPO_ROOT/domain/src/main/java/tachiyomi/domain/importer/model/ImportEntry.kt")
+        FEATURE_CP=":$COROUTINES:$(find_jar org.jetbrains.kotlinx kotlinx-serialization-core-jvm)"
+    fi
+    if [ "$NAME" = "NovelPreferenceHarness" ]; then
+        SOURCES+=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/ui/reader/setting/NovelTypographyPreferences.kt")
+        SOURCES+=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/ui/reader/setting/NovelTypographySettingKeys.kt")
+        SOURCES+=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/novel/NovelHighlights.kt")
+        SOURCES+=("$REPO_ROOT/scripts/kotlinc-check/stubs/android/webkit/JavascriptInterface.kt")
+        while IFS= read -r f; do SOURCES+=("$f"); done < <(
+            find "$REPO_ROOT/core/common/src/main/kotlin/tachiyomi/core/common/preference" \
+                -name 'Preference.kt' -o -name 'PreferenceStore.kt' -o -name 'SettingKey.kt' -o -name 'InMemoryPreferenceStore.kt' \
+            2>/dev/null | sort -u
+        )
+        FEATURE_CP=":$COROUTINES:$(find_jar dev.zacsweers.metro runtime-jvm)"
     fi
 
     # The blacklist harness drives the real JSON primitives, so the serialization runtime

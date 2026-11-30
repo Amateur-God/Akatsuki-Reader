@@ -217,7 +217,11 @@ repository interface, interactors); Settings → Data and storage → **Library 
   `{primary, native, romanized}` object. `MangabakaExportTitles` (custom serializer) accepts both,
   and the importer resolves the id from either `series.id` / `entry.series_id` / `source.mangabaka`.
   The export is huge but every row is one of those two shapes; a new key there is ignored, not a
-  reason to loosen the DTOs.
+  reason to loosen the DTOs. The site export also omits covers: opening its session runs
+  `ImportCoverEnrichment`, which looks up only missing covers through MangaBaka's public series
+  endpoint and persists each through `SetImportEntryCover` / the repository's atomic entry update.
+  Existing covers cost no request, failures leave the shell usable, and no whole-session save can
+  overwrite a concurrent skip/import decision.
 - **Persistence is one JSON file** (`ImportSessionStore`, `filesDir/library_imports/sessions.json`)
   behind `ImportSessionRepository`, written through a temp file + rename and mutated under one
   mutex. Resumability is the `importedEntryIds` / `skippedEntryIds` sets; re-importing the same

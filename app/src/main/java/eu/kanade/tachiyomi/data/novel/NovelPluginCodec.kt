@@ -13,6 +13,7 @@ import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import java.net.URI
 
 /**
  * Turns a plugin's JSON answer into the app's models (#104).
@@ -22,6 +23,8 @@ import kotlinx.serialization.json.jsonPrimitive
  * title and a url, a chapter needs a name and a url, and a book needs at least one document.
  */
 object NovelPluginCodec {
+
+    private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "jfif", "png", "apng", "gif", "webp", "avif", "jxl", "bmp", "svg")
 
     fun mangas(json: String?): List<SManga> {
         val array = jsonArray(json) ?: return emptyList()
@@ -60,11 +63,12 @@ object NovelPluginCodec {
     /**
      * A chapter's readable documents.
      *
-     * Accepts a single HTML string or an array of them: a plugin that has the whole chapter in one
-     * page should not have to wrap it in an array, and one that splits by scene returns the array
-     * directly.
+     * Accepts a single HTML string or an array mixing HTML and whole-document image URLs: a plugin
+     * that has the whole chapter in one page should not have to wrap it in an array, and one that
+     * splits by scene or interleaves illustrations returns the array directly. [chapterUrl] is the
+     * base for relative resources, with [siteUrl] resolving chapter-relative plugins.
      */
-    fun pages(json: String?, chapterUrl: String): List<TextPage> {
+    fun pages(json: String?, chapterUrl: String, siteUrl: String? = null): List<TextPage> {
         if (json.isNullOrBlank()) return emptyList()
         val root = runCatching { Json.parseToJsonElement(json) }.getOrNull() ?: return emptyList()
         val documents = when (root) {
@@ -74,14 +78,63 @@ object NovelPluginCodec {
             }
             else -> emptyList()
         }
-        return documents.mapIndexed { index, html ->
+        val baseHref = resolveBaseHref(chapterUrl, siteUrl)
+        return documents.mapIndexed { index, document ->
             TextPage(
                 index = index,
                 // Stable within the chapter, like an EPUB spine path: the offset survives edits
                 // to earlier documents only by index, which is the best identity text can offer.
                 url = "$chapterUrl#$index",
-                text = html,
+                text = readableDocument(document),
+                // Relative illustrations and styles belong to the chapter, never to the app's
+                // reserved EPUB origin. The plugin's site also resolves plugins that use relative
+                // chapter URLs throughout their catalogue.
+                baseHref = baseHref,
             )
+        }
+    }
+
+    /**
+     * A document that consists solely of an image URL is an illustration, not a paragraph naming
+     * one. URLs inside prose are deliberately left alone: auto-linking every URL would turn a
+     * chapter's ordinary "next" link into an unexpected download.
+     */
+    private fun readableDocument(document: String): String {
+        val candidate = document.trim()
+        if (!isImageUrl(candidate)) return document
+        val escaped = buildString(candidate.length) {
+            candidate.forEach { c ->
+                when (c) {
+                    '&' -> append("&amp;")
+                    '<' -> append("&lt;")
+                    '>' -> append("&gt;")
+                    '"' -> append("&quot;")
+                    '\'' -> append("&#39;")
+                    else -> append(c)
+                }
+            }
+        }
+        return """<img src="$escaped" alt="">"""
+    }
+
+    private fun isImageUrl(value: String): Boolean {
+        if (value.isBlank() || value.any { it.isWhitespace() }) return false
+        val uri = try {
+            URI(value)
+        } catch (_: Exception) {
+            return false
+        }
+        if (uri.scheme?.lowercase() !in setOf("http", "https") || uri.host.isNullOrBlank()) return false
+        val path = uri.path?.lowercase().orEmpty()
+        return IMAGE_EXTENSIONS.any { path.endsWith(".$it") }
+    }
+
+    private fun resolveBaseHref(chapterUrl: String, siteUrl: String?): String {
+        if (siteUrl.isNullOrBlank()) return chapterUrl
+        return try {
+            URI(siteUrl).resolve(chapterUrl).toString()
+        } catch (_: Exception) {
+            chapterUrl
         }
     }
 

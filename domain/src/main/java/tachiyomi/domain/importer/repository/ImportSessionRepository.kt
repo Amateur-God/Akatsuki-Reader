@@ -29,4 +29,7 @@ interface ImportSessionRepository {
 
     /** Returns [entryId] to the pending list. No-op when the session is gone. */
     suspend fun markPending(sessionId: String, entryId: String)
+
+    /** Adds metadata learned after import without replacing the session's progress or done sets. */
+    suspend fun setEntryCover(sessionId: String, entryId: String, coverUrl: String)
 }

@@ -28,6 +28,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.components.AppBar
+import eu.kanade.tachiyomi.crash.CrashLogFilePolicy
 import eu.kanade.tachiyomi.util.storage.getUriCompat
 import eu.kanade.tachiyomi.util.system.copyToClipboard
 import eu.kanade.tachiyomi.util.system.logFileDir
@@ -213,7 +214,7 @@ private fun LogContent(
 private fun listLogFiles(context: Context): List<LogFileEntry> {
     val dir = context.logFileDir()
     val files = dir.listFiles { f ->
-        f.isFile && f.name.startsWith("houri_") && f.name.endsWith(".log")
+        f.isFile && CrashLogFilePolicy.isVisibleLogFile(f.name)
     } ?: return emptyList()
     val dateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
     return files

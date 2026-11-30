@@ -108,6 +108,41 @@ class NovelPluginTest {
         many.size shouldBe 2
         many[1].index shouldBe 1
         many[1].url shouldBe "/c1#1"
+        one.single().baseHref shouldBe "/c1"
+    }
+
+    @Test
+    fun `a plugin chapter supplies the base for relative illustrations`() {
+        val page = NovelPluginCodec.pages(
+            json = "\"<html><img src='../images/plate.jpg'></html>\"",
+            chapterUrl = "chapter/2",
+            siteUrl = "https://example.test/books/one/",
+        ).single()
+
+        page.baseHref shouldBe "https://example.test/books/one/chapter/2"
+    }
+
+    @Test
+    fun `whole document image URLs become illustrations without touching prose links`() {
+        val pages = NovelPluginCodec.pages(
+            json = "[\"<p>Before</p>\",\"https://cdn.example.test/plate.webp\",\"Read https://example.test/next\"]",
+            chapterUrl = "https://example.test/chapter/1",
+        )
+
+        pages[1].text shouldBe "<img src=\"https://cdn.example.test/plate.webp\" alt=\"\">"
+        pages[2].text shouldBe "Read https://example.test/next"
+        NovelPluginCodec.pages("\"https://example.test/chapter/next\"", "https://example.test/chapter/1")
+            .single().text shouldBe "https://example.test/chapter/next"
+    }
+
+    @Test
+    fun `image URLs are attribute escaped and keep their query`() {
+        val page = NovelPluginCodec.pages(
+            json = "\"https://cdn.example.test/plate.jpg?a=1&b=2\"",
+            chapterUrl = "https://example.test/chapter/1",
+        ).single()
+
+        page.text shouldBe "<img src=\"https://cdn.example.test/plate.jpg?a=1&amp;b=2\" alt=\"\">"
     }
 
     @Test

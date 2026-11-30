@@ -45,15 +45,20 @@ import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactoryKey
 import dev.zacsweers.metrox.viewmodel.assistedMetroViewModel
 import eu.kanade.presentation.components.AppBar
+import eu.kanade.tachiyomi.data.track.TrackerManager
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import logcat.LogPriority
 import mihon.core.navigation.ImportEntrySearchRoute
 import mihon.core.navigation.util.LocalBackButtonVisibility
 import mihon.core.navigation.util.LocalBackStack
 import mihon.core.viewmodel.StateViewModel
+import mihon.feature.libraryimport.domain.ImportCoverEnrichment
 import tachiyomi.core.common.util.lang.launchIO
+import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.importer.interactor.GetImportSessions
 import tachiyomi.domain.importer.interactor.MarkImportEntryStatus
+import tachiyomi.domain.importer.interactor.SetImportEntryCover
 import tachiyomi.domain.importer.model.ImportEntry
 import tachiyomi.domain.importer.model.ImportSession
 import tachiyomi.i18n.kmk.KMR
@@ -316,13 +321,41 @@ class ImportSessionViewModel(
     @Assisted private val sessionId: String,
     getImportSessions: GetImportSessions,
     private val markImportEntryStatus: MarkImportEntryStatus,
+    private val setImportEntryCover: SetImportEntryCover,
+    private val trackerManager: TrackerManager,
 ) : StateViewModel<ImportSessionViewModel.State>(State()) {
+
+    private var coverEnrichmentStarted = false
 
     init {
         viewModelScope.launch {
             getImportSessions.subscribe().collect { sessions ->
-                mutableState.update { it.copy(session = sessions.firstOrNull { session -> session.id == sessionId }) }
+                val session = sessions.firstOrNull { session -> session.id == sessionId }
+                mutableState.update { it.copy(session = session) }
+                if (session != null) enrichMissingCovers(session)
             }
+        }
+    }
+
+    /**
+     * MangaBaka's `schema_version: 2` download has ids and titles but no cover field. Fetch each
+     * missing cover once from the public series endpoint and persist it through the repository's
+     * atomic entry update, so concurrent skip/import decisions cannot be overwritten by a stale
+     * whole-session save. Existing covers cost no request.
+     */
+    private fun enrichMissingCovers(session: ImportSession) {
+        if (coverEnrichmentStarted || !ImportCoverEnrichment.hasMissingCovers(session)) return
+        coverEnrichmentStarted = true
+
+        viewModelScope.launchIO {
+            ImportCoverEnrichment.enrich(
+                session = session,
+                fetchCover = trackerManager.mangaBaka::getSeriesCover,
+                saveCover = setImportEntryCover::await,
+                onError = { remoteId, error ->
+                    logcat(LogPriority.WARN, error) { "Could not fetch MangaBaka import cover for $remoteId" }
+                },
+            )
         }
     }
 

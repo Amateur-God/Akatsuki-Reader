@@ -19,7 +19,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
-import kotlin.math.sqrt
 
 // The two halves of turning one `ViewerReaderPage` into a decoded `ImagePage.ImageSingle`:
 // getting the bytes (`startPageLoad`) and building the GPU image (`decodeReaderPage`).
@@ -543,12 +542,15 @@ internal suspend fun WebGpuViewer.decodeReaderPage(page: ViewerReaderPage, trace
         // through the F16 variant. If the resize native is unavailable or fails, the original
         // pixels continue and the old failure modes apply - no worse than before.
         val maxPixels = memoryBudget.maxDecodedPixels()
-        val pixelArea = frameWidth.toLong() * frameHeight.toLong()
         var downsampleTo: Pair<Int, Int>? = null
-        if (pixelArea > maxPixels) {
-            val scale = sqrt(maxPixels.toDouble() / pixelArea.toDouble())
-            val dstW = (frameWidth * scale).toInt().coerceIn(8, frameWidth)
-            val dstH = (frameHeight * scale).toInt().coerceIn(8, frameHeight)
+        val target = downsampleTargetForDisplay(
+            frameWidth = frameWidth,
+            frameHeight = frameHeight,
+            maxPixels = maxPixels,
+            displayWidth = memoryBudget.displayWidthPx,
+        )
+        if (target != null) {
+            val (dstW, dstH) = target
             traceStage(trace, "downsample", "${frameWidth}x$frameHeight -> ${dstW}x$dstH cap=$maxPixels")
             // Set before the resize is attempted: a downsample that then OOMs and uploads the
             // original is still a session that hit its pixel ceiling, which is the fact worth
@@ -585,6 +587,19 @@ internal suspend fun WebGpuViewer.decodeReaderPage(page: ViewerReaderPage, trace
         // where the frame stack can straddle two devices.
         // KMK <--
         val generationBeforeUpload = WebGpuRenderer.deviceGeneration
+
+        // KMK --> Burst control, not a quality trade: on PowerVR an unthrottled stream of uploads
+        // is what loses the device on a chapter open and on a fast scroll. The wait happens here,
+        // after the decode and before the first texture exists, so it costs no GPU work of its own.
+        val paceWait = WebGpuUploadPace.delayMs(
+            nowMs = System.currentTimeMillis(),
+            powerVr = ca.mpreg.webgpuviewer.renderer.WebGpuRenderer.tileCacheOffReason == "powervr",
+        )
+        if (paceWait > 0L) {
+            kotlinx.coroutines.delay(paceWait)
+        }
+        WebGpuUploadPace.noteUploadStarted(System.currentTimeMillis())
+        // KMK <--
 
         val imagePage = if (pageCount == 1) {
             // KMK --> Nothing may be uploaded for a page nobody will draw. The metadata parse above

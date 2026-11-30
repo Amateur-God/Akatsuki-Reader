@@ -114,6 +114,46 @@ internal fun resolvePixelCeiling(tierCeiling: Long, displayPixels: Long): Long =
         tierCeiling
     }
 
+/**
+ * The size a page is downsampled to, or null when it should be uploaded as-is.
+ *
+ * The area ceiling alone gets this wrong on **long strips**. A 720x6487 strip over a 2.25MP cap
+ * scales to 499x4502 - but the panel is 800px wide and the strip is drawn fit-width, so the
+ * display then *upscales* 499px to 800px and the reader calls it pixelated. Downsampling had
+ * saved memory the reader could see, in exactly the place it could least afford to lose it.
+ *
+ * So the width never drops below the panel's fit width: the downsample scale is floored at
+ * `displayWidth / frameWidth` (clamped to 1.0, so a narrow original is never *enlarged*), and the
+ * height follows the aspect ratio. When that floor means no downsample at all, the answer is
+ * null - the area ceiling simply does not apply to this page, and the **byte** budget stays the
+ * real memory guard. A wide spread is unaffected: 1920px against an 800px panel floors at 0.42,
+ * far below the area-driven scale, so it still downsamples.
+ *
+ * [displayWidth] is the panel's width in the reading orientation; 0 or negative means "unknown",
+ * and only the area ceiling applies then.
+ */
+internal fun downsampleTargetForDisplay(
+    frameWidth: Int,
+    frameHeight: Int,
+    maxPixels: Long,
+    displayWidth: Int,
+): Pair<Int, Int>? {
+    if (frameWidth <= 0 || frameHeight <= 0) return null
+    val area = frameWidth.toLong() * frameHeight.toLong()
+    if (area <= maxPixels) return null
+    val areaScale = kotlin.math.sqrt(maxPixels.toDouble() / area.toDouble())
+    val fitScale = if (displayWidth > 0) {
+        minOf(1.0, displayWidth.toDouble() / frameWidth.toDouble())
+    } else {
+        0.0
+    }
+    val scale = maxOf(areaScale, fitScale).coerceAtMost(1.0)
+    if (scale >= 1.0) return null
+    val dstW = (frameWidth * scale).toInt().coerceIn(8, frameWidth)
+    val dstH = (frameHeight * scale).toInt().coerceIn(8, frameHeight)
+    return if (dstW == frameWidth && dstH == frameHeight) null else dstW to dstH
+}
+
 /** One scaled byte budget with its floor, so the four ceilings cannot drift apart. */
 internal fun scaledBudget(base: Long, scale: Float, floor: Long): Long =
     (base * scale).toLong().coerceAtLeast(floor)

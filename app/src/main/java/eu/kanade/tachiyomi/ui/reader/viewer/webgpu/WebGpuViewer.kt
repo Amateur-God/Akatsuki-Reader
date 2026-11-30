@@ -682,6 +682,10 @@ open class WebGpuViewer(
         ca.mpreg.webgpuviewer.renderer.WebGpuRenderer.Companion.DeviceLostListener { reason, message ->
             if (isDestroyed) return@DeviceLostListener
             sessionDeviceLosses.incrementAndGet()
+            // KMK --> The upload throttle's other clock: a loss pushes the next upload out past
+            // the recovery instead of letting the same burst that caused it run again at once.
+            WebGpuUploadPace.noteDeviceLoss(System.currentTimeMillis())
+            // KMK <--
             // KMK --> Why the session lost its device, not just that it did. A loss the driver's
             // callback reported and one confirmed by a native answer (`LOSS_REASON_OBSERVED`,
             // see DeviceLossSignal) mean different things for the report: the first is the driver

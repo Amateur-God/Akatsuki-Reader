@@ -98,6 +98,14 @@ internal class WebGpuMemoryBudget(context: Context) {
     }.getOrDefault(0L)
 
     /**
+     * The panel's width in the reading orientation, for the downsample's fit-axis floor
+     * ([downsampleTargetForDisplay]). 0 means unknown, which disables the floor.
+     */
+    val displayWidthPx: Int = runCatching {
+        context.resources.displayMetrics.widthPixels
+    }.getOrDefault(0)
+
+    /**
      * The static decoded-pixel ceiling: the device tier's figure, capped by what the display can
      * resolve with zoom headroom. Both [Budget] factories scale this by live pressure.
      */
@@ -249,8 +257,17 @@ internal class WebGpuMemoryBudget(context: Context) {
 
                 // Both ceilings scale by live pressure, the pixel one more gently: see the
                 // two scale functions in WebGpuMemoryMath for why they differ.
+                //
+                // KMK --> The pixel ceiling is the LARGER of the panel cap and the tier's own.
+                // [pixelCeiling] (resolvePixelCeiling: the panel's area with 2x zoom headroom) was
+                // previously ignored here in favour of the tier alone, which on a small tablet
+                // meant 2.25MP against the 4.1MP the panel can actually resolve - and every wide
+                // page above 2.25MP was downsampled for no memory reason the byte budget asked
+                // for. Taking the larger of the two only ever raises the cap where the panel
+                // allows it, so no other device is downsampled more than before.
+                // KMK <--
                 val pixelCeilingScaled =
-                    (tier.maxDecodedPixels * pixelScaleFor(pressure)).toLong()
+                    (maxOf(pixelCeiling, tier.maxDecodedPixels) * pixelScaleFor(pressure)).toLong()
                         .coerceAtLeast(scaledDecodedPixelsFloor())
 
                 return Budget(

@@ -258,6 +258,10 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
                 "$REPO_ROOT/external/webgpuviewer-houri/library/src/main/java/ca/mpreg/webgpuviewer/renderer/DriverWorkaroundPolicy.kt"
                 "$REPO_ROOT/external/webgpuviewer-houri/library/src/main/java/ca/mpreg/webgpuviewer/renderer/TileCachePolicy.kt"
             ) ;;
+        UploadPaceHarness)
+            # The upload throttle: a floor between uploads and a longer floor after a device loss,
+            # which is what stops a fast scroll re-killing the driver. Pure, linked from the app.
+            SOURCES+=("$WEBGPU_DIR/WebGpuUploadPace.kt") ;;
         GenerationCacheHarness)
             # Every device-bound cache in the renderer follows the device generation. A cached
             # sampler/layout/pipeline from a retired device is rejected by Dawn and, on PowerVR,

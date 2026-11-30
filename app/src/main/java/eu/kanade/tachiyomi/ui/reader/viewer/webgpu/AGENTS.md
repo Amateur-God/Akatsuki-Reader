@@ -916,6 +916,24 @@ across the session exactly when memory does** — the same trade the byte ceilin
 If the resize native is unavailable, the original pixels continue and the old failure modes
 (`Image area too large`, device loss) apply.
 
+**The area cap has a fit-axis floor (`downsampleTargetForDisplay`).** Area alone is not a good
+rule for a long strip: a 720×6487 page under a 2.25 MP cap scaled to 499×4502, and the panel is
+800 px wide, so the display then *upscaled* 499 → 800 and the reader called it pixelated
+(2026-11-30 M8_4G continuous dump). The downsample scale is now floored at
+`displayWidth / frameWidth` (clamped to 1.0), so a page is only shrunk while it still comes out
+at least as wide as the panel shows it; when that floor means no downsample at all, the area cap
+simply does not apply and the **byte** budget is the real guard. Related: `Budget.from` used to
+ignore the panel-capped `pixelCeiling` argument and recompute from the tier alone, so the panel's
+own headroom was dropped on the first sample — it now takes the larger of the two.
+
+**Upload bursts are paced on PowerVR (`WebGpuUploadPace`).** The 2026-11-30 dumps show a
+burst-driven failure: a chapter open or a fast scroll loses the device on nearly every upload,
+while a session that settles reads with zero losses. Two clocks — 250 ms between uploads,
+1500 ms after a device loss, stamped by the viewer's loss listener — applied in
+`decodeReaderPage` just before the first `Image(...)`, i.e. after the decode and before any
+texture exists. Process-wide state, because the driver is process-wide; other adapters are
+untouched. `UploadPaceHarness` asserts both clocks and the wall-clock-backwards case.
+
 ### 32-bit userspace is capped at SMALL, on purpose
 
 `deviceTierFor` folds three device truths into the tier: total RAM, the vendor low-RAM mark,
@@ -1161,7 +1179,8 @@ above — a type mismatch that a compiler will not catch.
 | Hundreds of `Evicted ch=X/i=N state=IDLE decoded=false drawn=false` a second for the *same* page, with **no `Queued` and no decodes at all**, pages only advancing on tab-out/in (2026-11-30 M8_4G) | **The cache is smaller than the window the render walk demands**, so the new shell is evicted at birth before `ensureDecoding` can mark it wanted — the immunity (`wantedByRender && !isDecoded`) cannot apply because the flag is not set yet, and `queueForDecode` then drops it as out-of-cache. Fix the floor in `WebGpuViewer.cacheSize` (see *Cache & eviction*), not the evictor. Needs no device loss to start: pressure TIGHT and preload 1/1 are enough. |
 | `Evicted ch=X/i=N` → `Queued ch=X/i=N` → `Decode skipped ... cached=false` repeating every ~15 ms for the *same* page (the 2026-11-04 field log shows hundreds of cycles) | The evict↔recreate livelock: the shell was the evictor's cheapest victim *and* the render walk kept re-demanding it, so insert evicted it, the walk rebuilt it next frame, and the decode queue gained a dead entry per frame while every pop skipped it — the page never decoded and the cache never settled. Fixed twice over: `evictFarthestPage` no longer ranks wanted-undecoded shells as victims, and `queueForDecode` drops a shell that is no longer `pageInCache`. If it returns, check both halves. |
 | `Evicted ch=X/i=N state=IDLE decoded=true drawn=false` → `Queued` → a full re-decode, repeating every second or two, with `recoveries=1` and no page ever visible (2026-11-28 M8_4G) | **The renderer is not putting pages on screen, so the evictor sees every decoded page as undrawn and takes the only safe victim.** This is not an eviction-policy defect: `drawn=false` is the consequence. Check `gpuAtClose=` (does a swapchain exist, did the generation move), `lastLoss=`, and whether the frame loop is parked on `Unavailable`. A blank session that keeps decoding and evicting is the display half failing, never the cache. |
-| `Downsampled ch=X/i=N to WxH (budget N px)` + a `downsample` trace stage | Normal, not a defect: the page exceeded `Budget.maxDecodedPixels` (display-derived, tier-capped, pressure-scaled) and was resized before upload instead of eating ~600MB of GPU textures. Pages of one chapter may differ in resolution across the session as pressure moves the ceiling — that is the budget's byte-scale philosophy applied to pixels. If the same page repeatedly downsampled *and* the reader still loses the device, compare the `px<=` figure in `MemBudget` against the page's actual area. |
+| `Downsampled ch=X/i=N to WxH (budget N px)` + a `downsample` trace stage | Normal, not a defect: the page exceeded `Budget.maxDecodedPixels` (display-derived, tier-capped, pressure-scaled) and was resized before upload instead of eating ~600MB of GPU textures. Pages of one chapter may differ in resolution across the session as pressure moves the ceiling — that is the budget's byte-scale philosophy applied to pixels. **A *long strip* being downsampled below the panel's fit width was the defect** (the display then upscales it, and the reader calls it pixelated): `downsampleTargetForDisplay` now floors the scale at the fit width and skips the downsample entirely when that floor is the original size. |
+| A long strip looks pixelated/upscaled with `img=<width smaller than the panel>` in the `page=` line, `downsampled` climbing | The area cap shrank the page below the panel's fit width, so the display upscaled it. Fixed by the fit-axis floor above — a 720×6487 strip on an 800px panel is now uploaded at full width. |
 | A single page draws at a few dozen pixels after surface churn (e-ink refresh-mode switches, sleep/resume, or a fast back-then-forward on a small cache) | A **degenerate-scale latch**: the surface reported 0x0 in a teardown/relayout window and one of the scale paths latched the 0.01 sentinel. Three latches existed; all closed — `resize`/`init` refuse to store sub-8px dimensions (library `WebGpuRenderer`), the page's parent-setter home init defers instead of latching (library `ImagePage`, re-applied by `attach`), and the app's `applyDoubleTapZoomPolicy` no longer reads `homeScale` from a parentless page. If a page still lands tiny, check whether `page.scale` itself holds ~0.01 and which of the three wrote it. |
 | `Transition ensureTextures clamped WxH -> W'xH'` | The device's `maxTextureDimension2D` is below 8192 (4096 on PowerVR-class Compatibility-mode adapters) and the transition cache was sized for a larger surface — now clamped so the turn renders. Before the clamp the symptom was `ensureTextures create failed` **every page turn, for the whole session**. |
 | `FilterChain acquire clamped WxH -> W'xH'` | The same device cap reached through the filter pool. Before the clamp, `beginFrame`'s catch silently disabled every filter for the rest of the session. |
@@ -1593,6 +1612,7 @@ thing that runs.
 | `SwapchainRecoveryHarness` | the library's surface-recovery ladder, linked straight from `SwapchainRecoveryPolicy.kt`: the four exact boundaries, that a rung never repeats on the frames above it, the surface → device → GLES order, that a full streak reaches every step, and that a past-ceiling streak stays parked |
 | `TileCachePolicyHarness` | the cache switch and direct-path mip rule from the library: PowerVR is forced off regardless of the host request, every other adapter follows it, the chain is built to the 8px floor on every adapter (PowerVR included — pinning it to one level only moiréd the page), and a 0.6x draw selects level 1 instead of aliasing on level 0 |
 | `DriverWorkaroundPolicyHarness` | which adapter stays a Compatibility device: PowerVR + Vulkan is forced, every other adapter and every unreported/other backend keeps the `core-features-and-limits` upgrade |
+| `UploadPaceHarness` | the upload throttle's two clocks: the floor between uploads, the longer floor after a loss (including that a newer loss restarts it), no throttling on other adapters, and a wall-clock adjustment never producing a negative delay |
 | `GenerationCacheHarness` | the renderer's generation-keyed device cache from the library: reuse while the device stands, a fresh object after any generation move, no stale value left behind by a throwing factory, and independence between caches |
 | `RenderProbePolicyHarness` | the page-texture readback gate from the library: every PowerVR spelling (vendor, architecture, legacy Imagination) is refused, and Mali, Adreno and unknown adapters keep the sample |
 

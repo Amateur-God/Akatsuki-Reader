@@ -19,6 +19,7 @@ import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.budgetScaleFor
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.decodeParallelismFor
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.deviceTierFor
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.deviceTierOfTotalMem
+import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.downsampleTargetForDisplay
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.fitsWorkingSet
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.memoryHeadroom
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.memoryPressureOf
@@ -234,6 +235,36 @@ fun main() {
     check("a zero-width page measures zero", uploadedImageBytes(0, 1000) == 0L)
     check("a zero-height page measures zero", uploadedImageBytes(1000, 0) == 0L)
     check("a negative dimension measures zero", uploadedImageBytes(-5, -5) == 0L)
+
+    // --- the downsample's fit-axis floor (2026-11-30 M8_4G long-strip report) -----------------
+    // The area cap alone shrinks a strip below the panel's fit width, so the display then
+    // *upscales* it - the "pixelated" complaint. The floor keeps the width at the panel's.
+    check(
+        "a 720x6487 strip is NOT downsampled below the 800px fit width",
+        downsampleTargetForDisplay(720, 6487, 2_250_000L, 800) == null,
+    )
+    check(
+        "a 1920x1376 spread still downsamples (its width is far above the panel)",
+        downsampleTargetForDisplay(1920, 1376, 2_250_000L, 800) != null,
+    )
+    run {
+        val t = downsampleTargetForDisplay(1920, 1376, 2_250_000L, 800)!!
+        check("the spread's area is at or under the cap", t.first.toLong() * t.second <= 2_250_000L + 2_000L)
+        check("the spread keeps its aspect ratio", t.second == (t.first.toLong() * 1376 / 1920).toInt())
+    }
+    check(
+        "a page already under the cap is left alone",
+        downsampleTargetForDisplay(960, 1378, 2_250_000L, 800) == null,
+    )
+    check(
+        "an unknown panel width falls back to the area cap",
+        downsampleTargetForDisplay(720, 6487, 2_250_000L, 0) != null,
+    )
+    check(
+        "a narrow original is never enlarged to hit the fit width",
+        downsampleTargetForDisplay(400, 9000, 1_000_000L, 800) == null,
+    )
+    check("a degenerate page is refused", downsampleTargetForDisplay(0, 100, 10L, 800) == null)
 
     if (failures == 0) {
         println("ALL PASS")

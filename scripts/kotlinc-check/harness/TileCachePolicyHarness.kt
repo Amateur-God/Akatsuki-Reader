@@ -46,23 +46,9 @@ fun main() {
     check("an unknown adapter follows the switch", TileCachePolicy.isEnabled(true, "unknown"))
     check("a non-PowerVR description is not mistaken for one", !TileCachePolicy.isPowerVr(MALI))
 
-    // --- the full chain on the driver that loses its device under upload ---------------------
-    // PowerVR Vulkan: one level is the difference between a slightly aliased page and no page.
-    check(
-        "PowerVR Vulkan builds no mip chain",
-        !ImageMipPolicy.shouldBuildMipChain(POWERV),
-    )
-    check(
-        "PowerVR's GLES backend recovers the chain",
-        ImageMipPolicy.shouldBuildMipChain("$POWERV backend=OpenGLES"),
-    )
-    check(
-        "the backend spelling is matched case-insensitively",
-        ImageMipPolicy.shouldBuildMipChain("$POWERV BACKEND=opengles"),
-    )
-    check("Mali keeps the full chain", ImageMipPolicy.shouldBuildMipChain(MALI))
-    check("Adreno keeps the full chain", ImageMipPolicy.shouldBuildMipChain(ADRENO))
-    check("an unknown adapter keeps the full chain", ImageMipPolicy.shouldBuildMipChain("unknown"))
+    // The full mip chain is built on every adapter again, PowerVR included: pinning that driver to
+    // one level did not stop its device losses and it moiréd the page at the reader's ~0.8 scale.
+    // There is no `shouldBuildMipChain` policy left to assert - only the sizing and selection rules.
 
     // --- mip chain sizing --------------------------------------------------------------------
     check("a 960x1376 page builds a level", ImageMipPolicy.shouldBuildNextLevel(960, 1376))

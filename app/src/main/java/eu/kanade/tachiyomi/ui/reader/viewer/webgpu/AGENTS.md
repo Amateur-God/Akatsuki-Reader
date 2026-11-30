@@ -420,16 +420,22 @@ WebGPU is the standard, not an upgrade.
 
 What a lost device gets instead:
 
-- **A PowerVR Vulkan device is created with Dawn's transfer workarounds, at init and on every
-  rebuild.** `WebGpuRenderer.requestAdapter` detects PowerVR + `backend=Vulkan` and
-  `deviceDescriptor` attaches `GPUDawnTogglesDescriptor` with
-  `disable_resource_suballocation`,
-  `disable_sub_allocation_for_2d_texture_with_copy_dst_or_render_attachment` and
-  `use_blit_for_b2t` (`DriverWorkaroundPolicy` in the submodule, harness-asserted). The failures
-  are offset-shaped — the same page uploads sometimes and dies other times — so suballocation is
-  removed and `writeTexture` goes through a shader blit instead of the transfer engine. A device
-  that rejects the toggles is retried without them, so a workaround can never cost the device.
-  **`gpuAtClose=` now carries `workarounds=powervr-vulkan|none`; read it before theorising.**
+- **A PowerVR Vulkan device stays a Compatibility device, at init and on every rebuild.**
+  `WebGpuRenderer.requestAdapter` detects PowerVR + `backend=Vulkan` and `requiredFeaturesFor`
+  withholds `core-features-and-limits` there (`DriverWorkaroundPolicy`, harness-asserted). That is
+  the configuration upstream `mpreg-ca/webgpuviewer` reads normally with on the same driver: no
+  core upgrade, no Dawn toggles, no backend switch. The device is 32-bit, so every extra
+  `VkDeviceMemory` mapping also spends address space — another reason suballocation-off was the
+  wrong direction. **`gpuAtClose=` now carries `mode=compat(forced)|compat|core`, read back from
+  the device's own feature list; read it before theorising.**
+- **A decode that failed because the GPU died is re-queued, not parked on an ErrorPage.**
+  `WebGpuViewerWorkers`' catch used to install an `ErrorPage` for a device-loss failure, which
+  leaves `wantedByRender` latched, so nothing asked for the page again until the *next* device
+  loss reset it — in practice the page only loaded when the reader was backgrounded and resumed
+  (the 2026-11-29 M8_4G report: 30 s–1 min per page, and only on tab-out/in). The catch now puts
+  the shell back on a `ProgressPage` with the demand cleared and invalidates, so the render walk
+  queues it on the recovered device, exactly like the adoption gate's `stale-device` path. Genuine
+  decode errors still get an `ErrorPage`.
 - **There is no OpenGLES backend in the shipped Dawn — the earlier "PowerVR moves to GLES" work
   could never have run.** `androidx.webgpu:webgpu:1.0.0-alpha06`'s `libwebgpu_c_bundled.so`
   (checked on every ABI) links no `libEGL`/`libGLESv2` and has backend sources only under
@@ -1123,7 +1129,7 @@ above — a type mismatch that a compiler will not catch.
 | `DecodeTrace STALL` | The watchdog saw a page past its stage deadline. The worker cannot report its own stall. |
 | `Device not available` / blank pages after backgrounding | Device loss; check the recovery path above, not the page. |
 | `WebGPU device generation mismatch: page=N, old generation=0, current=1; resetting.` on every page after a rebuild, reader blank | The **old** adoption gate: it compared the page's never-adopted default (0) with a viewer counter. Every page decoded after the rebuild failed forever, and each failure installed an `ErrorPage` with `wantedByRender` still set. Fixed by sampling `WebGpuRenderer.deviceGeneration` around the upload (`uploadIsOnCurrentDevice`) and retrying with a `ProgressPage`; current builds log `WebGPU device changed during decode` + `last=stale-device` instead. |
-| `DecodeTrace … prev=prepare` → `device loss (callback reason=1: vkQueueSubmit failed with VK_ERROR_OUT_OF_DEVICE_MEMORY` → `decodeReaderPage: Mipmap.create: WebGPU not available`, repeating per page with `gen` climbing, `recoveries` equal to `deviceLosses`, `frames=0` and no image (2026-11-29 M8_4G, 51 generations) | **The upload's transfer path is losing the device — not a cache, not the memory budget.** `Mipmap.create: WebGPU not available` is a *consequence* (`requireAvailable()` after the loss), never the defect; read the loss line above it. That build was still asking Dawn for an OpenGLES adapter the shipped AAR does not contain, so every recovery rebuilt the same Vulkan transfer path and leaked a Dawn instance. Current builds create the PowerVR Vulkan device with `DriverWorkaroundPolicy`'s toggles (suballocation off, uploads through a shader blit). **`workarounds=none` in `gpuAtClose=` on a PowerVR description means the rule did not match — check the adapter description, not the upload code.** |
+| `DecodeTrace … prev=prepare` → `device loss (callback reason=1: vkQueueSubmit failed with VK_ERROR_OUT_OF_DEVICE_MEMORY` → `decodeReaderPage: Mipmap.create: WebGPU not available`, repeating per page with `gen` climbing, `recoveries` equal to `deviceLosses`, `frames=0` and no image (2026-11-29 M8_4G, 51 generations) | **The upload's transfer path is losing the device — not a cache, not the memory budget.** `Mipmap.create: WebGPU not available` is a *consequence* (`requireAvailable()` after the loss), never the defect; read the loss line above it. Current builds keep that adapter in Compatibility mode (`mode=compat(forced)` in `gpuAtClose=`) — **`mode=core` on a PowerVR description means the rule did not match, so check the adapter description, not the upload code.** The same dump's other lesson: pages that only load on tab-out/in were parked on `ErrorPage`s by the device-loss failure itself, and only revived by the *next* loss's reset. Those failures now re-queue onto a `ProgressPage` instead (see the device-lifecycle bullet). |
 | `Uncaptured WebGPU error type=2: [Sampler] is associated with [Device], and cannot be used with [Device]` on every frame after a recovery, with `deviceLosses` climbing about once a second, `recoveries` equal to it and no image (2026-11-29 M8_4G) | A **device-bound cache survived the rebuild**: a text/transition/tile/filter sampler or layout from the retired device. Dawn rejects the bind group, the command buffer becomes invalid, and on PowerVR the failed submit loses the replacement device — so the recovery loop never gets a frame that draws. Every such cache now follows `WebGpuRenderer.deviceGeneration` (`FormatKeyed`, `GenerationCache`); if the row returns, find the one still using `by lazy`. |
 | `stale device-lost callback for a retired device` on the **first** loss, immediately followed by `Device lost detected during texture readback` and a SIGILL in `WebGPU-Render-T` | The stale-fire guard is comparing wrapper **identity**, not the native handle. The glue builds the callback's `GPUDevice` at dispatch time, so the live device is called stale, `deviceLost` stays false, and the readback maps a buffer on a dead device. See *DEVICE LIFECYCLE - a device loss is matched by native handle*. |
 | `stale device-lost callback for a retired device (callback=0x… current=0x… reason=1: vkQueueSubmit failed with VK_ERROR_OUT_OF_DEVICE_MEMORY …)` in a session with `gen=0`, `deviceLosses=0`, `recoveries=0`, `frames>0` and no image (2026-11-28 M8_4G) | The old handle comparison calling a **real first loss** stale - nothing had been retired, so nothing could be stale. The loss was dropped at the first page upload, every later frame presented into the dead swapchain, and pages kept decoding and evicting. Fixed: a mismatch is stale only for a handle this process retired or a non-fault reason (`DeviceLossSignal.isStaleDeviceLossCallback`). In a current dump this line with `callback=`/`current=` now means what it says - a handle from a device `destroyRetired` actually recorded. |
@@ -1573,8 +1579,8 @@ thing that runs.
 | `WebGpuHealthHarness` | the strike record's transitions: the threshold, the cap, the build scope (foreign and untagged counts discarded, re-tag on the next strike), the crash-surviving unclean-session marker's build scope, a clean session clearing, the reset |
 | `WebGpuOfferHarness` | the provider's gate order: switch → health latch → renderer probe, that the probe is skipped once an earlier gate declines (it initialises the GPU device), and the precedence between all three |
 | `SwapchainRecoveryHarness` | the library's surface-recovery ladder, linked straight from `SwapchainRecoveryPolicy.kt`: the four exact boundaries, that a rung never repeats on the frames above it, the surface → device → GLES order, that a full streak reaches every step, and that a past-ceiling streak stays parked |
-| `TileCachePolicyHarness` | the cache switch and direct-path mip rule from the library: PowerVR is forced off regardless of the host request, every other adapter follows it, the chain is built to the 8px floor, and a 0.6x draw selects level 1 instead of aliasing on level 0. Also the PowerVR-Vulkan chain rule: no mip chain on Vulkan, a full one on GLES and every other adapter |
-| `DriverWorkaroundPolicyHarness` | the PowerVR Vulkan Dawn toggles from the library: which adapter description earns them (vendor + backend match, every other adapter keeps Dawn's defaults), the exact toggle names as they appear in the shipped binary, and that the list handed to the device descriptor cannot be mutated by a caller |
+| `TileCachePolicyHarness` | the cache switch and direct-path mip rule from the library: PowerVR is forced off regardless of the host request, every other adapter follows it, the chain is built to the 8px floor on every adapter (PowerVR included — pinning it to one level only moiréd the page), and a 0.6x draw selects level 1 instead of aliasing on level 0 |
+| `DriverWorkaroundPolicyHarness` | which adapter stays a Compatibility device: PowerVR + Vulkan is forced, every other adapter and every unreported/other backend keeps the `core-features-and-limits` upgrade |
 | `GenerationCacheHarness` | the renderer's generation-keyed device cache from the library: reuse while the device stands, a fresh object after any generation move, no stale value left behind by a throwing factory, and independence between caches |
 | `RenderProbePolicyHarness` | the page-texture readback gate from the library: every PowerVR spelling (vendor, architecture, legacy Imagination) is refused, and Mali, Adreno and unknown adapters keep the sample |
 

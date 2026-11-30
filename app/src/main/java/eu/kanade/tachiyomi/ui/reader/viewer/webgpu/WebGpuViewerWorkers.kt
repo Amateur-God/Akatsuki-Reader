@@ -124,21 +124,50 @@ internal fun WebGpuViewer.startDecodeWorker() {
                                 e.message.orEmpty(),
                             )
                         }
+                        // KMK --> A failure that is really "the GPU died" is not this page's error,
+                        // and it must not become one. An ErrorPage leaves `wantedByRender` latched,
+                        // so the one-shot render demand never asks for the page again: the only
+                        // thing that revived it was the *next* device loss's reset - which in
+                        // practice meant the page stayed dead until the reader was backgrounded and
+                        // resumed (the 2026-11-29 M8_4G report: pages only load on tab-out/in).
+                        // Put the shell back on its placeholder with the demand cleared instead, so
+                        // the render walk queues it again on the recovered device - the same
+                        // recovery the adoption gate already uses for `stale-device`.
+                        // KMK <--
+                        val deviceGone = !ca.mpreg.webgpuviewer.renderer.WebGpuRenderer.isAvailable ||
+                            ca.mpreg.webgpuviewer.renderer.DeviceLossSignal.isLostDeviceMessage(e.message) ||
+                            e.message?.startsWith("WebGPU not available") == true
+                        var requeueOnLiveDevice = false
                         synchronized(lock) {
                             if (pageInCache(page) && !page.isDecoded && !page.imagePage.destroyed) {
                                 val oldImagePage = page.imagePage
-                                val errorMessage = when {
-                                    isLinkage -> "Decoder not available on this device"
-                                    e.message?.isNotBlank() == true -> e.message!!
-                                    else -> "Failed to decode image"
+                                if (deviceGone) {
+                                    page.state = PageState.IDLE
+                                    page.decodedBytes = 0L
+                                    page.wantedByRender = false
+                                    page.imagePage = ProgressPage(
+                                        viewer,
+                                        predicted = page.page.predictedImageSize,
+                                    )
+                                    requeueOnLiveDevice = true
+                                } else {
+                                    val errorMessage = when {
+                                        isLinkage -> "Decoder not available on this device"
+                                        e.message?.isNotBlank() == true -> e.message!!
+                                        else -> "Failed to decode image"
+                                    }
+                                    page.imagePage = ErrorPage(viewer, errorMessage, page.spreadPosition)
+                                    page.state = PageState.IDLE
                                 }
-                                page.imagePage = ErrorPage(viewer, errorMessage, page.spreadPosition)
-                                page.state = PageState.IDLE
                                 oldImagePage.cleanup()
                                 page.imagePage.invalidate()
                             } else if (pageInCache(page)) {
                                 page.state = PageState.IDLE
                             }
+                        }
+                        if (requeueOnLiveDevice) {
+                            // Wake the walk now rather than after the next scroll or tap.
+                            runCatching { pager.state.invalidate() }
                         }
                     } finally {
                         // KMK --> DECODING must never outlive the attempt. The catch arms above all

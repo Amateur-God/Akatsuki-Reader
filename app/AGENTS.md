@@ -25,7 +25,14 @@ Adding a built-in icon means three edits, no behaviour code:
 1. an `<activity-alias>` named `.ui.main.MainActivity<Name>` with its own `android:icon` and
    `android:roundIcon`, `android:enabled="false"`;
 2. a mipmap resource for it (an `adaptive-icon` reusing `@drawable/ic_launcher_foreground`);
-3. one `BuiltInIcon` entry in `AppIconManager.builtInIcons`, carrying its KMR label.
+3. one `AppIconDefinition` entry in `AppIconCatalog.kt`, carrying its mipmap name, preview, and KMR label.
+
+`AppIconManager` maps that resource-only catalog to `ComponentName`s; `AppIconCatalogTest` and
+`AppIconResourceTest` keep the catalog, aliases, adaptive icons, and labels in sync. The default
+Hyoukan artwork is **Frozen Book**. The `legacy_houri` choice deliberately retains the old pineapple
+through dedicated `*_legacy` foreground/background/monochrome resources — do not replace those when
+updating the default branding. Paper and the debug/beta variants use darker foregrounds for their
+light backgrounds.
 
 Arbitrary user images cannot replace the installed launcher icon — resources are immutable. The
 custom path therefore pins a `ShortcutInfoCompat` launcher shortcut carrying the image and the
@@ -46,6 +53,21 @@ attempt — the only supported path is another activity alias with its own fixed
 custom image is stored twice: `launcher_icon_source.png` (bounded to 1024 px, full aspect) and the
 square `launcher_icon.png` derived from it, so the Crop/Fit choice can be reapplied without asking
 for the image again.
+
+## Discord RPC artwork (KMK)
+
+`DiscordExternalAssetConverter` converts public cover/icon URLs through Discord's
+`applications/{id}/external-assets` endpoint and supplies the returned `mp:external/…` path to
+**both** `large_image` and `small_image`. Although Discord's generic activity docs describe raw URL
+support, raw URLs are not reliable on this user-gateway RPC path. Do not pass them through as a
+fallback, and do not treat the converter's returned `mp:` string as a JSON response: the old parser
+did exactly that and discarded every successful conversion (issue #71).
+
+The endpoint accepts the same raw user token used for the gateway. Cache successful conversions,
+leave failures retryable, close responses, and never log tokens, cover URLs, or response bodies.
+Incognito cover stripping must remain upstream of conversion so private artwork URLs are never
+sent to Discord. The static Hyoukan artwork lives at
+`.github/readme-images/app-icon.png` (1024 px) in `PineappleTwilight/hyoukan`.
 
 ## Baked-in Komga source (KMK)
 

@@ -12,8 +12,12 @@ files moved. See .github/scripts/release_notes.py.
 
 - **The EPUB reader can show whole-book progress at the top of the screen.** The read-only bar includes a percentage and stays visible while reading or using the reader controls. Turn it on or off with **Show whole-book progress** in the book-reading settings; it is on by default.
 
+- **Hyoukan has a new Frozen Book icon throughout the app.** The launcher variants, splash screen, notifications, repository artwork, and Discord presence use the new design. The original pineapple remains available as **Houri (legacy)** in the built-in launcher icon choices.
+
 ### Improve
 
 ### Fix
+
+- **Discord activity cards show covers and the Hyoukan icon again.** Both artwork slots now use Discord-compatible images, with successful lookups cached and temporary failures retried. Incognito reading still keeps cover URLs private.
 
 - **Cloudflare challenges no longer reappear for every entry during a global library update.** Entries from the same source are checked one at a time so a solved clearance can be reused; different sources still update in parallel.

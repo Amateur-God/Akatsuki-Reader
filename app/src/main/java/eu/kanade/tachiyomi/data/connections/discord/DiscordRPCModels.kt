@@ -188,24 +188,16 @@ data class ReaderData(
 
 // Rich Presence art.
 //
-// These were Komikku's server emoji, served as mp:emojis/<snowflake>.webp. A snowflake is
-// scoped to the server that uploaded it, so those ids belong to Komikku's Discord and render
-// Komikku's branding in a Houri presence - and are useless to us, because we cannot mint new
-// ones without an upload to our own server.
-//
-// Discord's IPC accepts an externally-reachable URL for large_image/small_image, and the
-// repository carries Houri's own icon, so that is what goes here instead. Raw GitHub serves it
-// at a stable path and needs no token.
-//
-// 192x192 rather than the 1024 Discord prefers: it is the icon the repo already publishes, and
-// the presence slot renders far smaller than that anyway.
+// Discord's user-gateway RPC needs an mp: media-proxy path rather than a raw URL. The Hyoukan
+// repository publishes a 1024x1024 icon at a stable Raw GitHub URL, and DiscordRPCService converts
+// that URL through the external-assets API before building either image slot.
 //
 // Every screen shares it until we upload per-screen art of our own; screenArt() is where that
 // per-screen override slots back in.
-private const val HOURI_ICON_URL =
-    "https://raw.githubusercontent.com/PineappleTwilight/komikku-pineapple/master/.github/readme-images/app-icon.png"
+private const val HYOUKAN_ICON_URL =
+    "https://raw.githubusercontent.com/PineappleTwilight/hyoukan/master/.github/readme-images/app-icon.png"
 
-private fun screenArt(perScreenUrl: String?) = perScreenUrl ?: HOURI_ICON_URL
+private fun screenArt(perScreenUrl: String?) = perScreenUrl ?: HYOUKAN_ICON_URL
 
 // Enum class for standard Rich Presence in-app screens
 enum class DiscordScreen(

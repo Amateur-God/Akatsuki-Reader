@@ -21,7 +21,6 @@ import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import exh.log.xLogE
 import tachiyomi.core.common.preference.PreferenceStore
-import tachiyomi.i18n.kmk.KMR
 import java.io.File
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -111,45 +110,15 @@ class AppIconManager(
     // beside MainActivity in the manifest.
     private val aliasPackage = MainActivity::class.java.name.substringBeforeLast('.')
 
-    val builtInIcons: List<BuiltInIcon> = listOf(
+    val builtInIcons: List<BuiltInIcon> = appIconDefinitions.map { definition ->
         BuiltInIcon(
-            id = DEFAULT_ICON_ID,
-            component = ComponentName(context, "$aliasPackage.MainActivityDefault"),
-            preview = R.mipmap.ic_launcher,
-            labelRes = KMR.strings.pref_app_icon_default,
-            defaultEnabled = true,
-        ),
-        BuiltInIcon(
-            id = "midnight",
-            component = ComponentName(context, "$aliasPackage.MainActivityMidnight"),
-            preview = R.mipmap.ic_launcher_midnight,
-            labelRes = KMR.strings.pref_app_icon_midnight,
-        ),
-        BuiltInIcon(
-            id = "sakura",
-            component = ComponentName(context, "$aliasPackage.MainActivitySakura"),
-            preview = R.mipmap.ic_launcher_sakura,
-            labelRes = KMR.strings.pref_app_icon_sakura,
-        ),
-        BuiltInIcon(
-            id = "ocean",
-            component = ComponentName(context, "$aliasPackage.MainActivityOcean"),
-            preview = R.mipmap.ic_launcher_ocean,
-            labelRes = KMR.strings.pref_app_icon_ocean,
-        ),
-        BuiltInIcon(
-            id = "ember",
-            component = ComponentName(context, "$aliasPackage.MainActivityEmber"),
-            preview = R.mipmap.ic_launcher_ember,
-            labelRes = KMR.strings.pref_app_icon_ember,
-        ),
-        BuiltInIcon(
-            id = "paper",
-            component = ComponentName(context, "$aliasPackage.MainActivityPaper"),
-            preview = R.mipmap.ic_launcher_paper,
-            labelRes = KMR.strings.pref_app_icon_paper,
-        ),
-    )
+            id = definition.id,
+            component = ComponentName(context, "$aliasPackage.${definition.componentSuffix}"),
+            preview = definition.preview,
+            labelRes = definition.labelRes,
+            defaultEnabled = definition.defaultEnabled,
+        )
+    }
 
     /** The icon the launcher is actually showing, which may differ from the preference after an update. */
     fun activeIcon(): BuiltInIcon {

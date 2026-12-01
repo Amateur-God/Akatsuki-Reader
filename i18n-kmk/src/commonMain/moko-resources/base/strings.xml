@@ -1052,12 +1052,13 @@
     <string name="pref_app_identity_summary">Choose a launcher icon, or pin a shortcut with your own image and name</string>
     <string name="pref_app_icon_section">Launcher icon</string>
     <string name="pref_app_icon_summary">Android shows one launcher entry at a time. Switching takes effect immediately; some launchers need a moment to redraw it.</string>
-    <string name="pref_app_icon_default">Forest</string>
+    <string name="pref_app_icon_default">Glacier</string>
     <string name="pref_app_icon_midnight">Midnight</string>
     <string name="pref_app_icon_sakura">Sakura</string>
     <string name="pref_app_icon_ocean">Ocean</string>
     <string name="pref_app_icon_ember">Ember</string>
     <string name="pref_app_icon_paper">Paper</string>
+    <string name="pref_app_icon_legacy">Houri (legacy)</string>
     <string name="pref_app_icon_applied">Launcher icon updated</string>
     <string name="pref_app_icon_failed">Could not change the launcher icon</string>
     <string name="pref_app_icon_preview">Icon preview</string>

@@ -15,3 +15,5 @@ files moved. See .github/scripts/release_notes.py.
 ### Improve
 
 ### Fix
+
+- **Cloudflare challenges no longer reappear for every entry during a global library update.** Entries from the same source are checked one at a time so a solved clearance can be reused; different sources still update in parallel.

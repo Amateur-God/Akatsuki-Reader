@@ -88,6 +88,11 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
     if [ "$NAME" = "SyncDeltaHarness" ]; then
         SOURCES=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/data/sync/SyncDeltaLogic.kt")
     fi
+    # LibraryUpdateScheduler is the Android-free half of LibraryUpdateJob: source groups are the unit
+    # of parallelism, and the real scheduler is linked here so the Cloudflare regression stays pinned.
+    if [ "$NAME" = "LibraryUpdateHarness" ]; then
+        SOURCES=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/data/library/LibraryUpdateScheduler.kt")
+    fi
 
     # The OPF metadata harness drives the real pull parser — kxml2, the library Android ships
     # behind `Xml.newPullParser` — so `EpubXmlReader`/`EpubOpfParser`/`EpubTocParser` can run on a
@@ -300,6 +305,9 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
     # dependency additions stay scoped to the harness that needs them instead of raising the cost
     # of every other one-second check.
     FEATURE_CP=""
+    if [ "$NAME" = "LibraryUpdateHarness" ]; then
+        FEATURE_CP=":$COROUTINES"
+    fi
     if [ "$NAME" = "NovelPluginHarness" ]; then
         SOURCES+=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/data/novel/NovelPluginCodec.kt")
         SOURCES+=("$REPO_ROOT/source-api/src/commonMain/kotlin/eu/kanade/tachiyomi/source/text/TextPage.kt")

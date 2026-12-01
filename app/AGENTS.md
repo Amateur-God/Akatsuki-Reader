@@ -107,6 +107,15 @@ translator credits, `,` as `", "`. `Default libraries` narrows `getSeriesPage` w
 | `exh/` | E-Hentai/ExHentai features (see exh/AGENTS.md) |
 | `mihon/feature/` | Self-contained feature modules (migration, upcoming) |
 
+## Library updates
+
+`LibraryUpdateJob` delegates entry scheduling to the Android-free `LibraryUpdateScheduler`. Entries
+from one source run serially and in queue order; different sources run concurrently, bounded at five.
+Do not flatten the source groups into independently scheduled entries: overlapping challenges clear
+or replace one another's `cf_clearance`, reopening the visible Cloudflare popup for every entry
+(issue #121). `LibraryUpdateHarness` pins the scheduling contract without Gradle, and
+`LibraryUpdateSchedulerTest` covers it in the unit-test suite.
+
 ## Dependency injection
 
 Primary: **Metro** (`dev.zacsweers.metro`). `AppGraph` (`mihon/app/di/AppGraph.kt`) exposes typed accessors; resolve via `context.appGraph.x`, `globalAppGraph.x` (non-Context classes), or constructor `@Inject`. ViewModels: `@AssistedInject` + nested `@AssistedFactory` (`@ContributesIntoMap(AppScope)`), resolved with `viewModels<T> { graph.viewModelFactory }`. New bindings go through `@Inject` constructors / `AppBindings` — **not** Injekt.

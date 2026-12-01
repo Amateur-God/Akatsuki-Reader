@@ -1019,6 +1019,7 @@
     <string name="novel_page_turn_speed_value">%1$d ms</string>
 
     <!-- KMK: Moon+ Reader port — the status line over the book. -->
+    <string name="pref_novel_show_book_progress">Show whole-book progress</string>
     <string name="novel_status_line">Status line</string>
     <string name="pref_novel_status_fields">Show</string>
     <string name="novel_status_field_time">Time</string>

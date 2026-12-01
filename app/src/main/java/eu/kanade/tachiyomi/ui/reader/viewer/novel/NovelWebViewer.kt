@@ -158,6 +158,34 @@ internal class NovelWebViewer(
     private fun documentLengths(): List<Int> =
         (chapters?.currChapter?.pageLoader as? TextPageLoader)?.documentLengths().orEmpty()
 
+    /** Publishes whole-entry progress from the same document fraction the reader already tracks. */
+    private fun updateBookProgress(
+        page: ReaderPage,
+        fraction: Float,
+        lengths: List<Int> = documentLengths(),
+    ) {
+        if (loader?.isEpub != true) {
+            bookProgressPercent = null
+            return
+        }
+        val length = lengths.getOrNull(page.index)
+        if (length == null) {
+            bookProgressPercent = null
+            return
+        }
+        val position = NovelProgress.Position(
+            documentIndex = page.index,
+            characterOffset = NovelProgress.characterOffsetFor(fraction, length),
+            characterLength = length,
+            documentUrl = page.textPage?.url,
+        )
+        bookProgressPercent = if (useCharacterWeightedProgress) {
+            NovelProgress.chapterPercent(position, lengths)
+        } else {
+            NovelProgress.documentPercent(position, lengths.size)
+        }
+    }
+
     /** Scroll fraction to restore once the document now loading has laid out. */
     private var pendingRestoreFraction: Float? = null
 
@@ -291,6 +319,17 @@ internal class NovelWebViewer(
      */
     var scrollFraction by mutableStateOf(0f)
         private set
+
+    /**
+     * Whole-EPUB progress for the read-only top indicator, or null before an EPUB document is ready.
+     *
+     * Unlike [scrollFraction], this covers every spine document in the open entry. The weighting mode
+     * is fixed when the chapter opens so incremental reads cannot change the bar's denominator.
+     */
+    var bookProgressPercent by mutableStateOf<Int?>(null)
+        private set
+
+    private var useCharacterWeightedProgress = false
 
     /** True while that slider is being dragged: its seeks drive the state; the scroll must not. */
     private var fractionDragActive = false
@@ -1065,7 +1104,15 @@ internal class NovelWebViewer(
     }
 
     override fun setChapters(chapters: ViewerChapters) {
+        val chapterChanged = this.chapters?.currChapter?.chapter?.url != chapters.currChapter.chapter.url
         this.chapters = chapters
+        if (chapterChanged) bookProgressPercent = null
+        if (bookProgressPercent == null) {
+            val lengths = documentLengths()
+            // A complete list is available on the eager path, possibly after a pages-null first
+            // publication. An incremental EPUB keeps equal spine weights once rendering starts.
+            useCharacterWeightedProgress = NovelProgress.hasCompleteCharacterWeights(lengths)
+        }
 
         val pages = chapters.currChapter.pages ?: return
         if (pages.isEmpty()) return
@@ -1354,6 +1401,7 @@ internal class NovelWebViewer(
         webView.loadDataWithBaseURL(currentBaseUrl, html, "text/html", "UTF-8", null)
 
         pendingRestoreFraction = restoreFractionFor(page)
+        updateBookProgress(page, pendingFraction ?: pendingRestoreFraction ?: 0f)
         lastSavedFraction = -1f
         activity.onPageSelected(page)
     }
@@ -1989,6 +2037,7 @@ internal class NovelWebViewer(
     fun seekFraction(fraction: Float) {
         val target = fraction.coerceIn(0f, 1f)
         scrollFraction = target
+        currentPage?.let { updateBookProgress(it, target) }
         fractionDragActive = true
         if (isPagedMode) {
             webView.evaluateJavascript(NovelPageLayout.setFractionScript(target), null)
@@ -2006,7 +2055,10 @@ internal class NovelWebViewer(
         if (isPagedMode) {
             webView.evaluateJavascript(NovelPageLayout.fractionScript()) { raw ->
                 NovelPageLayout.parseFraction(raw)?.let { fraction ->
-                    if (!fractionDragActive) scrollFraction = fraction
+                    if (!fractionDragActive) {
+                        scrollFraction = fraction
+                        currentPage?.let { updateBookProgress(it, fraction) }
+                    }
                 }
             }
         }
@@ -2030,7 +2082,9 @@ internal class NovelWebViewer(
      * survives any later renumbering of the list (a cover page toggled on, a re-import).
      */
     private fun persistPosition(page: ReaderPage, fraction: Float) {
-        val length = documentLengths().getOrNull(page.index) ?: return
+        val lengths = documentLengths()
+        val length = lengths.getOrNull(page.index) ?: return
+        if (!fractionDragActive) updateBookProgress(page, fraction, lengths)
         if (abs(fraction - lastSavedFraction) < SAVE_THRESHOLD) return
         lastSavedFraction = fraction
         novelPrefs.setPosition(
@@ -2395,7 +2449,14 @@ internal class NovelWebViewer(
             // restore left standing would scroll it away on whatever finish came next.
             pendingRestoreFraction = null
             if (isPagedMode) {
-                webView.evaluateJavascript(NovelPageLayout.goToAnchorScript(anchor), null)
+                webView.evaluateJavascript(NovelPageLayout.goToAnchorScript(anchor)) {
+                    // Paged documents have no continuous probe to report where the anchor landed.
+                    webView.evaluateJavascript(NovelPageLayout.fractionScript()) { raw ->
+                        NovelPageLayout.parseFraction(raw)?.let { fraction ->
+                            currentPage?.let { updateBookProgress(it, fraction) }
+                        }
+                    }
+                }
             } else {
                 webView.evaluateJavascript(
                     NovelScrollBridge.scrollToAnchor(anchor, anchorInsetPx),
@@ -2410,6 +2471,7 @@ internal class NovelWebViewer(
         pendingRestoreFraction = null
         lastSavedFraction = fraction
         scrollFraction = fraction
+        currentPage?.let { updateBookProgress(it, fraction) }
         if (isPagedMode) {
             webView.evaluateJavascript(NovelPageLayout.setFractionScript(fraction), null)
         } else {

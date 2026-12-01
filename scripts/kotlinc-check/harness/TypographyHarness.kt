@@ -195,6 +195,17 @@ fun main() {
     // weighting: equal-count would give 33%, length-weighting gives 75% at end of doc 2
     check("weighted not equal-count", NovelProgress.chapterPercent(p1end, lens), 75)
 
+    // Incremental EPUBs use stable spine weights instead of treating unread documents as zero-length.
+    check("character weights complete", NovelProgress.hasCompleteCharacterWeights(lens), true)
+    check("character weights sparse", NovelProgress.hasCompleteCharacterWeights(listOf(1000, 0)), false)
+    check("character weights empty", NovelProgress.hasCompleteCharacterWeights(emptyList()), false)
+    check("spine pct first doc", NovelProgress.documentPercent(NovelProgress.Position(0, 0, 1000), 4), 0)
+    check("spine pct mid second doc", NovelProgress.documentPercent(NovelProgress.Position(1, 500, 1000), 4), 38)
+    check("spine pct third doc", NovelProgress.documentPercent(NovelProgress.Position(2, 0, 1000), 4), 50)
+    check("spine pct book end", NovelProgress.documentPercent(NovelProgress.Position(3, 1000, 1000), 4), 100)
+    check("spine pct empty", NovelProgress.documentPercent(p0, 0), 0)
+    check("spine pct out of range clamps", NovelProgress.documentPercent(NovelProgress.Position(99, 0, 10), 4), 100)
+
     check("book pct chapter 0 start", NovelProgress.bookPercent(0, lens, NovelProgress.Position(0, 0, 1000)), 0)
     // within-chapter term uses position.characterLength (1000), not chapterLengths[1] (2000):
     // before=1000 + within=500 => 1500/4000 = 38%

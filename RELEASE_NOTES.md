@@ -10,6 +10,8 @@ files moved. See .github/scripts/release_notes.py.
 
 ### New
 
+- **The EPUB reader can show whole-book progress at the top of the screen.** The read-only bar includes a percentage and stays visible while reading or using the reader controls. Turn it on or off with **Show whole-book progress** in the book-reading settings; it is on by default.
+
 ### Improve
 
 ### Fix

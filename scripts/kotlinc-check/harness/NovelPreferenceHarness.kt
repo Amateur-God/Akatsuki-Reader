@@ -68,9 +68,29 @@ private suspend fun nextTypography(prefs: NovelTypographyPreferences, write: () 
     values.singleOrNull()
 }
 
+private suspend fun booleanChanges(pref: Preference<Boolean>, write: () -> Unit): List<Boolean> = coroutineScope {
+    val values = mutableListOf<Boolean>()
+    val collector = launch { pref.changes().take(2).toList(values) }
+    delay(50)
+    write()
+    val completed = withTimeoutOrNull(1_000) {
+        collector.join()
+        true
+    }
+    if (completed == null) collector.cancel()
+    values
+}
+
 fun main() = runBlocking {
     val prefs = NovelTypographyPreferences(SharedStore())
 
+    check("book progress defaults on", prefs.showBookProgress.get(), true)
+    check(
+        "book progress toggle is live",
+        booleanChanges(prefs.showBookProgress) { prefs.showBookProgress.set(false) },
+        listOf(true, false),
+    )
+    check("book progress persists off", prefs.showBookProgress.get(), false)
     check(
         "word spacing is live",
         nextTypography(prefs) { prefs.wordSpacing.set(0.25f) }?.wordSpacing,

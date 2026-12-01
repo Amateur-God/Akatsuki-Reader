@@ -557,6 +557,11 @@ internal fun NovelTypographyPage(
 
     HeadingItem(stringResource(KMR.strings.novel_status_line))
 
+    CheckboxItem(
+        label = stringResource(KMR.strings.pref_novel_show_book_progress),
+        pref = novelPrefs.showBookProgress,
+    )
+
     val statusFields by novelPrefs.statusFieldsPref.collectAsState()
     val selectedFields = remember(statusFields) { novelPrefs.statusFields }
     SettingsChipRow(KMR.strings.pref_novel_status_fields) {

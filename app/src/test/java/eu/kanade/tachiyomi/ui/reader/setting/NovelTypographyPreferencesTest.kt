@@ -58,6 +58,23 @@ class NovelTypographyPreferencesTest {
     }
 
     @Test
+    fun `book progress defaults on and emits visibility changes`() = runTest {
+        val prefs = NovelTypographyPreferences(SharedStore())
+        val values = mutableListOf<Boolean>()
+        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            prefs.showBookProgress.changes().take(2).toList(values)
+        }
+        runCurrent()
+
+        prefs.showBookProgress.set(false)
+        runCurrent()
+        collector.join()
+
+        values shouldBe listOf(true, false)
+        prefs.showBookProgress.get() shouldBe false
+    }
+
+    @Test
     fun `values emits the stored settings on collection`() = runTest {
         val prefs = NovelTypographyPreferences(SharedStore())
         prefs.backgroundColor.set("#f0e0d0")

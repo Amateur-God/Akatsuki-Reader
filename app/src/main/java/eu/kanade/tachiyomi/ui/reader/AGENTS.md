@@ -382,6 +382,19 @@ by character length so a book with 200 one-paragraph interstitial files does not
 Persisted per chapter in a `__PRIVATE_` preference, not a column: it is a property of how a document
 happens to lay out today, not of the chapter, and losing it costs one lost position.
 
+**The top progress indicator is whole-entry and read-only.** `NovelWebViewer.bookProgressPercent`
+feeds `NovelBookProgressIndicator` in `ReaderAppBars`, outside the animated controls so it remains
+visible in both menu states. It is a separate value from `scrollFraction`, which is still only the
+active spine document for the seekable bottom navigator and status line. Eager sources with a
+complete positive length index use `NovelProgress.chapterPercent`; incremental EPUBs fix equal spine
+weights at chapter open and use `documentPercent`, so later reads cannot change the denominator.
+Do not naively pass a sparse incremental length list to `chapterPercent`, and do not scan the whole
+book just to fill it. The indicator is gated by `TextPageLoader.isEpub` on both an archive-backed
+source and HTML documents, excluding local plain-text books and web novels. Its default-on toggle
+is `NovelTypographyPreferences.showBookProgress`, collected directly by `ReaderActivity` — never add
+it to the typography `changes()` flow, since hiding chrome must not reflow the book. The top status
+line is offset by `novelBookProgressHeight` when both are present.
+
 **The viewer subscribes to `NovelTypographyPreferences.changes()` itself.** Read once at construction
 so the first document is never painted unstyled, then observed for the rest of its life — otherwise the
 settings screen re-lays-out a book nobody reopens and the reader concludes the setting does nothing.

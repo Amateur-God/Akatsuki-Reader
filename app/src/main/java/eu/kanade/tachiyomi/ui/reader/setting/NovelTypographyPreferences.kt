@@ -294,6 +294,13 @@ class NovelTypographyPreferences(private val store: PreferenceStore) {
 
     // ------------------------------------------------------------ status line
 
+    /** Whether the read-only whole-EPUB progress indicator is visible. Not a typography input. */
+    val showBookProgress: Preference<Boolean>
+        get() = store.getBoolean(
+            NovelTypographySettingKeys.SHOW_BOOK_PROGRESS.key,
+            NovelTypographySettingKeys.SHOW_BOOK_PROGRESS.default,
+        )
+
     /**
      * The enabled status-line fields, stored as a comma-separated list of ordinals — a set pref
      * spelled as a string, because the store's atomic types end at strings and this is the least

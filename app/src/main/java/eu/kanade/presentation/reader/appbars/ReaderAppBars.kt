@@ -16,10 +16,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.surfaceColorAtElevation
@@ -92,6 +94,9 @@ fun ReaderAppBars(
     chapterFraction: Float? = null,
     onChapterFractionChange: (Float) -> Unit = {},
     onChapterFractionChangeFinished: () -> Unit = {},
+    /** Whole-EPUB progress, independent of the seekable document slider above. */
+    bookProgressPercent: Int? = null,
+    bookProgressBackgroundHex: String? = null,
     // KMK <--
 
     readingMode: ReadingMode,
@@ -138,8 +143,23 @@ fun ReaderAppBars(
         .copy(alpha = if (isSystemInDarkTheme()) 0.9f else 0.95f)
 
     Column(modifier = Modifier.fillMaxHeight()) {
+        // KMK --> Unlike the animated chrome below, whole-book progress stays on screen while reading.
+        if (bookProgressPercent != null) {
+            NovelBookProgressIndicator(
+                progressPercent = bookProgressPercent,
+                backgroundHex = bookProgressBackgroundHex,
+            )
+        }
+        // KMK <--
         AnimatedVisibility(
             visible = visible,
+            // KMK --> The indicator already applied the status inset; do not repeat it below.
+            modifier = if (bookProgressPercent != null) {
+                Modifier.consumeWindowInsets(WindowInsets.statusBars)
+            } else {
+                Modifier
+            },
+            // KMK <--
             enter = slideInVertically(initialOffsetY = { -it }, animationSpec = readerBarsSlideAnimationSpec) +
                 fadeIn(animationSpec = readerBarsFadeAnimationSpec),
             exit = slideOutVertically(targetOffsetY = { -it }, animationSpec = readerBarsSlideAnimationSpec) +

@@ -18,6 +18,8 @@ files moved. See .github/scripts/release_notes.py.
 
 ### Fix
 
+- **Fixed a crash when an extension handles an HTTP error.** Minified builds now retain the `HttpException` accessor that already-installed extensions call instead of failing with `NoSuchMethodError`.
+
 - **Discord activity cards show covers and the Hyoukan icon again.** Both artwork slots now use Discord-compatible images, with successful lookups cached and temporary failures retried. Incognito reading still keeps cover URLs private.
 
 - **Cloudflare challenges no longer reappear for every entry during a global library update.** Entries from the same source are checked one at a time so a solved clearance can be reused; different sources still update in parallel.

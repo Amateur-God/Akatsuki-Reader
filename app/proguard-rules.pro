@@ -69,6 +69,12 @@
 -keep class eu.kanade.tachiyomi.network.NetworkHelper { *; }
 -keep class eu.kanade.tachiyomi.network.OkHttpExtensionsKt { *; }
 -keep class eu.kanade.tachiyomi.network.RequestsKt { *; }
+# KMK -->
+# Extensions catch this exception and invoke getCode() from their own precompiled dex.
+# The broad allowoptimization rule above otherwise lets R8 expose code as a field and
+# remove the getter, causing NoSuchMethodError when an extension handles an HTTP error.
+-keep class eu.kanade.tachiyomi.network.HttpException { *; }
+# KMK <--
 -keep class eu.kanade.tachiyomi.AppInfo { *; }
 
 # Debug functions

@@ -15,6 +15,13 @@ Foundation module providing networking, security, storage, and shared utilities.
 - `OkHttpExtensions.kt` – `Call.await()`, `Response.parseAs<T>()`, progress tracking
 - `NetworkPreferences.kt` – DoH provider, user agent config
 
+**`HttpException` extension ABI** – `code` must remain a plain Kotlin property with a `getCode()`
+getter, never `@JvmField`. `app/proguard-rules.pro` also needs the unmodified
+`-keep class eu.kanade.tachiyomi.network.HttpException { *; }`: the broad `allowoptimization` keep
+otherwise lets R8 replace the getter with direct field access, and already-compiled extensions crash
+with `NoSuchMethodError` when they handle an HTTP error (v2.0.0). `HttpExceptionAbiTest` pins both
+the source getter and the shrinker rule; a separately compiled caller plus direct R8 is the repro.
+
 ## Security
 
 **`SecurityPreferences`** – Biometric lock, secure screen, DB/CBZ encryption (SY)

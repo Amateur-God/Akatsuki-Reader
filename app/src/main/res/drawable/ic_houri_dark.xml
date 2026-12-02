@@ -3,13 +3,15 @@
     android:height="96dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-  <path
-      android:pathData="M54,13 L61,25 L54,33 L47,25 Z"
-      android:fillColor="#FF101B2D"/>
-  <path
-      android:pathData="M23,40 C34,35 45,37 54,44 L54,79 C45,71 34,69 23,73 Z"
-      android:fillColor="#FF101B2D"/>
-  <path
-      android:pathData="M85,40 C74,35 63,37 54,44 L54,79 C63,71 74,69 85,73 Z"
-      android:fillColor="#FF101B2D"/>
+  <group android:translateY="1.5">
+    <path
+        android:pathData="M54,13 L61,25 L54,33 L47,25 Z"
+        android:fillColor="#FF101B2D"/>
+    <path
+        android:pathData="M23,40 C34,35 45,37 54,44 L54,79 C45,71 34,69 23,73 Z"
+        android:fillColor="#FF101B2D"/>
+    <path
+        android:pathData="M85,40 C74,35 63,37 54,44 L54,79 C63,71 74,69 85,73 Z"
+        android:fillColor="#FF101B2D"/>
+  </group>
 </vector>

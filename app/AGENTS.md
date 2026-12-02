@@ -32,12 +32,17 @@ Adding a built-in icon means three edits, no behaviour code:
 Hyoukan artwork is **Frozen Book**. The `legacy_houri` choice deliberately retains the old pineapple
 through dedicated `*_legacy` foreground/background/monochrome resources — do not replace those when
 updating the default branding. Paper and the debug/beta variants use darker foregrounds for their
-light backgrounds.
+light backgrounds. The complete Frozen Book mark uses a shared **1.5-unit downward optical offset**
+in every vector and exported raster; preserve that visual centering rather than bounding-box centering
+its individual shapes.
 
 Arbitrary user images cannot replace the installed launcher icon — resources are immutable. The
 custom path therefore pins a `ShortcutInfoCompat` launcher shortcut carrying the image and the
-custom name (`pinCustomShortcut`), and the UI says so. `customAppName` is also shown in
-`LogoHeader`.
+custom name (`pinCustomShortcut`), and the UI says so. Any built-in icon can instead be selected as
+a direct-resource shortcut preset. Its stable catalog id lives in `pref_app_custom_icon_preset`;
+preset selection never calls `apply()` or changes the enabled launcher alias. Shortcut artwork
+precedence is valid preset → retained imported image → Glacier, and picking a new image clears the
+preset. `customAppName` is also shown in `LogoHeader`.
 
 **Never derive the alias package with `Class.getPackageName()`.** That is a Java 9 API Android's
 runtime does not implement on some releases — on API 30 it throws `NoSuchMethodError: No virtual

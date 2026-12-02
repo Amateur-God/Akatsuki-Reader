@@ -12,7 +12,9 @@ files moved. See .github/scripts/release_notes.py.
 
 - **The EPUB reader can show whole-book progress at the top of the screen.** The read-only bar includes a percentage and stays visible while reading or using the reader controls. Turn it on or off with **Show whole-book progress** in the book-reading settings; it is on by default.
 
-- **Hyoukan has a new Frozen Book icon throughout the app.** The launcher variants, splash screen, notifications, repository artwork, and Discord presence use the new design. The original pineapple remains available as **Houri (legacy)** in the built-in launcher icon choices.
+- **Hyoukan has a new Frozen Book icon throughout the app.** The launcher variants, splash screen, notifications, repository artwork, and Discord presence use the new design, with the complete book-and-crystal mark optically centered for better visual balance. The original pineapple remains available as **Houri (legacy)** in the built-in launcher icon choices.
+
+- **Every built-in app icon can now be used for a custom home-screen shortcut.** Choose Glacier, Midnight, Sakura, Ocean, Ember, Paper, or Houri (legacy) as a preset alongside your uploaded images, optionally add a custom name, and pin the result without changing the installed app’s selected launcher icon.
 
 ### Improve
 

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="200" height="200" role="img" aria-label="Hyoukan icon">
   <rect width="108" height="108" rx="22" fill="#101B2D"/>
-  <g transform="translate(54 54) scale(0.93) translate(-54 -54)">
+  <g transform="translate(0 1.5) translate(54 54) scale(0.93) translate(-54 -54)">
     <path d="M54,13 L61,25 L54,33 L47,25 Z" fill="#72DDF7"/>
     <path d="M54,17 L57,25 L54,29 L51,25 Z" fill="#E6FBFF"/>
     <path d="M23,40 C34,35 45,37 54,44 L54,79 C45,71 34,69 23,73 Z" fill="#E4F8FF"/>

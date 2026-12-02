@@ -90,6 +90,12 @@ class AppIconManager(
         AppIdentitySettingKeys.customName.default,
     )
 
+    /** Stable catalog id of the built-in artwork selected for a pinned shortcut; empty means none. */
+    val customIconPresetId = preferenceStore.getString(
+        AppIdentitySettingKeys.customIconPreset.key,
+        AppIdentitySettingKeys.customIconPreset.default,
+    )
+
     /** Stored as the enum id so the preference stays a plain backup-friendly string. */
     val customIconScale = preferenceStore.getString(
         AppIdentitySettingKeys.customIconScale.key,
@@ -186,6 +192,13 @@ class AppIconManager(
 
     fun hasCustomIcon(): Boolean = customIconFile().isFile
 
+    fun selectedCustomIconPreset(): BuiltInIcon? = builtInIcons.firstOrNull { it.id == customIconPresetId.get() }
+
+    /** Selects shortcut artwork only; unlike [apply], this never changes an enabled launcher alias. */
+    fun selectCustomIconPreset(icon: BuiltInIcon) {
+        customIconPresetId.set(icon.id)
+    }
+
     /**
      * Copies the picked image into app storage at a size a launcher icon can actually use, then
      * derives the square icon from it using the current [CustomIconScaleMode]. Returns false when
@@ -200,6 +213,7 @@ class AppIconManager(
             writeSquareIcon(source)
             if (source !== decoded) decoded.recycle()
             source.recycle()
+            customIconPresetId.set(AppIdentitySettingKeys.customIconPreset.default)
             true
         }.getOrElse {
             xLogE("AppIconManager: custom icon import failed", it)
@@ -262,6 +276,7 @@ class AppIconManager(
     }
 
     fun clearCustomIcon() {
+        customIconPresetId.set(AppIdentitySettingKeys.customIconPreset.default)
         runCatching {
             customIconFile().delete()
             customIconSourceFile().delete()
@@ -273,7 +288,8 @@ class AppIconManager(
     }.getOrNull()
 
     /**
-     * Pins a launcher shortcut carrying the custom image and/or name.
+     * Pins a launcher shortcut carrying the selected built-in preset, custom image, and/or name.
+     * A valid preset takes precedence over a retained image without changing the installed alias.
      *
      * Returns true when the request was handed to the launcher. That is not a confirmation that the
      * user accepted it - Android deliberately gives the app no answer to that question.
@@ -281,8 +297,22 @@ class AppIconManager(
     fun pinCustomShortcut(label: String): Boolean {
         if (!ShortcutManagerCompat.isRequestPinShortcutSupported(context)) return false
         return runCatching {
-            val icon = customIconBitmap()?.let { IconCompat.createWithAdaptiveBitmap(it) }
-                ?: IconCompat.createWithResource(context, R.mipmap.ic_launcher)
+            val source = resolveCustomShortcutIconSource(
+                storedPresetId = customIconPresetId.get(),
+                availablePresetIds = builtInIcons.map(BuiltInIcon::id),
+                hasImportedIcon = hasCustomIcon(),
+            )
+            val icon = when (source) {
+                is CustomShortcutIconSource.BuiltInPreset -> {
+                    val preset = builtInIcons.first { it.id == source.presetId }
+                    IconCompat.createWithResource(context, preset.preview)
+                }
+                CustomShortcutIconSource.ImportedImage -> {
+                    customIconBitmap()?.let { IconCompat.createWithAdaptiveBitmap(it) }
+                        ?: IconCompat.createWithResource(context, R.mipmap.ic_launcher)
+                }
+                CustomShortcutIconSource.DefaultIcon -> IconCompat.createWithResource(context, R.mipmap.ic_launcher)
+            }
             val shortcut = ShortcutInfoCompat.Builder(context, SHORTCUT_ID)
                 .setShortLabel(label)
                 .setLongLabel(label)

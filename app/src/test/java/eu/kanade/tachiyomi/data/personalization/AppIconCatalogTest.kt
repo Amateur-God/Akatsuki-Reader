@@ -35,4 +35,12 @@ class AppIconCatalogTest {
     fun `catalog keeps preview resources distinct`() {
         appIconDefinitions.map(AppIconDefinition::preview).distinct().size shouldBe appIconDefinitions.size
     }
+
+    @Test
+    fun `custom preset preference is registered independently from alias selection`() {
+        AppIdentitySettingKeys.customIconPreset.key shouldBe "pref_app_custom_icon_preset"
+        AppIdentitySettingKeys.customIconPreset.default shouldBe ""
+        AppIdentitySettingKeys.all.contains(AppIdentitySettingKeys.customIconPreset) shouldBe true
+        (AppIdentitySettingKeys.customIconPreset.key != AppIdentitySettingKeys.selectedIcon.key) shouldBe true
+    }
 }

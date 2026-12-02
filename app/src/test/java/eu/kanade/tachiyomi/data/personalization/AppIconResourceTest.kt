@@ -60,6 +60,33 @@ class AppIconResourceTest {
     }
 
     @Test
+    fun `frozen book vectors share their optical vertical offset`() {
+        val vectors = listOf(
+            "app/src/main/res/drawable/ic_launcher_foreground.xml",
+            "app/src/main/res/drawable/ic_launcher_foreground_paper.xml",
+            "app/src/main/res/drawable/ic_launcher_monochrome.xml",
+            "app/src/main/res/drawable/ic_houri.xml",
+            "app/src/main/res/drawable/ic_houri_dark.xml",
+            "app/src/debug/res/drawable/ic_launcher_foreground.xml",
+            "app/src/beta/res/drawable/ic_launcher_foreground.xml",
+        )
+
+        vectors.forEach { path ->
+            val groups = readXml(projectFile(path)).getElementsByTagName("group").asElements()
+            groups.single().attribute("android:translateY") shouldBe "1.5"
+        }
+    }
+
+    @Test
+    fun `repository vector shares the launcher optical vertical offset`() {
+        val svg = readXml(projectFile(".github/readme-images/hyoukan-icon.svg"))
+        val artwork = svg.getElementsByTagName("g").asElements().first()
+
+        artwork.attribute("transform") shouldBe
+            "translate(0 1.5) translate(54 54) scale(0.93) translate(-54 -54)"
+    }
+
+    @Test
     fun `default and legacy choices have user-facing labels`() {
         val strings = readXml(projectFile("i18n-kmk/src/commonMain/moko-resources/base/strings.xml"))
         val labels = strings.getElementsByTagName("string").asElements()

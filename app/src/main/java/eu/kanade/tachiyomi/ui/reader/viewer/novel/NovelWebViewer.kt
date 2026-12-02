@@ -15,6 +15,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -321,6 +322,27 @@ internal class NovelWebViewer(
     var scrollFraction by mutableStateOf(0f)
         private set
 
+    /** Last page geometry answered by the continuous probe; null before its first measurement. */
+    private var continuousChapterPage by mutableStateOf<NovelChapterPage?>(null)
+
+    /** Current paged screen total. The current screen follows [scrollFraction] after every turn/seek. */
+    private var pagedPageCount by mutableStateOf<Int?>(null)
+
+    /**
+     * Reflowed screen-page progress in the section on screen, for the status line's PAGE field.
+     *
+     * This is display geometry only: [scrollFraction] remains the reading-position value, and the
+     * whole-book indicator keeps its own independent progress. Paged turns and seeks derive their
+     * page from the same fraction the navigator uses; continuous mode uses the probe's separate
+     * page fraction, which reaches the last virtual page at the section's bottom.
+     */
+    val chapterPage: NovelChapterPage?
+        get() = if (isPagedMode) {
+            pagedPageCount?.let { NovelChapterPage.fromFraction(scrollFraction, it) }
+        } else {
+            continuousChapterPage
+        }
+
     /**
      * Whole-EPUB progress for the read-only top indicator, or null before an EPUB document is ready.
      *
@@ -447,14 +469,17 @@ internal class NovelWebViewer(
     // KMK -->
     /**
      * The reader feature scripts this document is built with: the footnote click listener when
-     * popups are on, the auto-scroll engine in continuous documents (a paged document is
-     * turned on taps, never on time, so it has no use for one), and the highlight engine
-     * whenever annotations are enabled — the engine both marks stored highlights and watches
-     * for new selections.
+     * popups are on, the auto-scroll engine and settled page-geometry reporter in continuous
+     * documents (a paged document is turned on taps, never on time, and its own bridge reports
+     * page totals), and the highlight engine whenever annotations are enabled — the engine both
+     * marks stored highlights and watches for new selections.
      */
     private fun extraReaderScripts(): List<String> = buildList {
         if (novelPrefs.footnotePopups.get()) add(NovelFootnotes.CLICK_SCRIPT)
-        if (!isPagedMode) add(NovelAutoScroll.ENGINE_SCRIPT)
+        if (!isPagedMode) {
+            add(NovelAutoScroll.ENGINE_SCRIPT)
+            add(NovelContinuous.PAGE_STATUS_SCRIPT)
+        }
         if (novelPrefs.highlightsEnabled.get()) add(NovelHighlights.ENGINE_SCRIPT)
     }
     // KMK <--
@@ -950,6 +975,30 @@ internal class NovelWebViewer(
     }
 
     /**
+     * Receives page geometry after font/image/layout settling. Calls arrive on a JS-bridge thread;
+     * the epoch check and both state writes hop to main, just like the footnote and highlight hosts.
+     */
+    private val chapterPageHost = ChapterPageHost()
+
+    private inner class ChapterPageHost {
+        @JavascriptInterface
+        fun onPaged(epoch: Int, total: Int) {
+            activity.lifecycleScope.launch(Dispatchers.Main) {
+                if (epoch == documentRequest && total > 0) pagedPageCount = total
+            }
+        }
+
+        @JavascriptInterface
+        fun onContinuous(epoch: Int, fraction: Double, total: Int) {
+            activity.lifecycleScope.launch(Dispatchers.Main) {
+                if (epoch == documentRequest && total > 0 && !fractionDragActive) {
+                    continuousChapterPage = NovelChapterPage.fromFraction(fraction.toFloat(), total)
+                }
+            }
+        }
+    }
+
+    /**
      * One settled text selection, on the main thread.
      *
      * Gated on the highlight toggle; the report is trimmed by the page already, so all that is
@@ -1275,7 +1324,17 @@ internal class NovelWebViewer(
         webView.setBackgroundColor(backgroundColor)
         webView.evaluateJavascript(liveTypographyJs(), null)
         if (isPagedMode) {
-            webView.evaluateJavascript(NovelPageLayout.resettleScript(), null)
+            val request = documentRequest
+            webView.evaluateJavascript(NovelPageLayout.resettleScript()) { raw ->
+                if (request == documentRequest) {
+                    NovelPageLayout.parseScreens(raw)?.let { pagedPageCount = it }
+                }
+            }
+        } else {
+            // Typography reflow does not resize the viewport, so the page-side resize listener
+            // cannot see it. Re-measure after the stylesheet swap just as after a scroll.
+            lastProbeAt = 0
+            scheduleContinuousProbe()
         }
         webView.invalidate()
     }
@@ -1378,6 +1437,8 @@ internal class NovelWebViewer(
         currentSegment = built.position
         lastSavedFraction = -1f
         scrollFraction = 0f
+        continuousChapterPage = null
+        pagedPageCount = null
         stuckForward = 0
         stuckBackward = 0
         lastObservedScrollY = 0
@@ -1746,6 +1807,7 @@ internal class NovelWebViewer(
     /** A paged turn's outcome: the slider follows it and so does the stored position. */
     private fun onPagedPosition(turn: NovelPageLayout.PagedTurn) {
         scrollFraction = turn.fraction
+        pagedPageCount = turn.screens
         val page = currentPage ?: return
         persistPosition(page, turn.fraction)
     }
@@ -1878,10 +1940,11 @@ internal class NovelWebViewer(
     private fun onProbe(raw: String?) {
         val probe = parseProbe(raw) ?: return
 
-        if (!fractionDragActive &&
-            (probe.fraction * 100f).roundToInt() != (scrollFraction * 100f).roundToInt()
-        ) {
-            scrollFraction = probe.fraction
+        if (!fractionDragActive) {
+            continuousChapterPage = NovelChapterPage.parseContinuous(raw)
+            if ((probe.fraction * 100f).roundToInt() != (scrollFraction * 100f).roundToInt()) {
+                scrollFraction = probe.fraction
+            }
         }
 
         if (probe.position != currentSegment) {
@@ -2087,6 +2150,11 @@ internal class NovelWebViewer(
                     }
                 }
             }
+        } else {
+            // A seek's scroll events were muted while the thumb was moving. Probe once now so the
+            // continuous page count and navigator both settle on the document's final position.
+            lastProbeAt = 0
+            scheduleContinuousProbe()
         }
         // KMK <--
     }
@@ -2479,6 +2547,7 @@ internal class NovelWebViewer(
                     // Paged documents have no continuous probe to report where the anchor landed.
                     webView.evaluateJavascript(NovelPageLayout.fractionScript()) { raw ->
                         NovelPageLayout.parseFraction(raw)?.let { fraction ->
+                            scrollFraction = fraction
                             currentPage?.let { updateBookProgress(it, fraction) }
                         }
                     }
@@ -2521,6 +2590,7 @@ internal class NovelWebViewer(
         // KMK <--
         if (layout != null) {
             pagedForwardIsLeft = layout.forwardIsLeft
+            pagedPageCount = layout.screens
         }
     }
 
@@ -2563,6 +2633,7 @@ internal class NovelWebViewer(
         // mid-book change is honoured without re-registering the interface.
         webView.addJavascriptInterface(footnoteHost, "KmkFootnote")
         webView.addJavascriptInterface(highlightHost, "KmkHighlight")
+        webView.addJavascriptInterface(chapterPageHost, "KmkChapterPage")
         // Rebuild-on-change: two build inputs a stylesheet swap cannot carry. The publisher strip
         // is a build-time removal (the inline cache keeps the styled markup, so flipping back is
         // instant), and a plain-text cleanup change re-spells the conversion the cache was built

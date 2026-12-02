@@ -118,27 +118,80 @@ object NovelContinuous {
      * margins are part of the document's coordinate space and outside the offsetParent chain, and
      * the day-old lesson of `scrollToAnchor` applies to segments too.
      */
+    private const val MEASURE_CHAPTER_PAGE: String = """
+          function measureChapterPage() {
+            var segs = document.querySelectorAll('.kmk-seg');
+            if (segs.length === 0) return null;
+            var y = window.pageYOffset;
+            function top(el){ return el.getBoundingClientRect().top + window.pageYOffset; }
+            var cur = segs[0];
+            for (var i = 0; i < segs.length; i++) {
+              if (top(segs[i]) <= y + 1) cur = segs[i]; else break;
+            }
+            var t = top(cur), h = Math.max(1, cur.offsetHeight);
+            var f = Math.min(1, Math.max(0, (y - t) / h));
+            var vh = window.innerHeight;
+            // `f` stays the persisted position proxy; `pf` spans the scrollable screen range,
+            // so even a partial final screen can report itself as the section's last page.
+            var viewport = Math.max(1, vh);
+            var pages = Math.max(1, Math.ceil(h / viewport));
+            var pageRange = Math.max(0, h - viewport);
+            var pf = pageRange <= 0 ? 0 : Math.min(1, Math.max(0, (y - t) / pageRange));
+            var el = document.documentElement, b = document.body;
+            var total = Math.max(el ? el.scrollHeight : 0, b ? b.scrollHeight : 0);
+            return {
+              i: parseInt(cur.getAttribute('data-i'), 10) || 0,
+              f: f,
+              pf: pf,
+              n: pages,
+              nb: (total - y - vh) < vh * 1.5 ? 1 : 0,
+              nt: y < vh ? 1 : 0
+            };
+          }
+    """
+
     const val PROBE: String = """
         (function(){
-          var segs = document.querySelectorAll('.kmk-seg');
-          if (segs.length === 0) return null;
-          var y = window.pageYOffset;
-          function top(el){ return el.getBoundingClientRect().top + window.pageYOffset; }
-          var cur = segs[0];
-          for (var i = 0; i < segs.length; i++) {
-            if (top(segs[i]) <= y + 1) cur = segs[i]; else break;
+$MEASURE_CHAPTER_PAGE
+          return measureChapterPage();
+        })()
+    """
+
+    /**
+     * Re-publishes page geometry once late fonts and images have settled and after viewport resizes.
+     *
+     * The ordinary probe is scroll-driven, so without this a chapter whose plates decode after its
+     * first paint could keep the shorter initial page total until the reader touched it. Measurement
+     * is shared verbatim with [PROBE]; only the publication trigger differs.
+     */
+    const val PAGE_STATUS_SCRIPT: String = """
+        (function(){
+          if (window.KmkContinuousPageStatus) return;
+          window.KmkContinuousPageStatus = true;
+$MEASURE_CHAPTER_PAGE
+          function report() {
+            var page = measureChapterPage();
+            if (page && window.KmkChapterPage) {
+              window.KmkChapterPage.onContinuous(window.KmkEpoch || 0, page.pf, page.n);
+            }
           }
-          var t = top(cur), h = Math.max(1, cur.offsetHeight);
-          var f = Math.min(1, Math.max(0, (y - t) / h));
-          var vh = window.innerHeight;
-          var el = document.documentElement, b = document.body;
-          var total = Math.max(el ? el.scrollHeight : 0, b ? b.scrollHeight : 0);
-          return {
-            i: parseInt(cur.getAttribute('data-i'), 10) || 0,
-            f: f,
-            nb: (total - y - vh) < vh * 1.5 ? 1 : 0,
-            nt: y < vh ? 1 : 0
-          };
+          function settle() {
+            report();
+            if (document.fonts && document.fonts.ready) {
+              document.fonts.ready.then(report, report);
+            }
+            var waits = [];
+            for (var i = 0; i < document.images.length; i++) {
+              if (document.images[i].decode) waits.push(document.images[i].decode());
+            }
+            if (waits.length) Promise.all(waits).then(report, report);
+          }
+          window.addEventListener('resize', report);
+          if (document.readyState === 'complete') {
+            settle();
+          } else {
+            window.addEventListener('load', settle, { once: true });
+          }
         })()
     """
 

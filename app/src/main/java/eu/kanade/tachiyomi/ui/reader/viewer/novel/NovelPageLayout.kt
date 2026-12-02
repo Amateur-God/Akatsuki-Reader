@@ -198,6 +198,11 @@ body { height: 100% !important; overflow: hidden !important; column-fill: auto !
             // space once, so +gap / (colW+gap) lands on the whole count.
             var total = Math.max(self.columns, Math.round((self.scroller.scrollWidth + gap) / (colW + gap)));
             self.screens = Math.max(1, Math.ceil(total / self.columns));
+            // Fonts and viewport changes re-run measure without a host turn. Publish each new total
+            // so the status line cannot keep the pre-reflow count until the reader turns again.
+            if (window.KmkChapterPage) {
+              window.KmkChapterPage.onPaged(window.KmkEpoch || 0, self.screens);
+            }
             return true;
           }
           self.setup = function (columns) {
@@ -398,6 +403,9 @@ body { height: 100% !important; overflow: hidden !important; column-fill: auto !
             verticalWriting = VERTICAL.find(raw)?.groupValues?.get(1) == "1",
         )
     }
+
+    /** Reads the positive screen total returned by [resettleScript], or null when measurement failed. */
+    fun parseScreens(raw: String?): Int? = raw?.trim()?.toIntOrNull()?.takeIf { it > 0 }
 
     /** What a [turnScript] reply told the host about the turn. */
     data class PagedTurn(

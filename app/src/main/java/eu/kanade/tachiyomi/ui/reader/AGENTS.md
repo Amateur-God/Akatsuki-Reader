@@ -153,7 +153,8 @@ The reader's preferences are layered on as an injected stylesheet; the document 
 | `NovelFootnotes.kt` | Footnote popups: the document-side click detector (capture-phase, `epub:type` + id/class conventions) and the `@JavascriptInterface` receiver |
 | `NovelAutoScroll.kt` | The continuous auto-scroll engine script (`window.KmkAutoScroll`): rAF-paced `scrollBy`, self-stops at the document's end, pauses on touch. Pure strings |
 | `NovelPageTurnOverlay.kt` / `PageTurnAnimation.kt` | The paged turn's snapshot overlay / its Android-free animation setting and preference parser |
-| `NovelStatusLine.kt` | The status line's formatting: fields, order, missing values drop out. Pure |
+| `NovelStatusLine.kt` | The status line's formatting: fields, order, chapter/page combination, missing values drop out. Pure |
+| `NovelChapterPage.kt` | One-based, display-only page progress for the section on screen; pure fraction math and continuous-probe parsing |
 | `NovelHighlights.kt` | Highlights & selection actions: the quotation-anchored model, hand-rolled JSON (harness-safe), the re-marking/unwrapping engine script, the `selectionchange` watcher, and the `KmkHighlight` receiver. Store via `NovelTypographyPreferences.highlights` |
 | `NovelTts.kt` | The read-aloud controller over `TextToSpeech`: queues `chunkForSpeech` output, chains across documents through the viewer's advance path; Android-only |
 | `NovelFonts.kt` | Fonts the reader imported, stored and offered beside the built-in families |
@@ -395,6 +396,19 @@ source and HTML documents, excluding local plain-text books and web novels. Its 
 is `NovelTypographyPreferences.showBookProgress`, collected directly by `ReaderActivity` — never add
 it to the typography `changes()` flow, since hiding chrome must not reflow the book. The top status
 line is offset by `novelBookProgressHeight` when both are present.
+
+**The status line's optional page count is per-section, display-only geometry.** `NovelChapterPage`
+is one-based and is never persisted: `NovelProgress.Position` still owns the stable reading position,
+and `bookProgressPercent` still owns the whole-entry indicator. Paged and double-page layouts use
+`KmkPaged.screens` with `scrollFraction`; the bridge publishes every new total after font and viewport
+reflows, not only after turns. Continuous mode adds `n` and `pf` to its probe: `n` counts rendered
+viewport screens in the active `kmk-seg`, while `pf` spans the scrollable range (`height - viewport`)
+so the partial last page is reachable. The existing `f` remains unchanged for position and progress.
+`PAGE_STATUS_SCRIPT` re-publishes after late fonts, image decoding and resize through the epoch-guarded
+`KmkChapterPage` host; live typography swaps and completed seeks schedule the same probe. With Chapter
+and Page count both enabled, the line reads `Chapter 43 (1/11)`;
+the new enum field is appended so stored field ordinals remain compatible, and all status-line
+placement/visibility defaults stay opt-in.
 
 **The viewer subscribes to `NovelTypographyPreferences.changes()` itself.** Read once at construction
 so the first document is never painted unstyled, then observed for the rest of its life — otherwise the

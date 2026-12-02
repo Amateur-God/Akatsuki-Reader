@@ -2,6 +2,7 @@
 // contract with the loaded document). Both are deliberately Android-free, so they link directly.
 // Run via scripts/kotlinc-check/run-harness.sh document
 import eu.kanade.tachiyomi.ui.reader.viewer.novel.NovelBaseUrl
+import eu.kanade.tachiyomi.ui.reader.viewer.novel.NovelChapterPage
 import eu.kanade.tachiyomi.ui.reader.viewer.novel.NovelContinuous
 import eu.kanade.tachiyomi.ui.reader.viewer.novel.NovelDocument
 import eu.kanade.tachiyomi.ui.reader.viewer.novel.NovelInline
@@ -311,6 +312,39 @@ fun main() {
     checkTrue("absent turn is null", NovelPageLayout.parseTurn("null") == null)
     check("fraction parsed", NovelPageLayout.parseFraction("0.25") ?: -1f, 0.25f)
     checkTrue("absent fraction is null (NaN arrives JSON-encoded as null)", NovelPageLayout.parseFraction("null") == null)
+    check("resettle screen total parsed", NovelPageLayout.parseScreens(" 12 "), 12)
+    checkTrue("zero resettle total is unavailable", NovelPageLayout.parseScreens("0") == null)
+    checkTrue("absent resettle total is unavailable", NovelPageLayout.parseScreens("null") == null)
+    check(
+        "continuous page geometry parsed",
+        NovelChapterPage.parseContinuous("""{"i":2,"f":0.4,"pf":0.5,"n":11}"""),
+        NovelChapterPage(6, 11),
+    )
+    check(
+        "continuous last page is reachable",
+        NovelChapterPage.parseContinuous("""{"pf":1,"n":11}"""),
+        NovelChapterPage(11, 11),
+    )
+    checkTrue(
+        "malformed continuous page geometry is unavailable",
+        NovelChapterPage.parseContinuous("""{"pf":null,"n":11}""") == null,
+    )
+    contains("continuous probe emits page fraction", NovelContinuous.PROBE, "pf: pf")
+    contains("continuous probe emits page total", NovelContinuous.PROBE, "n: pages")
+    contains("continuous page range excludes the viewport", NovelContinuous.PROBE, "h - viewport")
+    contains("paged bridge publishes reflow totals", NovelPageLayout.PAGED_BRIDGE_SCRIPT, "onPaged")
+    contains(
+        "continuous page geometry refreshes after fonts settle",
+        NovelContinuous.PAGE_STATUS_SCRIPT,
+        "document.fonts.ready.then(report, report)",
+    )
+    contains(
+        "continuous page geometry refreshes after images decode",
+        NovelContinuous.PAGE_STATUS_SCRIPT,
+        "document.images[i].decode",
+    )
+    contains("continuous page geometry follows resize", NovelContinuous.PAGE_STATUS_SCRIPT, "addEventListener('resize'")
+    contains("settled page reports carry the document epoch", NovelContinuous.PAGE_STATUS_SCRIPT, "window.KmkEpoch")
 
 
     // A section's own <style> has to travel with it. Dropped, an appended section is laid out in the

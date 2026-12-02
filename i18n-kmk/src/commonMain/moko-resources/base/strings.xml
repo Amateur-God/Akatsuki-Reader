@@ -1026,6 +1026,7 @@
     <string name="novel_status_field_progress">Progress</string>
     <string name="novel_status_field_chapter">Chapter</string>
     <string name="novel_status_field_battery">Battery</string>
+    <string name="novel_status_field_page_count">Page count</string>
     <string name="pref_novel_status_position">Position</string>
     <string name="novel_status_position_top">Top</string>
     <string name="novel_status_position_bottom">Bottom</string>

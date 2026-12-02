@@ -28,6 +28,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import eu.kanade.tachiyomi.ui.reader.viewer.novel.NovelChapterPage
 import eu.kanade.tachiyomi.ui.reader.viewer.novel.NovelStatusLine
 import eu.kanade.tachiyomi.ui.reader.viewer.novel.toColorIntOrNull
 import kotlinx.coroutines.delay
@@ -37,7 +38,7 @@ import java.util.Locale
 
 /**
  * The reader's status line, Moon+ Reader style (`PrefStatusSetting`): one quiet line of facts at
- * the screen's edge — clock, chapter progress, the chapter's name, battery — over the book.
+ * the screen's edge — clock, chapter progress, the chapter's name and page count, battery — over the book.
  *
  * The composable resolves what only the device knows (the clock, the battery) and delegates the
  * *format* to [NovelStatusLine.format], which is pure; the reader's own harness asserts that.
@@ -60,6 +61,7 @@ fun NovelStatusLineOverlay(
     showWhenHidden: Boolean,
     progressPct: Int?,
     chapterName: String?,
+    chapterPage: NovelChapterPage?,
     modifier: Modifier = Modifier,
 ) {
     if (fields.isEmpty()) return
@@ -102,6 +104,7 @@ fun NovelStatusLineOverlay(
         progressPct = progressPct,
         chapter = chapterName,
         batteryPct = batteryPct,
+        chapterPage = chapterPage,
     )
     if (text.isEmpty()) return
 

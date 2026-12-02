@@ -5,6 +5,7 @@
 // The HTML entities the escape tests assert on are built from Kotlin unicode escapes rather than
 // written literally, so no layer that handles this file can mistake them for source markup.
 import eu.kanade.tachiyomi.ui.reader.viewer.novel.NovelAutoScroll
+import eu.kanade.tachiyomi.ui.reader.viewer.novel.NovelChapterPage
 import eu.kanade.tachiyomi.ui.reader.viewer.novel.NovelHighlights
 import eu.kanade.tachiyomi.ui.reader.viewer.novel.NovelPlainText
 import eu.kanade.tachiyomi.ui.reader.viewer.novel.NovelScrollBridge
@@ -211,6 +212,45 @@ fun main() {
         NovelStatusLine.Field.fromOrdinals(setOf(0, 99, 3)),
         setOf(NovelStatusLine.Field.TIME, NovelStatusLine.Field.BATTERY),
     )
+
+    // Page count is appended, so existing stored ordinals keep their meaning.
+    check("page ordinal appended", NovelStatusLine.Field.PAGE.ordinal, 4)
+    check("battery ordinal unchanged", NovelStatusLine.Field.BATTERY.ordinal, 3)
+    val chapterPage = NovelChapterPage.fromFraction(0f, 11)
+    check("chapter page starts at one", chapterPage.toString(), "1/11")
+    check(
+        "chapter and page combine",
+        NovelStatusLine.format(
+            setOf(NovelStatusLine.Field.CHAPTER, NovelStatusLine.Field.PAGE),
+            null,
+            null,
+            "Chapter 43",
+            null,
+            chapterPage = chapterPage,
+        ),
+        "Chapter 43 (1/11)",
+    )
+    check(
+        "page renders alone",
+        NovelStatusLine.format(setOf(NovelStatusLine.Field.PAGE), null, null, null, null, chapterPage),
+        "1/11",
+    )
+    check(
+        "missing page geometry drops the suffix",
+        NovelStatusLine.format(
+            setOf(NovelStatusLine.Field.CHAPTER, NovelStatusLine.Field.PAGE),
+            null,
+            null,
+            "Chapter 43",
+            null,
+        ),
+        "Chapter 43",
+    )
+    check("middle page", NovelChapterPage.fromFraction(0.5f, 11).toString(), "6/11")
+    check("last page", NovelChapterPage.fromFraction(1f, 11).toString(), "11/11")
+    check("single page", NovelChapterPage.fromFraction(1f, 1).toString(), "1/1")
+    check("NaN page fraction", NovelChapterPage.fromFraction(Float.NaN, 11).current, 1)
+    check("infinite page fraction", NovelChapterPage.fromFraction(Float.POSITIVE_INFINITY, 11).current, 11)
 
     // ---------------- Typography CSS: the new rules ----------------
     val italicOn = NovelTypographyCss.stylesheet(NovelTypography(italicText = true))

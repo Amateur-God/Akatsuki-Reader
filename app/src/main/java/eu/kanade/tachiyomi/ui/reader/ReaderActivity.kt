@@ -1322,6 +1322,7 @@ class ReaderActivity : BaseActivity() {
                 } else {
                     state.currentChapter?.chapter?.name
                 },
+                chapterPage = bookViewer?.chapterPage,
             )
         }
         // KMK <--

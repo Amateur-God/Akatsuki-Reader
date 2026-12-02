@@ -55,7 +55,7 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
              -o -name 'NovelBuiltinFonts.kt' \
              -o -name 'NovelDocument.kt' -o -name 'NovelScrollBridge.kt' \
              -o -name 'NovelNavigation.kt' -o -name 'NovelReaderTheme.kt' -o -name 'NovelBaseUrl.kt' -o -name 'NovelMarkup.kt' \
-             -o -name 'NovelContinuous.kt' -o -name 'NovelInline.kt' \
+             -o -name 'NovelContinuous.kt' -o -name 'NovelInline.kt' -o -name 'NovelInlineCache.kt' \
              -o -name 'NovelPageLayout.kt' -o -name 'PageTurnAnimation.kt' \
              -o -name 'NovelPlainText.kt' -o -name 'NovelStatusLine.kt' -o -name 'NovelAutoScroll.kt' \
         2>/dev/null | sort -u

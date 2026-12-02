@@ -5,6 +5,7 @@ import eu.kanade.tachiyomi.ui.reader.viewer.novel.NovelBaseUrl
 import eu.kanade.tachiyomi.ui.reader.viewer.novel.NovelContinuous
 import eu.kanade.tachiyomi.ui.reader.viewer.novel.NovelDocument
 import eu.kanade.tachiyomi.ui.reader.viewer.novel.NovelInline
+import eu.kanade.tachiyomi.ui.reader.viewer.novel.NovelInlineCache
 import eu.kanade.tachiyomi.ui.reader.viewer.novel.NovelMarkup
 import eu.kanade.tachiyomi.ui.reader.viewer.novel.NovelPageLayout
 import eu.kanade.tachiyomi.ui.reader.viewer.novel.NovelPlainText
@@ -901,6 +902,106 @@ fun main() {
     check("query string is not part of the extension", EpubArchiveUrls.contentTypeForPath("a.jpg?v=2"), "image/jpeg")
     check("unknown is null not a guess", EpubArchiveUrls.contentTypeForPath("a.bin"), null)
     check("no extension is null", EpubArchiveUrls.contentTypeForPath("plate"), null)
+
+    // ---------------- inline resource bounds ----------------
+    check(
+        "next resource must fit inside the remaining document budget",
+        NovelInline.canInlineResource(spent = 8, resourceBytes = 8, maxResourceBytes = 12, maxTotalBytes = 12),
+        false,
+    )
+    check(
+        "resource filling the remaining document budget is accepted",
+        NovelInline.canInlineResource(spent = 4, resourceBytes = 8, maxResourceBytes = 12, maxTotalBytes = 12),
+        true,
+    )
+    check(
+        "single-resource ceiling still applies",
+        NovelInline.canInlineResource(spent = 0, resourceBytes = 13, maxResourceBytes = 12, maxTotalBytes = 48),
+        false,
+    )
+
+    val exactRead = NovelInline.readAtMost(ByteArrayInputStream(byteArrayOf(1, 2, 3, 4)), 4)
+    check("bounded read accepts an exact-fit resource", exactRead?.toList(), listOf<Byte>(1, 2, 3, 4))
+    check(
+        "bounded read refuses rather than truncates",
+        NovelInline.readAtMost(ByteArrayInputStream(byteArrayOf(1, 2, 3, 4, 5)), 4),
+        null,
+    )
+    check("bounded read accepts an empty resource", NovelInline.readAtMost(ByteArrayInputStream(ByteArray(0)), 4)?.size, 0)
+    check("bounded read rejects a non-positive budget", NovelInline.readAtMost(ByteArrayInputStream(byteArrayOf(1)), 0), null)
+
+    var bytesRead = 0
+    val countingStream = object : ByteArrayInputStream(ByteArray(10) { it.toByte() }) {
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            return super.read(b, off, len).also { if (it > 0) bytesRead += it }
+        }
+    }
+    check("over-budget stream is refused", NovelInline.readAtMost(countingStream, 4), null)
+    check("over-budget stream is not drained", bytesRead <= 5, true)
+
+    // ---------------- inline document retention ----------------
+    val mib = 1024L * 1024L
+    check("inline document raw-resource budget", NovelInline.MAX_TOTAL_BYTES, 12L * mib)
+    check("cache budget is fail-safe without a heap reading", NovelInlineCache.maxCharsForHeap(0), 8L * mib)
+    check("cache budget floors at 8 M chars", NovelInlineCache.maxCharsForHeap(128L * mib), 8L * mib)
+    check("cache budget scales to 16 M chars at 256 MB", NovelInlineCache.maxCharsForHeap(256L * mib), 16L * mib)
+    check("cache budget scales to 32 M chars at 512 MB", NovelInlineCache.maxCharsForHeap(512L * mib), 32L * mib)
+    check("cache budget is capped on larger heaps", NovelInlineCache.maxCharsForHeap(2048L * mib), 32L * mib)
+    check("cache budget tolerates a negative reading", NovelInlineCache.maxCharsForHeap(-1), 8L * mib)
+    check(
+        "one maximum inline build fits the reported device's cache budget",
+        (NovelInline.MAX_TOTAL_BYTES + 2) / 3 * 4 <= NovelInlineCache.maxCharsForHeap(512L * mib),
+        true,
+    )
+
+    // A full inline build is mostly base64 text. Counting entries without weighing their strings
+    // lets four documents and four fragments pin the whole Java heap even though the cache is
+    // nominally bounded. Use small strings to drive the exact production LRU through the same shape.
+    val weighted = NovelInlineCache<String>(maxEntries = 8, maxChars = 32)
+    repeat(8) { index -> weighted["document-$index"] = "x".repeat(8) }
+    check("inline cache honours its character budget", weighted.retainedChars <= 32, true)
+    check("inline cache sheds whole documents to fit", weighted.size, 4)
+    check("inline cache evicts the oldest heavy document", weighted["document-0"], null)
+    check("inline cache keeps the newest heavy document", weighted["document-7"], "x".repeat(8))
+
+    // One document larger than the entire cache must still render, but must not be retained. The
+    // caller gets the built string back regardless of the cache's admission decision.
+    val oversized = NovelInlineCache<String>(maxEntries = 8, maxChars = 8)
+    oversized["huge"] = "123456789"
+    check("over-budget document is not cached", oversized.size, 0)
+    check("over-budget document leaves no retained chars", oversized.retainedChars, 0L)
+    check("over-budget document is absent on lookup", oversized["huge"], null)
+
+    val preserved = NovelInlineCache<String>(maxEntries = 8, maxChars = 16)
+    preserved["small"] = "12345678"
+    preserved["huge"] = "x".repeat(17)
+    check("over-budget insert does not flush a cached neighbour", preserved["small"], "12345678")
+    check("over-budget insert leaves the neighbour's weight intact", preserved.retainedChars, 8L)
+    check("over-budget insert itself is still refused", preserved["huge"], null)
+    preserved["small"] = "x".repeat(17)
+    check("over-budget replacement removes the stale build", preserved["small"], null)
+    check("over-budget replacement leaves no retained chars", preserved.retainedChars, 0L)
+
+    // The character budget must not weaken the pre-existing count bound or access-order behaviour.
+    val counted = NovelInlineCache<String>(maxEntries = 2, maxChars = 100)
+    counted["a"] = "a"
+    counted["b"] = "b"
+    check("LRU lookup returns the value", counted["a"], "a")
+    counted["c"] = "c"
+    check("count bound still evicts the least recently used", counted["b"], null)
+    check("recently used entry survives count eviction", counted["a"], "a")
+    check("count-bound cache accounts for all retained chars", counted.retainedChars, 2L)
+
+    // Replacing a key changes only that entry's weight; it must not charge the old string too.
+    val replaced = NovelInlineCache<String>(maxEntries = 4, maxChars = 16)
+    replaced["chapter"] = "x".repeat(12)
+    replaced["chapter"] = "y".repeat(4)
+    check("replacement does not double-count chars", replaced.retainedChars, 4L)
+    check("replacement keeps one entry", replaced.size, 1)
+    check("replacement returns the new build", replaced["chapter"], "yyyy")
+    replaced.clear()
+    check("clear drops every entry", replaced.size, 0)
+    check("clear resets retained chars", replaced.retainedChars, 0L)
 
     println(if (failures == 0) "\nALL PASS" else "\n$failures FAILURES")
     if (failures > 0) kotlin.system.exitProcess(1)

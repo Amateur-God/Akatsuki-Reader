@@ -1,6 +1,8 @@
 // KMK -->
 package eu.kanade.tachiyomi.ui.reader.viewer.novel
 
+import kotlin.math.abs
+
 /**
  * The book as discrete pages: a CSS multi-column document inside the WebView, turned like a real
  * book.
@@ -24,9 +26,10 @@ package eu.kanade.tachiyomi.ui.reader.viewer.novel
  *
  * ### What scrolls
  *
- * `overflow: hidden` on the body makes the body itself a scroll container: the reader cannot scroll
- * it with a gesture, but script can drive `scrollLeft`, which is exactly the division of labour a
- * paged book wants - turns are a reader action, never an accident of a stray swipe.
+ * `overflow: hidden` on the body makes the body itself a scroll container: native free-scrolling
+ * cannot move it, but script can drive `scrollLeft`. The host maps a predominantly horizontal fling
+ * through [swipeTurn] into the same discrete turn as a tap, so swipes navigate without accidentally
+ * scrolling a column by a few pixels.
  *
  * ### Position across reflows
  *
@@ -67,7 +70,7 @@ object NovelPageLayout {
      *   and the typography's `html, body { margin }` would otherwise double the gutters (the body
      *   carries the margins alone - they become the page's side margins).
      * - `overflow: hidden` on both is what makes the *body* the scroll container the bridge
-     *   drives: a reader's swipe cannot move it, script can.
+     *   drives: a reader's swipe cannot free-scroll it, script can. Host flings become page turns.
      * - `column-fill: auto` fills columns in order instead of balancing them - a book page is a
      *   *sequence*, not a pair of equal columns.
      */
@@ -298,6 +301,47 @@ body { height: 100% !important; overflow: hidden !important; column-fill: auto !
      */
     fun turnScript(dir: Int): String =
         "(window.KmkPaged ? window.KmkPaged.turn(${if (dir > 0) 1 else -1}) : null)"
+
+    /**
+     * Maps a completed horizontal fling to a page turn, or returns null when the gesture should be
+     * left alone. Paged documents deliberately clip their CSS scroll container, so the WebView cannot
+     * perform this movement itself.
+     *
+     * [forwardIsLeft] is the document's own reading direction, not the finger's: left-to-right books
+     * advance on a leftward swipe, while right-to-left and vertical-writing books advance on a
+     * rightward one. [inverted] applies the reader's existing navigation inversion after that mapping.
+     * Distance and velocity must both be predominantly horizontal so a diagonal text-selection drag
+     * does not unexpectedly turn the page.
+     */
+    fun swipeTurn(
+        distanceX: Float,
+        distanceY: Float,
+        velocityX: Float,
+        velocityY: Float,
+        minimumDistance: Float,
+        minimumVelocity: Float,
+        forwardIsLeft: Boolean,
+        inverted: Boolean,
+    ): Boolean? {
+        if (
+            !distanceX.isFinite() || !distanceY.isFinite() ||
+            !velocityX.isFinite() || !velocityY.isFinite() ||
+            !minimumDistance.isFinite() || !minimumVelocity.isFinite()
+        ) {
+            return null
+        }
+
+        val absDistanceX = abs(distanceX)
+        val absDistanceY = abs(distanceY)
+        val absVelocityX = abs(velocityX)
+        val absVelocityY = abs(velocityY)
+        if (absDistanceX == 0f || absDistanceX < minimumDistance.coerceAtLeast(0f)) return null
+        if (absVelocityX < minimumVelocity.coerceAtLeast(0f)) return null
+        if (absDistanceX < absDistanceY * 2f || absVelocityX < absVelocityY * 2f) return null
+
+        val forward = (distanceX < 0f) xor forwardIsLeft
+        return forward != inverted
+    }
 
     /** Current position as a fraction of the document's screens. */
     fun fractionScript(): String = "(window.KmkPaged ? window.KmkPaged.fraction() : null)"

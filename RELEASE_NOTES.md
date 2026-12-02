@@ -25,3 +25,7 @@ files moved. See .github/scripts/release_notes.py.
 - **Discord activity cards show covers and the Hyoukan icon again.** Both artwork slots now use Discord-compatible images, with successful lookups cached and temporary failures retried. Incognito reading still keeps cover URLs private.
 
 - **Cloudflare challenges no longer reappear for every entry during a global library update.** Entries from the same source are checked one at a time so a solved clearance can be reused; different sources still update in parallel.
+
+- **Swiping now turns pages in the EPUB reader's paged and double-page modes.** Horizontal flings follow the book's reading direction and the existing navigation-inversion setting; continuous mode keeps its native scrolling.
+
+- **Large illustrated books no longer pin hundreds of megabytes of inline image data.** Komga and other EPUB books now read resources within their actual size limit, and the book reader's document cache is bounded by total content size as well as entry count. Oversized images fall back to streaming instead of exhausting the Java heap.

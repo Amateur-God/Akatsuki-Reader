@@ -13,6 +13,7 @@ import android.view.GestureDetector
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -351,11 +352,11 @@ internal class NovelWebViewer(
             .onFailure { xLogE("Failed to open archive resource for inlining: $url", it) }
             .getOrNull() ?: return@Fetcher null
         val bytes = try {
-            stream.use { it.readBytes() }
+            stream.use { NovelInline.readAtMost(it, NovelInline.MAX_RESOURCE_BYTES) }
         } catch (e: Exception) {
             xLogE("Failed to read archive resource for inlining: $url", e)
             return@Fetcher null
-        }
+        } ?: return@Fetcher null
         NovelInline.Resource(
             bytes = bytes,
             mimeType = runCatching { resources?.contentTypeFor(url) }.getOrNull()
@@ -376,10 +377,10 @@ internal class NovelWebViewer(
      * keeps the DOM bounded re-reads the same few sections over and over. With the cache, the
      * archive is read once per document per chapter instead of once per render.
      *
-     * Bounded like [readerFontCache], for the same reason: a rule carries whole plates spelled as
-     * `data:` URIs, so an unbounded cache pins every illustrated document the reader has ever
-     * opened for the life of the viewer. Four is wide enough to hold a document, both its
-     * neighbours and one step of back-and-forth, which is every shape a re-look actually takes.
+     * Bounded in both entry count and retained characters. A rule carries whole plates spelled as
+     * `data:` URIs, so a count-only cache can pin the entire Java heap with just a few illustrated
+     * documents. The character budget scales from the runtime's heap ceiling; four entries per kind
+     * is only the upper bound for small documents, not permission to retain four of any size.
      *
      * Keyed on the chapter as well as the document: one viewer instance serves a whole folder of
      * books, and two of them can spell their sections identically. Synchronized on the map rather
@@ -388,11 +389,10 @@ internal class NovelWebViewer(
      * builds could corrupt, is serialized. A double build from a simultaneous miss is wasted work,
      * not corruption: same input, same output, last write wins.
      */
-    private val inlineCache = object : LinkedHashMap<InlineKey, String>(2 * INLINE_CACHE_DOCUMENTS, 0.75f, true) {
-        override fun removeEldestEntry(
-            eldest: MutableMap.MutableEntry<InlineKey, String>,
-        ): Boolean = size > 2 * INLINE_CACHE_DOCUMENTS
-    }
+    private val inlineCache = NovelInlineCache<InlineKey>(
+        maxEntries = 2 * INLINE_CACHE_DOCUMENTS,
+        maxChars = NovelInlineCache.maxCharsForHeap(Runtime.getRuntime().maxMemory()),
+    )
 
     private data class InlineKey(val chapterUrl: String, val documentUrl: String, val kind: String)
 
@@ -721,6 +721,8 @@ internal class NovelWebViewer(
     private val backgroundColor: Int
         get() = typography.effectiveBackgroundColor?.toColorIntOrNull() ?: Color.TRANSPARENT
 
+    private val viewConfiguration = ViewConfiguration.get(activity)
+
     /**
      * Taps, long-presses and scrolls.
      *
@@ -734,6 +736,30 @@ internal class NovelWebViewer(
 
             override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
                 scrollTap(e.x)
+                return true
+            }
+
+            override fun onFling(
+                e1: MotionEvent?,
+                e2: MotionEvent,
+                velocityX: Float,
+                velocityY: Float,
+            ): Boolean {
+                // Continuous documents already scroll natively. A paged document's overflow is
+                // deliberately gesture-inert, so its horizontal fling becomes an ordinary page
+                // turn through the same path as a tap: animation, progress and read-ahead included.
+                if (!isPagedMode || e1 == null) return false
+                val forward = NovelPageLayout.swipeTurn(
+                    distanceX = e2.x - e1.x,
+                    distanceY = e2.y - e1.y,
+                    velocityX = velocityX,
+                    velocityY = velocityY,
+                    minimumDistance = viewConfiguration.scaledTouchSlop.toFloat(),
+                    minimumVelocity = viewConfiguration.scaledMinimumFlingVelocity.toFloat(),
+                    forwardIsLeft = pagedForwardIsLeft,
+                    inverted = readerPrefs.pagerNavInverted().get().shouldInvertHorizontal,
+                ) ?: return false
+                step(volumeForward = forward)
                 return true
             }
 
@@ -752,7 +778,7 @@ internal class NovelWebViewer(
                 if (abs(dy) > MIN_SCROLL_TO_HIDE_MENU && activity.viewModel.state.value.menuVisible) {
                     activity.hideMenu()
                 }
-                trackStuckScroll(dy)
+                if (!isPagedMode) trackStuckScroll(dy)
                 return false
             }
         },
@@ -2636,10 +2662,8 @@ internal class NovelWebViewer(
         const val READER_FONT_CACHE_FACES = 4
 
         /**
-         * How many builds of each kind the [inlineCache] may hold — whole documents and body
-         * fragments each get this many slots, so a paged hop back and forth and the continuous
-         * window's trim-and-regrow both stay warm. Four holds a document, both its neighbours and
-         * one step of back-and-forth, which is every shape a re-look actually takes.
+         * Small-document retention target for the [inlineCache]. The hard count bound is twice this
+         * across whole documents and body fragments; the character budget can evict much sooner.
          */
         const val INLINE_CACHE_DOCUMENTS = 4
 

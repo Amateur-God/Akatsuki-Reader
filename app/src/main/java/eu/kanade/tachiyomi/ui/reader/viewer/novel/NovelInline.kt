@@ -45,8 +45,55 @@ object NovelInline {
     /** Refuses to inline a single resource larger than this; the URL is left for the server path. */
     const val MAX_RESOURCE_BYTES = 12L * 1024 * 1024
 
-    /** Refuses to inline more than this into one document, for the same reason. */
-    const val MAX_TOTAL_BYTES = 48L * 1024 * 1024
+    /**
+     * Refuses to inline more than this into one document, for the same reason.
+     *
+     * Base64 expands this to 16 M chars. That keeps one build's transient working set small enough
+     * to coexist with the cache on a 512 MB heap; anything larger uses the streaming path instead.
+     */
+    const val MAX_TOTAL_BYTES = 12L * 1024 * 1024
+
+    private const val COPY_BUFFER_BYTES = 16 * 1024
+
+    /** Whether the next resource fits both ceilings, including what this document already spent. */
+    internal fun canInlineResource(
+        spent: Long,
+        resourceBytes: Long,
+        maxResourceBytes: Long,
+        maxTotalBytes: Long,
+    ): Boolean = spent >= 0L &&
+        resourceBytes >= 0L &&
+        spent < maxTotalBytes &&
+        resourceBytes <= maxResourceBytes &&
+        resourceBytes <= maxTotalBytes - spent
+
+    /**
+     * Reads a whole resource only when it is at most [maxBytes]. Oversized input is refused, never
+     * truncated, and at most one byte past the ceiling is pulled from the stream.
+     */
+    internal fun readAtMost(stream: java.io.InputStream, maxBytes: Long): ByteArray? {
+        if (maxBytes <= 0L) return null
+        val out = java.io.ByteArrayOutputStream(minOf(maxBytes, COPY_BUFFER_BYTES.toLong()).toInt())
+        val buffer = ByteArray(COPY_BUFFER_BYTES)
+        var total = 0L
+        while (true) {
+            val allowed = minOf(buffer.size.toLong(), maxBytes - total + 1L).toInt()
+            val read = stream.read(buffer, 0, allowed)
+            if (read < 0) break
+            if (read == 0) {
+                val value = stream.read()
+                if (value < 0) break
+                total++
+                if (total > maxBytes) return null
+                out.write(value)
+                continue
+            }
+            total += read
+            if (total > maxBytes) return null
+            out.write(buffer, 0, read)
+        }
+        return out.toByteArray()
+    }
 
     /**
      * Rewrites [markup] — one document, or one continuous-reading fragment — resolving its
@@ -75,7 +122,7 @@ object NovelInline {
             if (!EpubArchiveUrls.isArchiveUrl(absoluteUrl)) return null
             if (spent >= MAX_TOTAL_BYTES) return null
             val resource = fetchOrNull(absoluteUrl) ?: return null
-            if (resource.bytes.size > MAX_RESOURCE_BYTES) return null
+            if (!canInlineResource(spent, resource.bytes.size.toLong(), MAX_RESOURCE_BYTES, MAX_TOTAL_BYTES)) return null
             spent += resource.bytes.size
             return "data:${resource.mimeType};base64," +
                 java.util.Base64.getEncoder().encodeToString(resource.bytes)
@@ -86,7 +133,7 @@ object NovelInline {
             if (!EpubArchiveUrls.isArchiveUrl(absoluteUrl)) return null
             if (spent >= MAX_TOTAL_BYTES) return null
             val resource = fetchOrNull(absoluteUrl) ?: return null
-            if (resource.bytes.size > MAX_RESOURCE_BYTES) return null
+            if (!canInlineResource(spent, resource.bytes.size.toLong(), MAX_RESOURCE_BYTES, MAX_TOTAL_BYTES)) return null
             spent += resource.bytes.size
             return String(resource.bytes, Charsets.UTF_8)
         }

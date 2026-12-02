@@ -90,13 +90,14 @@ paper book) and **double** (two columns per screen, the open spread).
 
 Pagination is CSS multi-column inside the same WebView: `body { overflow: hidden; height: <viewport> }`
 plus `column-count` splits the flow into column boxes, and the **body itself becomes the scroll
-container** — `overflow: hidden` boxes are script-scrollable but not gesture-scrollable, which is
-exactly the division a paged book wants. `KmkPaged` (in `NovelPageLayout.kt`) is installed only in
-paged documents; it measures the reader's computed margins, sizes the column box, and exposes a
-*normalised* position where forward is always `+1` — the sign of `scrollLeft` is the bridge's
-business, because a vertical-writing (縦書き) or RTL book lays columns right-to-left and scrolls
-toward **negative** offsets. The host never learns the sign, only `pagedForwardIsLeft` for the tap
-zones.
+container** — `overflow: hidden` boxes are script-scrollable but not natively gesture-scrollable.
+The host maps a predominantly horizontal fling through `NovelPageLayout.swipeTurn` into the same
+discrete turn as a tap; continuous documents keep the WebView's native scrolling. `KmkPaged` (in
+`NovelPageLayout.kt`) is installed only in paged documents; it measures the reader's computed margins,
+sizes the column box, and exposes a *normalised* position where forward is always `+1` — the sign of
+`scrollLeft` is the bridge's business, because a vertical-writing (縦書き) or RTL book lays columns
+right-to-left and scrolls toward **negative** offsets. The host never learns the sign, only
+`pagedForwardIsLeft` for the tap zones and swipe direction.
 
 Everything the continuous layer does is inert in a paged document: no probe (nothing scrolls for
 it to watch), no appends (a reflowed column box would renumber the reader's page), no stuck-edge
@@ -488,16 +489,25 @@ link the synchronous hit test's `extra` names the link's target, not the picture
 
 **Inlining results are cached per document, and un-inlinable references are re-spelled absolute.**
 `NovelWebViewer.inlineCache` keeps the finished `NovelInline` builds (whole documents and continuous
-fragments under separate key kinds — a document and its body fragment are different strings) for
-`INLINE_CACHE_DOCUMENTS` documents per chapter, because the continuous window's trim-and-regrow and
-a turn back both re-look at documents that were already built; without it every re-look re-read the
-plates out of the archive and re-encoded them as base64, which was the visible lag on illustrated
-books. Callers (`showDocument`, `appendAhead`, `prependBehind`) all build inside
-`Dispatchers.Default`; only the map hand-over is synchronized. A plate that stays relative when it
-cannot be inlined would resolve against the *live document's* directory inside an appended fragment,
-which has no base of its own — so `NovelInline.rewriteAttribute` re-spells it absolute instead, the
-same URL the main document's serving path already answers, and leaves only truly external (and
-unresolvable) references untouched.
+fragments under separate key kinds — a document and its body fragment are different strings), because
+the continuous window's trim-and-regrow and a turn back both re-look at documents that were already
+built; without it every re-look re-read the plates out of the archive and re-encoded them as base64,
+which was the visible lag on illustrated books. `NovelInlineCache` bounds that retention by **both**
+entry count and total characters: the character budget is one sixteenth of the runtime's Java heap,
+clamped to 8–32 M chars. A count-only bound is not a memory bound — eight legal inline builds can
+exceed a 512 MB heap. A build larger than the budget is still returned to the renderer but is not
+retained. Callers (`showDocument`, `appendAhead`, `prependBehind`) all build inside
+`Dispatchers.Default`; only the map hand-over is synchronized.
+
+The input side is bounded too. `NovelInline.MAX_RESOURCE_BYTES` and `MAX_TOTAL_BYTES` are both
+12 MiB, and `NovelInline.readAtMost` refuses an oversized resource **while reading it** rather than
+allocating first and checking afterwards. The total includes the resource about to be added, not
+just the resources already accepted. Over either ceiling the reference falls back to the streaming
+server; it is never truncated into a damaged image. A plate that stays relative when it cannot be
+inlined would resolve against the *live document's* directory inside an appended fragment, which has
+no base of its own — so `NovelInline.rewriteAttribute` re-spells it absolute instead, the same URL
+the main document's serving path already answers, and leaves only truly external (and unresolvable)
+references untouched. `DocumentHarness` drives the real cache, size arithmetic and bounded reads.
 
 ## Contents and search
 

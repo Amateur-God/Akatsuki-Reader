@@ -52,10 +52,11 @@ jobs:
           # external/llamatik nests llama.cpp as a submodule of its own, so the checkout must be recursive.
           submodules: recursive
 
-      # The beta change gate decides whether a push publishes a beta release.
-      # Its policy is code, so it is unit-tested here: a broken gate would
-      # either flood houri-beta with empty releases or silence every beta.
-      - name: Test beta change gate
+      # The beta scripts decide whether a push publishes a beta release and
+      # which beta came before it. Their policy is code, so it is unit-tested
+      # here: a broken gate would either flood houri-beta with empty releases
+      # or silence every beta.
+      - name: Test beta scripts
         run: python3 -m unittest discover --start-directory .github/scripts --pattern 'test_*.py'
 
       - name: Set up JDK
@@ -310,25 +311,29 @@ jobs:
         with:
           fetch-depth: 0
 
+      # The baseline for the change gate: the commit the previous beta was
+      # built from. The beta repository's release list is ordered by the commit
+      # its tags point at, so the legacy `2.0.0-alphaN` releases come first;
+      # the newest beta has to be picked by its commit count instead.
+      - name: Find previous beta
+        id: baseline
+        env:
+          BETA_TOKEN: ${{ secrets.BETA_RELEASE_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/beta_baseline.py --github-output "$GITHUB_OUTPUT"
+
       - name: Beta notes
         id: notes
         env:
-          BETA_TOKEN: ${{ secrets.BETA_RELEASE_TOKEN }}
+          PREV_SHA: ${{ steps.baseline.outputs.PREV_SHA }}
         run: |
           set -euo pipefail
           # The previous beta's source commit, read from its release name ("Houri beta r123
           # (<sha>)"). The beta repository's own tags point at its own empty commit, so the
           # tag is no guide to what changed; its releases name the app commit they were built
-          # from. Skipped when the token is absent, and when that commit is not in this history.
-          prev_sha=""
-          if [ -n "$BETA_TOKEN" ]; then
-            prev_sha=$(curl -fsSL \
-              -H "Authorization: Bearer $BETA_TOKEN" \
-              -H "Accept: application/vnd.github+json" \
-              "https://api.github.com/repos/PineappleTwilight/houri-beta/releases?per_page=1" \
-              | python3 -c 'import json, re, sys; releases = json.load(sys.stdin); match = re.search(r"\(([0-9a-f]{40})\)", releases[0]["name"]) if releases else None; print(match.group(1) if match else "")' \
-              || true)
-          fi
+          # from. Empty when the beta repository cannot be read.
+          prev_sha="$PREV_SHA"
 
           # Capped so a long gap between betas cannot balloon the release body
           # or the Discord embed; the trailing bullet still says how many are hidden.
@@ -364,14 +369,12 @@ jobs:
           } >> beta_notes.md
 
           # Handed to the Discord notifier. Same file body, so the release and
-          # the announcement cannot disagree about what changed. PREV_SHA is the
-          # baseline the code-change gate compares against.
+          # the announcement cannot disagree about what changed.
           {
             echo "CHANGES<<beta_changes_delimiter"
             cat beta_changes.md
             echo "beta_changes_delimiter"
             echo "CHANGE_COUNT=$change_count"
-            echo "PREV_SHA=$prev_sha"
           } >> "$GITHUB_OUTPUT"
 
       - name: Check beta token

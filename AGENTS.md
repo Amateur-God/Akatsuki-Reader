@@ -302,8 +302,15 @@ resources, images, JSON metadata, test sources, `docs/`, `scripts/` and `.github
 commit touching only those would publish an APK identical to the one testers already have. The
 baseline is the previous *published* beta, so skipped changes accumulate until a release goes
 out; when the baseline is unknown the gate fails open and publishes. A manual dispatch with
-`publish-beta` checked bypasses the gate. The policy lives in the script's tables and is covered
-by `.github/scripts/test_beta_change_gate.py`, which CI runs before every build.
+`publish-beta` checked bypasses the gate.
+
+`.github/scripts/beta_baseline.py` finds that baseline. The beta repository also holds legacy
+`2.0.0-alphaN` releases whose tags point at old seeded commits, and the release list is ordered
+by the commit a tag points at — not by publication date — so the first release in the list is an
+alpha release whose name carries no usable sha. The newest beta is therefore the one with the
+highest `r<commit count>`, not the first entry. Both scripts are covered by
+`.github/scripts/test_beta_baseline.py` and `.github/scripts/test_beta_change_gate.py`, which CI
+runs before every build.
 
 Published betas also ping the beta-testers Discord role through `notify-beta-discord`, which
 needs the `BETA_DISCORD_WEBHOOK` secret (a webhook for the beta channel). It is gated on the

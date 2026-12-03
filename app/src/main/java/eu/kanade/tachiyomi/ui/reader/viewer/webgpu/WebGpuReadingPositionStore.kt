@@ -1,7 +1,6 @@
 package eu.kanade.tachiyomi.ui.reader.viewer.webgpu
 
 import android.content.Context
-import ca.mpreg.webgpuviewer.reader.PageAnchor
 
 class WebGpuReadingPositionStore(
     private val context: Context,

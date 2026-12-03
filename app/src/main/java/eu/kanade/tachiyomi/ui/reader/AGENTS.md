@@ -22,22 +22,28 @@ Fullscreen reading surface. Deliberately a classic `Activity`, NOT a Nav3 route 
 
 ## WebGPU viewer (`viewer/webgpu/`)
 
-`WebGpuViewer.kt` is wiring only — fields, pager callbacks, chapter swap, navigation. Everything with
-a state machine or a retry ladder is a top-level extension beside it, one concern per file:
+This is a **layered Mihon v60 port**, not the former monolithic fork. `UPSTREAM.md` and
+`scripts/webgpu-upstream/manifest.json` pin Mihon `3866a852` and renderer tag `60`; `FEATURE_LEDGER.md`
+is the parity and verification checklist. `upstream/` keeps the canonical reader files recognizable;
+small `// KMK -->` islands call the Hyoukan layer outside it.
 
-| File | Concern |
+| Layer | Concern |
 |------|---------|
-| `WebGpuViewer.kt` | the class: fields, `fetchPage`/`onPageChange` wiring, `setChapters`, navigation, lifecycle |
-| `WebGpuPageModel.kt` | `ViewerPage` hierarchy + split-aware `prev`/`next` neighbour links |
-| `WebGpuPageCache.kt` | page residency, eviction policy, `fetchPage` resolution, split reconciliation (`syncPageList`) |
-| `WebGpuDecodeQueue.kt` | what the worker owes a page (`queueForDecode`) + the stuck-page retry ladder |
-| `WebGpuDecodePipeline.kt` | bytes → GPU image for one page |
-| `WebGpuViewerWorkers.kt` | the three long-lived coroutines (decode worker, liveness sweep, progress spinner) |
-| `WebGpuViewerImageState.kt` | preferences → filters, transition, zoom, HUD |
-| `WebGpuSpread.kt` / `WebGpuSpreadHeightMatch.kt` | dual-page pairing / height matching |
-| `WebGpuZoom.kt`, `WebGpuExif.kt` | per-page presentation, reapplied after every decode and every image swap |
-| `WebGpuPlaceholderPages.kt` | `ProgressPage` / `ErrorPage` / `TransitionPage` — drawn procedurally |
-| `WebGpuRestore.kt` | deferred reading-position restore, deferred until the target page has real heights |
+| `upstream/WebGpuViewer.kt` + `WebGpuViewerContinuous.kt` | Mihon page shells, chapter navigation, streaming decode, Compose hosting and settings |
+| `WebGpuSettingsBridge.kt` | Existing preference keys → immutable Mihon settings flows; no key migration |
+| `HyoukanWebGpuHooks.kt`, `HyoukanWebGpuRuntime.kt` | Feature installation and weakly-held, app-owned page/viewer state |
+| `HyoukanWebGpuDecodeObservability.kt`, `WebGpuDecodeTrace.kt`, `WebGpuPagePipeline.kt` | Multi-worker traces, stage text, outcomes and bounded stuck-page recovery |
+| `HyoukanWebGpuPresentation.kt`, `HyoukanWebGpuPerfHud.kt` | Filters, ArtCNN composition, e-ink, LUT, fast/final rendering and debug HUD |
+| `HyoukanWebGpuZoom.kt`, `WebGpuExif.kt` | Pure zoom geometry, EXIF/rotate-to-fit and pixel preparation |
+| `WebGpuSpreadHeightMatch.kt`, `HyoukanWebGpuSpreadState.kt` | Dual-page height matching with budget-gated original bytes |
+| `HyoukanWebGpuMemory.kt`, `WebGpuMemoryBudget.kt` | Live pressure sampling, byte-budget eviction, tile shed/recovery |
+| `HyoukanWebGpuRestore.kt`, `WebGpuReadingPositionStore.kt` | Generation-scoped paged/continuous restore and the versioned on-disk position format |
+| `HyoukanWebGpuDiagnostics.kt`, `WebGpuDiagnostics.kt` | Draw/present/recovery facts → bounded session verdict and in-app log |
+| `HyoukanWebGpuPageWindow.kt` | Split-list watch and compatibility window primitives; live v60 links replace the old parallel page graph |
+
+`WebGpuViewer` still implements the Activity-facing `Viewer` hooks. `onActivityStop()` saves the
+position and selects the idle memory cadence; `onActivityStart()` re-samples; `onMemoryPressure()`
+runs the same byte-budget path as the monitor. The hooks are defaults on other viewers.
 
 **`Viewer` gained three audience hooks (KMK).** The activity is the only thing that knows when it
 stops, so `Viewer` declares `onActivityStop()` / `onActivityStart()` and `onMemoryPressure()`, all
@@ -49,7 +55,7 @@ Only `WebGpuViewer` and `NovelWebViewer` implement them:
 
 | Viewer | `onActivityStop/Start` | `onMemoryPressure` |
 |---|---|---|
-| WebGPU | clears/sets `isReaderActive` (monitor idle cadence) + re-samples on resume | `applyMemoryBudget` + `shedMemoryUnderPressure` |
+| WebGPU | saves position, clears/sets the monitor's active flag and re-samples on resume | `applyMemoryBudget` + `shrinkDecodedPagesForMemory` + `viewerState.onLowMemory` |
 | Novel | — | clears `inlineCache` (base64-inlined documents) and `readerFontCache` (whole `@font-face` rules) |
 | Pager / Webtoon | — | default no-op, deliberately |
 
@@ -90,13 +96,14 @@ paper book) and **double** (two columns per screen, the open spread).
 
 Pagination is CSS multi-column inside the same WebView: `body { overflow: hidden; height: <viewport> }`
 plus `column-count` splits the flow into column boxes, and the **body itself becomes the scroll
-container** — `overflow: hidden` boxes are script-scrollable but not gesture-scrollable, which is
-exactly the division a paged book wants. `KmkPaged` (in `NovelPageLayout.kt`) is installed only in
-paged documents; it measures the reader's computed margins, sizes the column box, and exposes a
-*normalised* position where forward is always `+1` — the sign of `scrollLeft` is the bridge's
-business, because a vertical-writing (縦書き) or RTL book lays columns right-to-left and scrolls
-toward **negative** offsets. The host never learns the sign, only `pagedForwardIsLeft` for the tap
-zones.
+container** — `overflow: hidden` boxes are script-scrollable but not natively gesture-scrollable.
+The host maps a predominantly horizontal fling through `NovelPageLayout.swipeTurn` into the same
+discrete turn as a tap; continuous documents keep the WebView's native scrolling. `KmkPaged` (in
+`NovelPageLayout.kt`) is installed only in paged documents; it measures the reader's computed margins,
+sizes the column box, and exposes a *normalised* position where forward is always `+1` — the sign of
+`scrollLeft` is the bridge's business, because a vertical-writing (縦書き) or RTL book lays columns
+right-to-left and scrolls toward **negative** offsets. The host never learns the sign, only
+`pagedForwardIsLeft` for the tap zones and swipe direction.
 
 Everything the continuous layer does is inert in a paged document: no probe (nothing scrolls for
 it to watch), no appends (a reflowed column box would renumber the reader's page), no stuck-edge
@@ -152,7 +159,8 @@ The reader's preferences are layered on as an injected stylesheet; the document 
 | `NovelFootnotes.kt` | Footnote popups: the document-side click detector (capture-phase, `epub:type` + id/class conventions) and the `@JavascriptInterface` receiver |
 | `NovelAutoScroll.kt` | The continuous auto-scroll engine script (`window.KmkAutoScroll`): rAF-paced `scrollBy`, self-stops at the document's end, pauses on touch. Pure strings |
 | `NovelPageTurnOverlay.kt` / `PageTurnAnimation.kt` | The paged turn's snapshot overlay / its Android-free animation setting and preference parser |
-| `NovelStatusLine.kt` | The status line's formatting: fields, order, missing values drop out. Pure |
+| `NovelStatusLine.kt` | The status line's formatting: fields, order, chapter/page combination, missing values drop out. Pure |
+| `NovelChapterPage.kt` | One-based, display-only page progress for the section on screen; pure fraction math and continuous-probe parsing |
 | `NovelHighlights.kt` | Highlights & selection actions: the quotation-anchored model, hand-rolled JSON (harness-safe), the re-marking/unwrapping engine script, the `selectionchange` watcher, and the `KmkHighlight` receiver. Store via `NovelTypographyPreferences.highlights` |
 | `NovelTts.kt` | The read-aloud controller over `TextToSpeech`: queues `chunkForSpeech` output, chains across documents through the viewer's advance path; Android-only |
 | `NovelFonts.kt` | Fonts the reader imported, stored and offered beside the built-in families |
@@ -382,6 +390,32 @@ by character length so a book with 200 one-paragraph interstitial files does not
 Persisted per chapter in a `__PRIVATE_` preference, not a column: it is a property of how a document
 happens to lay out today, not of the chapter, and losing it costs one lost position.
 
+**The top progress indicator is whole-entry and read-only.** `NovelWebViewer.bookProgressPercent`
+feeds `NovelBookProgressIndicator` in `ReaderAppBars`, outside the animated controls so it remains
+visible in both menu states. It is a separate value from `scrollFraction`, which is still only the
+active spine document for the seekable bottom navigator and status line. Eager sources with a
+complete positive length index use `NovelProgress.chapterPercent`; incremental EPUBs fix equal spine
+weights at chapter open and use `documentPercent`, so later reads cannot change the denominator.
+Do not naively pass a sparse incremental length list to `chapterPercent`, and do not scan the whole
+book just to fill it. The indicator is gated by `TextPageLoader.isEpub` on both an archive-backed
+source and HTML documents, excluding local plain-text books and web novels. Its default-on toggle
+is `NovelTypographyPreferences.showBookProgress`, collected directly by `ReaderActivity` — never add
+it to the typography `changes()` flow, since hiding chrome must not reflow the book. The top status
+line is offset by `novelBookProgressHeight` when both are present.
+
+**The status line's optional page count is per-section, display-only geometry.** `NovelChapterPage`
+is one-based and is never persisted: `NovelProgress.Position` still owns the stable reading position,
+and `bookProgressPercent` still owns the whole-entry indicator. Paged and double-page layouts use
+`KmkPaged.screens` with `scrollFraction`; the bridge publishes every new total after font and viewport
+reflows, not only after turns. Continuous mode adds `n` and `pf` to its probe: `n` counts rendered
+viewport screens in the active `kmk-seg`, while `pf` spans the scrollable range (`height - viewport`)
+so the partial last page is reachable. The existing `f` remains unchanged for position and progress.
+`PAGE_STATUS_SCRIPT` re-publishes after late fonts, image decoding and resize through the epoch-guarded
+`KmkChapterPage` host; live typography swaps and completed seeks schedule the same probe. With Chapter
+and Page count both enabled, the line reads `Chapter 43 (1/11)`;
+the new enum field is appended so stored field ordinals remain compatible, and all status-line
+placement/visibility defaults stay opt-in.
+
 **The viewer subscribes to `NovelTypographyPreferences.changes()` itself.** Read once at construction
 so the first document is never painted unstyled, then observed for the rest of its life — otherwise the
 settings screen re-lays-out a book nobody reopens and the reader concludes the setting does nothing.
@@ -475,16 +509,25 @@ link the synchronous hit test's `extra` names the link's target, not the picture
 
 **Inlining results are cached per document, and un-inlinable references are re-spelled absolute.**
 `NovelWebViewer.inlineCache` keeps the finished `NovelInline` builds (whole documents and continuous
-fragments under separate key kinds — a document and its body fragment are different strings) for
-`INLINE_CACHE_DOCUMENTS` documents per chapter, because the continuous window's trim-and-regrow and
-a turn back both re-look at documents that were already built; without it every re-look re-read the
-plates out of the archive and re-encoded them as base64, which was the visible lag on illustrated
-books. Callers (`showDocument`, `appendAhead`, `prependBehind`) all build inside
-`Dispatchers.Default`; only the map hand-over is synchronized. A plate that stays relative when it
-cannot be inlined would resolve against the *live document's* directory inside an appended fragment,
-which has no base of its own — so `NovelInline.rewriteAttribute` re-spells it absolute instead, the
-same URL the main document's serving path already answers, and leaves only truly external (and
-unresolvable) references untouched.
+fragments under separate key kinds — a document and its body fragment are different strings), because
+the continuous window's trim-and-regrow and a turn back both re-look at documents that were already
+built; without it every re-look re-read the plates out of the archive and re-encoded them as base64,
+which was the visible lag on illustrated books. `NovelInlineCache` bounds that retention by **both**
+entry count and total characters: the character budget is one sixteenth of the runtime's Java heap,
+clamped to 8–32 M chars. A count-only bound is not a memory bound — eight legal inline builds can
+exceed a 512 MB heap. A build larger than the budget is still returned to the renderer but is not
+retained. Callers (`showDocument`, `appendAhead`, `prependBehind`) all build inside
+`Dispatchers.Default`; only the map hand-over is synchronized.
+
+The input side is bounded too. `NovelInline.MAX_RESOURCE_BYTES` and `MAX_TOTAL_BYTES` are both
+12 MiB, and `NovelInline.readAtMost` refuses an oversized resource **while reading it** rather than
+allocating first and checking afterwards. The total includes the resource about to be added, not
+just the resources already accepted. Over either ceiling the reference falls back to the streaming
+server; it is never truncated into a damaged image. A plate that stays relative when it cannot be
+inlined would resolve against the *live document's* directory inside an appended fragment, which has
+no base of its own — so `NovelInline.rewriteAttribute` re-spells it absolute instead, the same URL
+the main document's serving path already answers, and leaves only truly external (and unresolvable)
+references untouched. `DocumentHarness` drives the real cache, size arithmetic and bounded reads.
 
 ## Contents and search
 

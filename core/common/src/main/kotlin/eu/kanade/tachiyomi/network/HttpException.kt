@@ -11,12 +11,10 @@ import okhttp3.Response
  * @param code [Int] the HTTP status code
  *
  * KMK --> ABI pin: `code` must stay a plain Kotlin property (getter `getCode()`), never
- * `@JvmField`. Extensions are compiled against this shape and read `.code` across the
- * process boundary, so a package that drops the accessor kills the app the moment an
- * extension catches an HTTP error - NoSuchMethodError: No virtual method getCode()I
- * (shipped 1.25.3 / 218 carried a stale dex of this class and crashed exactly that way).
- * Same rule in reverse: any local uncommitted tweak of this file that leaks into a release
- * build takes in-process extensions down with it.
+ * `@JvmField`, and app/proguard-rules.pro must keep this class without allowoptimization.
+ * Extensions are compiled against that accessor and call it across the APK classloader boundary.
+ * The broad optimized keep otherwise lets R8 replace the getter with direct field access, causing
+ * NoSuchMethodError: No virtual method getCode()I when an extension handles an HTTP error (v2.0.0).
  * KMK <--
  */
 class HttpException(val code: Int) : IllegalStateException("HTTP error $code")

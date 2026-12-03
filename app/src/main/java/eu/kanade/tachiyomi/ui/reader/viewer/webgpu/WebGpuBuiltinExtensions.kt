@@ -28,6 +28,8 @@ internal object UpscaleExtension : WebGpuExtension {
     /** Before everything else, so later extensions see the upscaled bytes. */
     override val order: Int = 0
 
+    override val transformsBytes: Boolean = true
+
     override suspend fun transformBytes(context: WebGpuPageContext, bytes: ByteArray): ByteArray? =
         UpscaleReaderBridge.upscaleDisplayBytes(
             mangaId = context.mangaId.takeIf { it > 0 },

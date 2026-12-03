@@ -70,6 +70,12 @@ internal class TextPageLoader(
     /** Marks the chapter as text so the viewer picks a text renderer over an image one. */
     val isText: Boolean get() = true
 
+    /** Whether the loaded documents are an archive-backed EPUB rather than plain text or a web novel. */
+    val isEpub: Boolean
+        get() = source is EpubArchiveSource &&
+            loadedPages.isNotEmpty() &&
+            loadedPages.all { it.kind == TextPage.Kind.HTML }
+
     /**
      * Serves the chapter's images, stylesheets and fonts, when the source can.
      *

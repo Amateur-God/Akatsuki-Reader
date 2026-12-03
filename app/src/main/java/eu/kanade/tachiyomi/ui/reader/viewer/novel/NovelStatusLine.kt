@@ -27,6 +27,13 @@ object NovelStatusLine {
 
         /** Battery level, 0..100, resolved by the host. */
         BATTERY,
+
+        /**
+         * Reflowed screen-page progress in the section on screen.
+         *
+         * Appended after the original fields so stored ordinal preferences keep their meaning.
+         */
+        PAGE,
         ;
 
         companion object {
@@ -43,9 +50,10 @@ object NovelStatusLine {
      * The rendered line, or "" when no enabled field has a value.
      *
      * [time] arrives pre-formatted (the host owns the locale), [batteryPct] as 0..100 or null
-     * while no reading exists yet, [chapter] as the document's own name. The separator is a
-     * parameter only so the harness can assert against an unambiguous one; the reader passes the
-     * middle dot.
+     * while no reading exists yet, [chapter] as the document's own name. [chapterPage] is the
+     * section's rendered page geometry; chapter and page combine as `Chapter 43 (1/11)` when both
+     * fields are enabled. The separator is a parameter only so the harness can assert against an
+     * unambiguous one; the reader passes the middle dot.
      */
     fun format(
         fields: Set<Field>,
@@ -53,13 +61,20 @@ object NovelStatusLine {
         progressPct: Int?,
         chapter: String?,
         batteryPct: Int?,
+        chapterPage: NovelChapterPage? = null,
         separator: String = " · ",
     ): String {
         if (fields.isEmpty()) return ""
         val parts = mutableListOf<String>()
         if (Field.TIME in fields && !time.isNullOrBlank()) parts += time
         if (Field.PROGRESS in fields && progressPct != null) parts += "$progressPct%"
-        if (Field.CHAPTER in fields && !chapter.isNullOrBlank()) parts += chapter
+        val chapterName = chapter?.takeIf { Field.CHAPTER in fields && it.isNotBlank() }
+        val pageText = chapterPage?.takeIf { Field.PAGE in fields }?.toString()
+        if (chapterName != null) {
+            parts += if (pageText != null) "$chapterName ($pageText)" else chapterName
+        } else if (pageText != null) {
+            parts += pageText
+        }
         if (Field.BATTERY in fields && batteryPct != null) parts += "$batteryPct%"
         return parts.joinToString(separator)
     }

@@ -3,19 +3,25 @@ package eu.kanade.tachiyomi.ui.reader.setting
 import androidx.lifecycle.ViewModel
 import eu.kanade.tachiyomi.ui.reader.ReaderViewModel
 import eu.kanade.tachiyomi.ui.reader.loader.TextPageLoader
+import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.WebGpuSettingsBridge
+import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.WebGpuViewer
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import mihon.app.di.globalAppGraph
 import mihon.core.viewmodel.ioCoroutineScope
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class ReaderSettingsViewModel(
     readerState: StateFlow<ReaderViewModel.State>,
     val onChangeReadingMode: (ReadingMode) -> Unit,
     val onChangeOrientation: (ReaderOrientation) -> Unit,
     val preferences: ReaderPreferences = globalAppGraph.readerPreferences,
+    private val resolveReadingMode: () -> ReadingMode = { ReadingMode.DEFAULT },
 ) : ViewModel() {
 
     val viewerFlow = readerState
@@ -27,6 +33,44 @@ class ReaderSettingsViewModel(
         .map { it.manga }
         .distinctUntilChanged()
         .stateIn(ioCoroutineScope, SharingStarted.Lazily, null)
+
+    private val fallbackWebGpuSettings = WebGpuSettingsBridge(
+        preferences,
+        ioCoroutineScope,
+        continuous = false,
+        continuousVertical = false,
+    )
+
+    /** Mihon's settings panels read the live viewer's flows, with a harmless pre-viewer fallback. */
+    val general = viewerFlow.flatMapLatest {
+        (it as? WebGpuViewer)?.settingsViewModel?.general ?: fallbackWebGpuSettings.general
+    }.stateIn(ioCoroutineScope, SharingStarted.Eagerly, fallbackWebGpuSettings.general.value)
+
+    val paged = viewerFlow.flatMapLatest {
+        (it as? WebGpuViewer)?.settingsViewModel?.paged ?: fallbackWebGpuSettings.paged
+    }.stateIn(ioCoroutineScope, SharingStarted.Eagerly, fallbackWebGpuSettings.paged.value)
+
+    val longStrip = viewerFlow.flatMapLatest {
+        (it as? WebGpuViewer)?.settingsViewModel?.longStrip ?: fallbackWebGpuSettings.longStrip
+    }.stateIn(ioCoroutineScope, SharingStarted.Eagerly, fallbackWebGpuSettings.longStrip.value)
+
+    val webgpuPaged = viewerFlow.flatMapLatest {
+        (it as? WebGpuViewer)?.settingsViewModel?.webgpuPaged ?: fallbackWebGpuSettings.webgpuPaged
+    }.stateIn(ioCoroutineScope, SharingStarted.Eagerly, fallbackWebGpuSettings.webgpuPaged.value)
+
+    val webgpuLongStrip = viewerFlow.flatMapLatest {
+        (it as? WebGpuViewer)?.settingsViewModel?.webgpuLongStrip ?: fallbackWebGpuSettings.webgpuLongStrip
+    }.stateIn(ioCoroutineScope, SharingStarted.Eagerly, fallbackWebGpuSettings.webgpuLongStrip.value)
+
+    /** Resolved reading mode, including the source/manga default when no override is stored. */
+    val readingMode = readerState
+        .map { resolveReadingMode() }
+        .distinctUntilChanged()
+        .stateIn(ioCoroutineScope, SharingStarted.Eagerly, resolveReadingMode())
+
+    fun setReadingMode(readingMode: ReadingMode) = onChangeReadingMode(readingMode)
+
+    fun setOrientation(orientation: ReaderOrientation) = onChangeOrientation(orientation)
 
     // KMK -->
     /**

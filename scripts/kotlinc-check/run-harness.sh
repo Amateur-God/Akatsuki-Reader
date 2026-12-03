@@ -37,6 +37,12 @@ MATCHED=0
 FAILED=0
 RAN=0
 
+# Unlike the pure harnesses below, this preflight walks the Android app overlay's project-local
+# imports and their transitive source closure. It catches deleted helpers/support files without
+# pretending to type-check Android or Compose; a real Gradle build remains authoritative.
+PYTHONDONTWRITEBYTECODE=1 python3 "$REPO_ROOT/scripts/kotlinc-check/check_app_overlay.py" || \
+    die "strict app-overlay import/dependency-closure check failed"
+
 for MAIN in "$HARNESS_DIR"/*Harness.kt; do
     [ -e "$MAIN" ] || continue
     NAME=$(basename "$MAIN" .kt)
@@ -55,9 +61,10 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
              -o -name 'NovelBuiltinFonts.kt' \
              -o -name 'NovelDocument.kt' -o -name 'NovelScrollBridge.kt' \
              -o -name 'NovelNavigation.kt' -o -name 'NovelReaderTheme.kt' -o -name 'NovelBaseUrl.kt' -o -name 'NovelMarkup.kt' \
-             -o -name 'NovelContinuous.kt' -o -name 'NovelInline.kt' \
+             -o -name 'NovelContinuous.kt' -o -name 'NovelInline.kt' -o -name 'NovelInlineCache.kt' \
              -o -name 'NovelPageLayout.kt' -o -name 'PageTurnAnimation.kt' \
-             -o -name 'NovelPlainText.kt' -o -name 'NovelStatusLine.kt' -o -name 'NovelAutoScroll.kt' \
+             -o -name 'NovelPlainText.kt' -o -name 'NovelStatusLine.kt' -o -name 'NovelChapterPage.kt' \
+             -o -name 'NovelAutoScroll.kt' \
         2>/dev/null | sort -u
     )
     # EpubDoctype carries the XXE defence that EpubXmlReader applies, and EpubArchiveUrls is the URL
@@ -88,6 +95,15 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
     if [ "$NAME" = "SyncDeltaHarness" ]; then
         SOURCES=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/data/sync/SyncDeltaLogic.kt")
     fi
+    # LibraryUpdateScheduler is the Android-free half of LibraryUpdateJob: source groups are the unit
+    # of parallelism, and the real scheduler is linked here so the Cloudflare regression stays pinned.
+    if [ "$NAME" = "LibraryUpdateHarness" ]; then
+        SOURCES=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/data/library/LibraryUpdateScheduler.kt")
+    fi
+    # Custom shortcut artwork precedence is pure policy, so its real source runs without Android too.
+    if [ "$NAME" = "CustomShortcutIconSourceHarness" ]; then
+        SOURCES=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/data/personalization/CustomShortcutIconSource.kt")
+    fi
 
     # The OPF metadata harness drives the real pull parser — kxml2, the library Android ships
     # behind `Xml.newPullParser` — so `EpubXmlReader`/`EpubOpfParser`/`EpubTocParser` can run on a
@@ -109,6 +125,17 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
     # the thing that runs rather than a copy of it.
     if [ "$NAME" = "DecodeQueueHarness" ]; then
         SOURCES+=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webgpu/PriorityDecodeQueue.kt")
+    fi
+    # Corrupt cached pages get one source requery, and split pages must evict both cache keys.
+    if [ "$NAME" = "SourceRequeryHarness" ]; then
+        SOURCES+=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/SourceRequeryPolicy.kt")
+    fi
+    if [ "$NAME" = "LoadingPolicyHarness" ]; then
+        SOURCES+=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webgpu/WebGpuLoadingPolicy.kt")
+    fi
+    if [ "$NAME" = "DecodeBytePolicyHarness" ]; then
+        SOURCES+=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webgpu/WebGpuDecodeBytePolicy.kt")
+        SOURCES+=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webgpu/WebGpuImageValidation.kt")
     fi
     # The tile-coverage rule is the answer "the tiles painted this page", which decided whether
     # the paged viewer drew the page directly at all - the 2026-11-22 black screen. One pure file
@@ -240,6 +267,8 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
             # The provider's gate order, including that the renderer is not probed after an
             # earlier gate has already declined.
             SOURCES+=("$WEBGPU_DIR/WebGpuOffer.kt" "$WEBGPU_DIR/WebGpuHealthPolicy.kt") ;;
+        ArtCnnPolicyHarness)
+            SOURCES+=("$REPO_ROOT/external/webgpuviewer-houri/library/src/main/java/ca/mpreg/webgpuviewer/renderer/ArtCnnPolicy.kt") ;;
         SwapchainRecoveryHarness)
             # The surface-recovery ladder's order and boundaries. Pure, so the real table is linked.
             SOURCES+=("$REPO_ROOT/external/webgpuviewer-houri/library/src/main/java/ca/mpreg/webgpuviewer/renderer/SwapchainRecoveryPolicy.kt") ;;
@@ -300,6 +329,9 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
     # dependency additions stay scoped to the harness that needs them instead of raising the cost
     # of every other one-second check.
     FEATURE_CP=""
+    if [ "$NAME" = "LibraryUpdateHarness" ]; then
+        FEATURE_CP=":$COROUTINES"
+    fi
     if [ "$NAME" = "NovelPluginHarness" ]; then
         SOURCES+=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/data/novel/NovelPluginCodec.kt")
         SOURCES+=("$REPO_ROOT/source-api/src/commonMain/kotlin/eu/kanade/tachiyomi/source/text/TextPage.kt")

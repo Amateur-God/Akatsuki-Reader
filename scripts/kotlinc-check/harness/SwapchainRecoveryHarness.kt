@@ -43,9 +43,9 @@ fun main() {
             SwapchainRecoveryStep.REBUILD_DEVICE,
     )
     check(
-        "the backend rung fires at its boundary",
-        SwapchainRecoveryPolicy.stepFor(SwapchainRecoveryPolicy.SWITCH_BACKEND_AT) ==
-            SwapchainRecoveryStep.SWITCH_BACKEND,
+        "the fresh-instance rung fires at its boundary",
+        SwapchainRecoveryPolicy.stepFor(SwapchainRecoveryPolicy.REFRESH_INSTANCE_AT) ==
+            SwapchainRecoveryStep.REFRESH_INSTANCE,
     )
     check(
         "the give-up fires at its boundary",
@@ -65,19 +65,19 @@ fun main() {
             SwapchainRecoveryStep.RETRY,
     )
     check(
-        "after the backend rung the next frame retries",
-        SwapchainRecoveryPolicy.stepFor(SwapchainRecoveryPolicy.SWITCH_BACKEND_AT + 1) ==
+        "after the fresh-instance rung the next frame retries",
+        SwapchainRecoveryPolicy.stepFor(SwapchainRecoveryPolicy.REFRESH_INSTANCE_AT + 1) ==
             SwapchainRecoveryStep.RETRY,
     )
 
     // --- the order is the fix -----------------------------------------------------------------
     check(
-        "the rungs are reached in surface, device, backend order",
+        "the rungs are reached in surface, device, fresh-instance order",
         SwapchainRecoveryPolicy.RECREATE_SURFACE_AT <
             SwapchainRecoveryPolicy.REBUILD_DEVICE_AT &&
             SwapchainRecoveryPolicy.REBUILD_DEVICE_AT <
-            SwapchainRecoveryPolicy.SWITCH_BACKEND_AT &&
-            SwapchainRecoveryPolicy.SWITCH_BACKEND_AT <
+            SwapchainRecoveryPolicy.REFRESH_INSTANCE_AT &&
+            SwapchainRecoveryPolicy.REFRESH_INSTANCE_AT <
             SwapchainRecoveryPolicy.GIVE_UP_AT,
     )
 

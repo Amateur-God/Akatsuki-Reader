@@ -196,6 +196,10 @@ internal object WebGpuDiagnostics {
      */
     fun decodedPages(): Int = decodeCount
 
+    fun deviceLossCount(): Int = synchronized(this) { deviceLosses }
+
+    fun recoveryCount(): Int = synchronized(this) { recoveries }
+
     /** How long the session has been open, 0 before [beginSession]. */
     fun sessionDurationMs(): Long =
         if (startedAtMs == 0L) 0L else (System.currentTimeMillis() - startedAtMs).coerceAtLeast(0L)

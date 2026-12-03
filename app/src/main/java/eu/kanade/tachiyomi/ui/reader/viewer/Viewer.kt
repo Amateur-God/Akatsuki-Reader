@@ -3,6 +3,13 @@ package eu.kanade.tachiyomi.ui.reader.viewer
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.model.ViewerChapters
 
@@ -30,6 +37,12 @@ interface Viewer {
      * Tells this viewer to move to the given [page].
      */
     fun moveToPage(page: ReaderPage)
+
+    /** Moves forward through the pages, when the viewer has directional navigation. */
+    fun moveForward() {}
+
+    /** Moves backward through the pages, when the viewer has directional navigation. */
+    fun moveBackward() {}
 
     /**
      * Whether this viewer lays pages out vertically. Used for orientation and
@@ -105,4 +118,24 @@ interface Viewer {
      */
     fun onMemoryPressure() {}
     // KMK <--
+}
+
+/** The reader's grayscale and inverted colours, for page images only. */
+val LocalPageColorFilter = compositionLocalOf<ColorFilter?> { null }
+
+/** Turns pages with the mouse wheel instead of letting the content scroll. */
+fun Modifier.mouseWheelPaging(viewer: Viewer): Modifier = pointerInput(viewer) {
+    awaitPointerEventScope {
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            if (event.type != PointerEventType.Scroll) continue
+            val delta = event.changes.first().scrollDelta.y
+            when {
+                delta > 0 -> viewer.moveForward()
+                delta < 0 -> viewer.moveBackward()
+                else -> continue
+            }
+            event.changes.forEach { it.consume() }
+        }
+    }
 }

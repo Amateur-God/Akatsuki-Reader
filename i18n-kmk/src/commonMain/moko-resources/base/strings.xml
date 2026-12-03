@@ -1019,12 +1019,14 @@
     <string name="novel_page_turn_speed_value">%1$d ms</string>
 
     <!-- KMK: Moon+ Reader port — the status line over the book. -->
+    <string name="pref_novel_show_book_progress">Show whole-book progress</string>
     <string name="novel_status_line">Status line</string>
     <string name="pref_novel_status_fields">Show</string>
     <string name="novel_status_field_time">Time</string>
     <string name="novel_status_field_progress">Progress</string>
     <string name="novel_status_field_chapter">Chapter</string>
     <string name="novel_status_field_battery">Battery</string>
+    <string name="novel_status_field_page_count">Page count</string>
     <string name="pref_novel_status_position">Position</string>
     <string name="novel_status_position_top">Top</string>
     <string name="novel_status_position_bottom">Bottom</string>
@@ -1048,15 +1050,16 @@
 
     <!-- KMK: App identity (launcher icon + custom name) -->
     <string name="pref_app_identity">App icon &amp; name</string>
-    <string name="pref_app_identity_summary">Choose a launcher icon, or pin a shortcut with your own image and name</string>
+    <string name="pref_app_identity_summary">Choose a launcher icon, or pin a shortcut with built-in artwork, your own image, and a custom name</string>
     <string name="pref_app_icon_section">Launcher icon</string>
     <string name="pref_app_icon_summary">Android shows one launcher entry at a time. Switching takes effect immediately; some launchers need a moment to redraw it.</string>
-    <string name="pref_app_icon_default">Forest</string>
+    <string name="pref_app_icon_default">Glacier</string>
     <string name="pref_app_icon_midnight">Midnight</string>
     <string name="pref_app_icon_sakura">Sakura</string>
     <string name="pref_app_icon_ocean">Ocean</string>
     <string name="pref_app_icon_ember">Ember</string>
     <string name="pref_app_icon_paper">Paper</string>
+    <string name="pref_app_icon_legacy">Houri (legacy)</string>
     <string name="pref_app_icon_applied">Launcher icon updated</string>
     <string name="pref_app_icon_failed">Could not change the launcher icon</string>
     <string name="pref_app_icon_preview">Icon preview</string>
@@ -1065,15 +1068,17 @@
     <string name="pref_app_name_summary">Used by your custom home-screen shortcut and in About. Android does not allow an installed app to rename its own launcher entry.</string>
     <string name="pref_app_name_hint">Leave empty to keep Houri</string>
     <string name="pref_app_custom_icon">Custom launcher icon</string>
-    <string name="pref_app_custom_icon_summary">Pick any image. Android cannot replace an installed app’s launcher icon at runtime, so this pins a home-screen shortcut using your image instead.</string>
+    <string name="pref_app_custom_icon_summary">Pick any image or choose a built-in preset. Android cannot replace an installed app’s launcher icon at runtime, so this pins a home-screen shortcut using the selected artwork instead.</string>
     <string name="pref_app_custom_icon_pick">Choose image</string>
-    <string name="pref_app_custom_icon_remove">Remove image</string>
+    <string name="pref_app_custom_icon_remove">Remove custom icon</string>
     <string name="pref_app_custom_icon_pick_failed">Could not read that image</string>
     <string name="pref_app_custom_icon_scale_summary">Crop fills the icon by trimming the edges; Fit keeps the whole image, with transparent bars where it is not square.</string>
     <string name="pref_app_custom_icon_scale_crop">Crop</string>
     <string name="pref_app_custom_icon_scale_fit">Fit</string>
     <string name="pref_app_custom_icon_scale_failed">Could not rebuild the custom icon</string>
-    <string name="pref_app_shortcut_summary">Adds a shortcut using the custom image and name. Your launcher may ask for confirmation.</string>
+    <string name="pref_app_custom_icon_presets">Built-in icon presets</string>
+    <string name="pref_app_custom_icon_presets_summary">A preset overrides your uploaded image without deleting it. Pick a new image to use your own artwork instead. This does not change the installed app icon.</string>
+    <string name="pref_app_shortcut_summary">Adds a shortcut using the selected icon and name. Your launcher may ask for confirmation.</string>
     <string name="pref_app_shortcut_button">Add home-screen shortcut</string>
     <string name="pref_app_shortcut_unavailable">This launcher does not support pinned shortcuts</string>
     <string name="pref_app_shortcut_requested">Shortcut requested</string>

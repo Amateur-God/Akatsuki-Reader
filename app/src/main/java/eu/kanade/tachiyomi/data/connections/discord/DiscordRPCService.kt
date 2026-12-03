@@ -192,6 +192,13 @@ class DiscordRPCService : Service() {
         private val connectionsPreferences: ConnectionsPreferences by lazy { globalAppGraph.connectionsPreferences }
 
         private var rpc: DiscordRPC? = null
+        private val externalAssetConverter by lazy {
+            DiscordExternalAssetConverter(
+                applicationId = RICH_PRESENCE_APPLICATION_ID,
+                tokenProvider = { rpc?.token.orEmpty() },
+                client = globalAppGraph.networkHelper.client,
+            )
+        }
         private val handler = Handler(Looper.getMainLooper())
         private val job = SupervisorJob()
         internal val discordScope = CoroutineScope(Dispatchers.IO + job)
@@ -302,37 +309,6 @@ class DiscordRPCService : Service() {
                 }
             }
 
-        private const val MP_PREFIX = "mp:"
-
-        /**
-         * Discord asset reference for the *large* presence image.
-         *
-         * Large images accept two shapes over the IPC: an `mp:` media-proxy path (their CDN, or
-         * an `external/<hash>/...` path minted by the external-assets API) and a plain `https://`
-         * URL, which the client fetches itself. Anything else is an uploaded asset key and is
-         * passed through for the prefix to be added by Discord's own lookup.
-         */
-        private fun toRpcImage(imageUrl: String): String = when {
-            imageUrl.startsWith(MP_PREFIX) -> imageUrl
-            imageUrl.startsWith("http") -> imageUrl
-            else -> "$MP_PREFIX$imageUrl"
-        }
-
-        /**
-         * Discord asset reference for the *small* presence image, or null to leave it out.
-         *
-         * Only `large_image` accepts an external URL; a raw `https://` value in `small_image` is
-         * not fetched, the whole asset is dropped, and the card renders with no art at all - the
-         * "icons are missing" report. The app's own icon is already attached to the activity by
-         * Discord from the application record, so omitting the slot is what shows it; there is
-         * nothing useful to send for a value that is not already a proxy path.
-         */
-        private fun toRpcSmallImage(imageUrl: String): String? = when {
-            imageUrl.startsWith(MP_PREFIX) -> imageUrl
-            imageUrl.startsWith("http") -> null
-            else -> imageUrl
-        }
-
         private const val TAG = "DiscordRPCService"
 
         internal suspend fun setScreen(
@@ -438,6 +414,13 @@ class DiscordRPCService : Service() {
                 null
             }
 
+            // Discord's user-gateway RPC only renders mp: paths reliably. Convert both slots;
+            // failed or unsupported artwork is omitted instead of leaking a broken raw URL.
+            val images = externalAssetConverter.convert(
+                largeImageUrl = imageUrl,
+                smallImageUrl = DiscordScreen.APP.imageUrl,
+            )
+
             rpc?.updateRPC(
                 activity = Activity(
                     name = name,
@@ -446,8 +429,8 @@ class DiscordRPCService : Service() {
                     type = ActivityType.WATCHING.value,
                     timestamps = timestamps,
                     assets = Activity.Assets(
-                        largeImage = toRpcImage(imageUrl),
-                        smallImage = toRpcSmallImage(DiscordScreen.APP.imageUrl),
+                        largeImage = images.largeImage,
+                        smallImage = images.smallImage,
                         largeText = buildString {
                             append(
                                 context.getString(
@@ -499,12 +482,9 @@ class DiscordRPCService : Service() {
                 val chapterNumber = getFormattedChapterNumber(context, readerData, discordIncognito)
                 val (startTime, _) = getTimestamps(readerData)
 
-                // KMK --> The cover goes to Discord as the URL the source gave us. The
-                // external-assets API that used to mint an mp: path for it authenticates with the
-                // *application's* token, and what this app holds is the user's own account token -
-                // the call answered 401 every time, the asset came back null, and the card showed
-                // no art. `large_image` accepts an external https URL directly, so the URL is
-                // passed through untouched.
+                // KMK --> Strip the cover before setScreen performs external-assets conversion so
+                // incognito mode never sends its URL to Discord. Non-incognito covers remain raw
+                // here and are converted alongside the app icon when the activity is built.
                 val mangaThumbnail = readerData.thumbnailUrl.takeUnless { discordIncognito }
                 // KMK <--
 

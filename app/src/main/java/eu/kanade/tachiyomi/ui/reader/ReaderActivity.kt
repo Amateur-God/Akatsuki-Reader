@@ -88,6 +88,7 @@ import eu.kanade.presentation.reader.ReaderPageIndicator
 import eu.kanade.presentation.reader.ReadingModeSelectDialog
 import eu.kanade.presentation.reader.appbars.NavBarType
 import eu.kanade.presentation.reader.appbars.ReaderAppBars
+import eu.kanade.presentation.reader.appbars.novelBookProgressHeight
 import eu.kanade.presentation.reader.settings.ReaderSettingsDialog
 import eu.kanade.presentation.theme.TachiyomiTheme
 import eu.kanade.tachiyomi.BuildConfig
@@ -119,6 +120,7 @@ import eu.kanade.tachiyomi.ui.reader.viewer.ReaderProgressIndicator
 import eu.kanade.tachiyomi.ui.reader.viewer.isTextChapter
 import eu.kanade.tachiyomi.ui.reader.viewer.novel.NovelHighlights
 import eu.kanade.tachiyomi.ui.reader.viewer.novel.NovelSearchViewModel
+import eu.kanade.tachiyomi.ui.reader.viewer.novel.NovelStatusLine
 import eu.kanade.tachiyomi.ui.reader.viewer.novel.NovelTocScreenModel
 import eu.kanade.tachiyomi.ui.reader.viewer.novel.NovelTypography
 import eu.kanade.tachiyomi.ui.reader.viewer.novel.NovelTypographyCss
@@ -126,7 +128,6 @@ import eu.kanade.tachiyomi.ui.reader.viewer.novel.NovelWebViewer
 import eu.kanade.tachiyomi.ui.reader.viewer.pager.PagerConfig
 import eu.kanade.tachiyomi.ui.reader.viewer.pager.PagerViewer
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.WebGpuViewer
-import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.isDualPageMode
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.refreshSpreads
 import eu.kanade.tachiyomi.ui.webview.WebViewActivity
 import eu.kanade.tachiyomi.util.system.isNightMode
@@ -437,6 +438,7 @@ class ReaderActivity : BaseActivity() {
                     readerState = viewModel.state,
                     onChangeReadingMode = viewModel::setMangaReadingMode,
                     onChangeOrientation = viewModel::setMangaOrientationType,
+                    resolveReadingMode = { ReadingMode.fromPreference(viewModel.getMangaReadingMode(resolveDefault = true)) },
                 )
             }
 
@@ -1134,6 +1136,9 @@ class ReaderActivity : BaseActivity() {
         // half-wired book one. The loader signal itself is decided above, where the navigator
         // layout has to branch on it.
         val bookViewer = state.viewer as? NovelWebViewer
+        val novelPrefs = remember { globalAppGraph.novelTypographyPreferences }
+        val showBookProgress by novelPrefs.showBookProgress.collectAsState()
+        val bookProgressPercent = bookViewer?.bookProgressPercent.takeIf { isTextChapter && showBookProgress }
         val navigateNext: () -> Unit = if (isTextChapter) {
             { bookViewer?.nextSection() }
         } else {
@@ -1190,6 +1195,8 @@ class ReaderActivity : BaseActivity() {
             chapterFraction = bookViewer?.scrollFraction.takeIf { isTextChapter },
             onChapterFractionChange = { bookViewer?.seekFraction(it) },
             onChapterFractionChangeFinished = { bookViewer?.seekFractionEnd() },
+            bookProgressPercent = bookProgressPercent,
+            bookProgressBackgroundHex = bookViewer?.typography?.effectiveBackgroundColor,
             // KMK <--
 
             readingMode = ReadingMode.fromPreference(
@@ -1284,7 +1291,6 @@ class ReaderActivity : BaseActivity() {
         // and hides with the reader's own menu state, and so it has the same scope the viewer
         // publishes its fraction on.
         if (isTextChapter) {
-            val novelPrefs = remember { globalAppGraph.novelTypographyPreferences }
             val fields by novelPrefs.statusFieldsPref.collectAsState()
             val position by novelPrefs.statusPositionPref.collectAsState()
             val textSizeSp by novelPrefs.statusTextSizeSp.collectAsState()
@@ -1293,6 +1299,11 @@ class ReaderActivity : BaseActivity() {
             val fieldSet = remember(fields) { novelPrefs.statusFields }
             val statusPosition = remember(position) { novelPrefs.statusPosition }
             NovelStatusLineOverlay(
+                modifier = if (bookProgressPercent != null && statusPosition == NovelStatusLine.Position.TOP) {
+                    Modifier.padding(top = novelBookProgressHeight)
+                } else {
+                    Modifier
+                },
                 fields = fieldSet,
                 position = statusPosition,
                 textSizeSp = textSizeSp,
@@ -1311,6 +1322,7 @@ class ReaderActivity : BaseActivity() {
                 } else {
                     state.currentChapter?.chapter?.name
                 },
+                chapterPage = bookViewer?.chapterPage,
             )
         }
         // KMK <--

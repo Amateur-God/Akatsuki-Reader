@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.ui.reader.viewer.navigation
 
 import android.graphics.RectF
+import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.viewer.ViewerNavigation
 
 /**
@@ -13,7 +14,10 @@ import eu.kanade.tachiyomi.ui.reader.viewer.ViewerNavigation
  * | P | N | N |   N: Next
  * +---+---+---+
 */
-class KindlishNavigation : ViewerNavigation() {
+class KindlishNavigation(
+    invertMode: ReaderPreferences.TappingInvertMode = ReaderPreferences.TappingInvertMode.NONE,
+    isReversed: Boolean = false,
+) : ViewerNavigation(invertMode, isReversed) {
 
     override var regionList: List<Region> = listOf(
         Region(

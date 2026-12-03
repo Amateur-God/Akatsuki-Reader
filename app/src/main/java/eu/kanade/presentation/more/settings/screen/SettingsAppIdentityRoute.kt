@@ -85,6 +85,8 @@ data object SettingsAppIdentityRoute : NavKey, SearchableRoute {
         val activeIcon = remember(iconTick) { manager.activeIcon() }
         val customIcon = remember(customTick) { manager.customIconBitmap() }
         val customName by manager.customAppName.collectAsState()
+        val customPresetId by manager.customIconPresetId.collectAsState()
+        val customPreset = remember(customPresetId) { manager.selectedCustomIconPreset() }
         val customScale by manager.customIconScale.collectAsState()
         val scaleMode = CustomIconScaleMode.fromId(customScale)
         val fallbackName = stringResource(tachiyomi.i18n.MR.strings.app_name)
@@ -120,36 +122,23 @@ data object SettingsAppIdentityRoute : NavKey, SearchableRoute {
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
-                                manager.builtInIcons.chunked(3).forEach { row ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    ) {
-                                        row.forEach { icon ->
-                                            IconChoice(
-                                                icon = icon,
-                                                selected = activeIcon.id == icon.id,
-                                                onClick = {
-                                                    scope.launch {
-                                                        val applied = withContext(Dispatchers.IO) {
-                                                            manager.apply(icon)
-                                                        }
-                                                        if (applied) {
-                                                            iconTick++
-                                                            context.toast(KMR.strings.pref_app_icon_applied)
-                                                        } else {
-                                                            context.toast(KMR.strings.pref_app_icon_failed)
-                                                        }
-                                                    }
-                                                },
-                                                modifier = Modifier.weight(1f),
-                                            )
+                                IconChoiceGrid(
+                                    icons = manager.builtInIcons,
+                                    selectedIconId = activeIcon.id,
+                                    onIconClick = { icon ->
+                                        scope.launch {
+                                            val applied = withContext(Dispatchers.IO) {
+                                                manager.apply(icon)
+                                            }
+                                            if (applied) {
+                                                iconTick++
+                                                context.toast(KMR.strings.pref_app_icon_applied)
+                                            } else {
+                                                context.toast(KMR.strings.pref_app_icon_failed)
+                                            }
                                         }
-                                        repeat(3 - row.size) {
-                                            Box(modifier = Modifier.weight(1f))
-                                        }
-                                    }
-                                }
+                                    },
+                                )
                             }
                         },
                     ),
@@ -208,36 +197,52 @@ data object SettingsAppIdentityRoute : NavKey, SearchableRoute {
                                         }
                                     }
                                 }
+                                if (customPreset == null) {
+                                    Text(
+                                        text = stringResource(KMR.strings.pref_app_custom_icon_scale_summary),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        CustomIconScaleMode.entries.forEach { option ->
+                                            FilterChip(
+                                                selected = scaleMode == option,
+                                                onClick = {
+                                                    if (scaleMode != option) {
+                                                        scope.launch {
+                                                            val applied = withContext(Dispatchers.IO) {
+                                                                manager.applyCustomIconScaleMode(option)
+                                                            }
+                                                            if (applied) {
+                                                                customTick++
+                                                            } else {
+                                                                context.toast(
+                                                                    KMR.strings.pref_app_custom_icon_scale_failed,
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                },
+                                                label = { Text(stringResource(option.labelRes())) },
+                                            )
+                                        }
+                                    }
+                                }
                                 Text(
-                                    text = stringResource(KMR.strings.pref_app_custom_icon_scale_summary),
+                                    text = stringResource(KMR.strings.pref_app_custom_icon_presets),
+                                    style = MaterialTheme.typography.titleSmall,
+                                )
+                                Text(
+                                    text = stringResource(KMR.strings.pref_app_custom_icon_presets_summary),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    CustomIconScaleMode.entries.forEach { option ->
-                                        FilterChip(
-                                            selected = scaleMode == option,
-                                            onClick = {
-                                                if (scaleMode != option) {
-                                                    scope.launch {
-                                                        val applied = withContext(Dispatchers.IO) {
-                                                            manager.applyCustomIconScaleMode(option)
-                                                        }
-                                                        if (applied) {
-                                                            customTick++
-                                                        } else {
-                                                            context.toast(
-                                                                KMR.strings.pref_app_custom_icon_scale_failed,
-                                                            )
-                                                        }
-                                                    }
-                                                }
-                                            },
-                                            label = { Text(stringResource(option.labelRes())) },
-                                        )
-                                    }
-                                }
-                                if (customIcon != null || customName.isNotBlank()) {
+                                IconChoiceGrid(
+                                    icons = manager.builtInIcons,
+                                    selectedIconId = customPreset?.id,
+                                    onIconClick = manager::selectCustomIconPreset,
+                                )
+                                if (customPreset != null || customIcon != null || customName.isNotBlank()) {
                                     Button(
                                         onClick = {
                                             val pinned = manager.pinCustomShortcut(shortcutLabel)
@@ -252,6 +257,8 @@ data object SettingsAppIdentityRoute : NavKey, SearchableRoute {
                                     ) {
                                         Text(stringResource(KMR.strings.pref_app_shortcut_button))
                                     }
+                                }
+                                if (customPreset != null || customIcon != null) {
                                     TextButton(
                                         onClick = {
                                             manager.clearCustomIcon()
@@ -296,6 +303,32 @@ data object SettingsAppIdentityRoute : NavKey, SearchableRoute {
 private fun CustomIconScaleMode.labelRes() = when (this) {
     CustomIconScaleMode.CROP -> KMR.strings.pref_app_custom_icon_scale_crop
     CustomIconScaleMode.FIT -> KMR.strings.pref_app_custom_icon_scale_fit
+}
+
+@Composable
+private fun IconChoiceGrid(
+    icons: List<AppIconManager.BuiltInIcon>,
+    selectedIconId: String?,
+    onIconClick: (AppIconManager.BuiltInIcon) -> Unit,
+) {
+    icons.chunked(3).forEach { row ->
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            row.forEach { icon ->
+                IconChoice(
+                    icon = icon,
+                    selected = selectedIconId == icon.id,
+                    onClick = { onIconClick(icon) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            repeat(3 - row.size) {
+                Box(modifier = Modifier.weight(1f))
+            }
+        }
+    }
 }
 
 /** One icon tile: the adaptive-icon preview, its name, and a check mark for the active choice. */

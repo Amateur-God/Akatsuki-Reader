@@ -90,12 +90,11 @@ include(":yakuyomi")
 include(":yakuyomi-stub")
 project(":yakuyomi").projectDir = file("yakuyomi-engine")
 includeBuild("external/yakuyomi-engine")
-// KMK --> Pin the WebGPU viewer to the fork in external/, never the published ca.mpreg artifact.
-// The library's coordinates (`ca.mpreg:webgpuviewer:0.0.0`) match [app]'s dependency, so Gradle's
-// default composite substitution already applies - this makes it explicit so a version bump in
-// either place cannot silently resolve mpreg's Maven copy instead of this fork.
+// KMK --> Pin the WebGPU viewer to the upstream checkout in external/, never the published artifact.
+// Upstream's :library publishes `ca.mpreg:webgpuviewer`, so this explicit, version-insensitive
+// substitution keeps [app] on that local project across upstream revision and version changes.
 includeBuild("external/webgpuviewer-houri") {
     dependencySubstitution {
-        substitute(module("ca.mpreg:webgpuviewer")).using(project(":webgpuviewer"))
+        substitute(module("ca.mpreg:webgpuviewer")).using(project(":library"))
     }
 }

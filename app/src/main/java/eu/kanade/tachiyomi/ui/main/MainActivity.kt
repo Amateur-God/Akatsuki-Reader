@@ -782,9 +782,9 @@ class MainActivity : BaseActivity() {
     }
 
     /**
-     * Sets custom splash screen exit animation with pineapple spin burst.
+     * Sets custom splash screen exit animation with the Hyoukan crystal spin burst.
      *
-     * The pineapple (ic_houri) spins on a loop with accelerate/decelerate
+     * The book/crystal icon (ic_houri) spins on a loop with accelerate/decelerate
      * burst — FastOutSlowIn per 360° — until the splash is dismissed.
      */
     @Suppress("Deprecation")
@@ -800,7 +800,7 @@ class MainActivity : BaseActivity() {
         splashScreen.setOnExitAnimationListener { splashProvider ->
             splashProvider.iconView.translationY = 0F
 
-            // Pineapple spin burst — infinite 360° loops with FastOutSlowIn
+            // Crystal spin burst — infinite 360° loops with FastOutSlowIn
             // (linear accelerate → decelerate) until splash is removed.
             val iconView = splashProvider.iconView
             // Ensure pivot is centered even if view not yet laid out
@@ -856,7 +856,7 @@ class MainActivity : BaseActivity() {
     }
 }
 
-// Splash screen — pineapple spin burst visible during exit, so duration
+// Splash screen — crystal spin burst visible during exit, so duration
 // allows at least one full 650ms burst loop.
 private const val SPLASH_MIN_DURATION = 500 // ms
 private const val SPLASH_MAX_DURATION = 5000 // ms

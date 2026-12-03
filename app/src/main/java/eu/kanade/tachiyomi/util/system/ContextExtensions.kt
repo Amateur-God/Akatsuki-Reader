@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.util.system
 
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -11,10 +12,12 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import androidx.activity.result.ActivityResultLauncher
 import androidx.appcompat.view.ContextThemeWrapper
 import androidx.core.content.getSystemService
 import androidx.core.net.toUri
 import com.hippo.unifile.UniFile
+import dev.icerock.moko.resources.StringResource
 import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.domain.ui.model.ThemeMode
 import eu.kanade.tachiyomi.R
@@ -74,6 +77,32 @@ fun Context.openInBrowser(uri: Uri, forceDefaultBrowser: Boolean = false) {
     }
 }
 
+// Mihon -->
+fun Context.startActivityOrToast(intent: Intent, message: StringResource = MR.strings.no_app_found) {
+    toastIfNoActivity(message) { startActivity(intent) }
+}
+
+fun <I> ActivityResultLauncher<I>.launchOrToast(
+    context: Context,
+    input: I,
+    message: StringResource = MR.strings.file_picker_error,
+) {
+    context.toastIfNoActivity(message) { launch(input) }
+}
+
+private inline fun Context.toastIfNoActivity(message: StringResource, start: () -> Unit) {
+    try {
+        start()
+    } catch (e: ActivityNotFoundException) {
+        logcat(LogPriority.WARN, e)
+        toast(message)
+    } catch (e: SecurityException) {
+        logcat(LogPriority.WARN, e)
+        toast(message)
+    }
+}
+// Mihon <--
+
 private fun Context.defaultBrowserPackageName(): String? {
     val browserIntent = Intent(Intent.ACTION_VIEW, "http://".toUri())
     val resolveInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -109,6 +138,10 @@ fun Context.readerBackgroundColor(readerTheme: Int): Int = when (readerTheme) {
     3 -> if (isNightMode()) ReaderGrayBackgroundColor else Color.WHITE // Automatic
     else -> Color.BLACK // Black
 }
+
+/** Mihon's immutable reader-settings snapshot carries the enum form of the same stored value. */
+fun Context.readerBackgroundColor(readerTheme: ReaderPreferences.ReaderTheme): Int =
+    readerBackgroundColor(readerTheme.value)
 // Mihon <--
 
 /**

@@ -21,7 +21,6 @@ import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import exh.log.xLogE
 import tachiyomi.core.common.preference.PreferenceStore
-import tachiyomi.i18n.kmk.KMR
 import java.io.File
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -91,6 +90,12 @@ class AppIconManager(
         AppIdentitySettingKeys.customName.default,
     )
 
+    /** Stable catalog id of the built-in artwork selected for a pinned shortcut; empty means none. */
+    val customIconPresetId = preferenceStore.getString(
+        AppIdentitySettingKeys.customIconPreset.key,
+        AppIdentitySettingKeys.customIconPreset.default,
+    )
+
     /** Stored as the enum id so the preference stays a plain backup-friendly string. */
     val customIconScale = preferenceStore.getString(
         AppIdentitySettingKeys.customIconScale.key,
@@ -111,45 +116,15 @@ class AppIconManager(
     // beside MainActivity in the manifest.
     private val aliasPackage = MainActivity::class.java.name.substringBeforeLast('.')
 
-    val builtInIcons: List<BuiltInIcon> = listOf(
+    val builtInIcons: List<BuiltInIcon> = appIconDefinitions.map { definition ->
         BuiltInIcon(
-            id = DEFAULT_ICON_ID,
-            component = ComponentName(context, "$aliasPackage.MainActivityDefault"),
-            preview = R.mipmap.ic_launcher,
-            labelRes = KMR.strings.pref_app_icon_default,
-            defaultEnabled = true,
-        ),
-        BuiltInIcon(
-            id = "midnight",
-            component = ComponentName(context, "$aliasPackage.MainActivityMidnight"),
-            preview = R.mipmap.ic_launcher_midnight,
-            labelRes = KMR.strings.pref_app_icon_midnight,
-        ),
-        BuiltInIcon(
-            id = "sakura",
-            component = ComponentName(context, "$aliasPackage.MainActivitySakura"),
-            preview = R.mipmap.ic_launcher_sakura,
-            labelRes = KMR.strings.pref_app_icon_sakura,
-        ),
-        BuiltInIcon(
-            id = "ocean",
-            component = ComponentName(context, "$aliasPackage.MainActivityOcean"),
-            preview = R.mipmap.ic_launcher_ocean,
-            labelRes = KMR.strings.pref_app_icon_ocean,
-        ),
-        BuiltInIcon(
-            id = "ember",
-            component = ComponentName(context, "$aliasPackage.MainActivityEmber"),
-            preview = R.mipmap.ic_launcher_ember,
-            labelRes = KMR.strings.pref_app_icon_ember,
-        ),
-        BuiltInIcon(
-            id = "paper",
-            component = ComponentName(context, "$aliasPackage.MainActivityPaper"),
-            preview = R.mipmap.ic_launcher_paper,
-            labelRes = KMR.strings.pref_app_icon_paper,
-        ),
-    )
+            id = definition.id,
+            component = ComponentName(context, "$aliasPackage.${definition.componentSuffix}"),
+            preview = definition.preview,
+            labelRes = definition.labelRes,
+            defaultEnabled = definition.defaultEnabled,
+        )
+    }
 
     /** The icon the launcher is actually showing, which may differ from the preference after an update. */
     fun activeIcon(): BuiltInIcon {
@@ -217,6 +192,13 @@ class AppIconManager(
 
     fun hasCustomIcon(): Boolean = customIconFile().isFile
 
+    fun selectedCustomIconPreset(): BuiltInIcon? = builtInIcons.firstOrNull { it.id == customIconPresetId.get() }
+
+    /** Selects shortcut artwork only; unlike [apply], this never changes an enabled launcher alias. */
+    fun selectCustomIconPreset(icon: BuiltInIcon) {
+        customIconPresetId.set(icon.id)
+    }
+
     /**
      * Copies the picked image into app storage at a size a launcher icon can actually use, then
      * derives the square icon from it using the current [CustomIconScaleMode]. Returns false when
@@ -231,6 +213,7 @@ class AppIconManager(
             writeSquareIcon(source)
             if (source !== decoded) decoded.recycle()
             source.recycle()
+            customIconPresetId.set(AppIdentitySettingKeys.customIconPreset.default)
             true
         }.getOrElse {
             xLogE("AppIconManager: custom icon import failed", it)
@@ -293,6 +276,7 @@ class AppIconManager(
     }
 
     fun clearCustomIcon() {
+        customIconPresetId.set(AppIdentitySettingKeys.customIconPreset.default)
         runCatching {
             customIconFile().delete()
             customIconSourceFile().delete()
@@ -304,7 +288,8 @@ class AppIconManager(
     }.getOrNull()
 
     /**
-     * Pins a launcher shortcut carrying the custom image and/or name.
+     * Pins a launcher shortcut carrying the selected built-in preset, custom image, and/or name.
+     * A valid preset takes precedence over a retained image without changing the installed alias.
      *
      * Returns true when the request was handed to the launcher. That is not a confirmation that the
      * user accepted it - Android deliberately gives the app no answer to that question.
@@ -312,8 +297,22 @@ class AppIconManager(
     fun pinCustomShortcut(label: String): Boolean {
         if (!ShortcutManagerCompat.isRequestPinShortcutSupported(context)) return false
         return runCatching {
-            val icon = customIconBitmap()?.let { IconCompat.createWithAdaptiveBitmap(it) }
-                ?: IconCompat.createWithResource(context, R.mipmap.ic_launcher)
+            val source = resolveCustomShortcutIconSource(
+                storedPresetId = customIconPresetId.get(),
+                availablePresetIds = builtInIcons.map(BuiltInIcon::id),
+                hasImportedIcon = hasCustomIcon(),
+            )
+            val icon = when (source) {
+                is CustomShortcutIconSource.BuiltInPreset -> {
+                    val preset = builtInIcons.first { it.id == source.presetId }
+                    IconCompat.createWithResource(context, preset.preview)
+                }
+                CustomShortcutIconSource.ImportedImage -> {
+                    customIconBitmap()?.let { IconCompat.createWithAdaptiveBitmap(it) }
+                        ?: IconCompat.createWithResource(context, R.mipmap.ic_launcher)
+                }
+                CustomShortcutIconSource.DefaultIcon -> IconCompat.createWithResource(context, R.mipmap.ic_launcher)
+            }
             val shortcut = ShortcutInfoCompat.Builder(context, SHORTCUT_ID)
                 .setShortLabel(label)
                 .setLongLabel(label)

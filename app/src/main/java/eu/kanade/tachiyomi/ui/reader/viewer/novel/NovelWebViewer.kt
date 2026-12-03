@@ -13,7 +13,9 @@ import android.view.GestureDetector
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -158,6 +160,34 @@ internal class NovelWebViewer(
     private fun documentLengths(): List<Int> =
         (chapters?.currChapter?.pageLoader as? TextPageLoader)?.documentLengths().orEmpty()
 
+    /** Publishes whole-entry progress from the same document fraction the reader already tracks. */
+    private fun updateBookProgress(
+        page: ReaderPage,
+        fraction: Float,
+        lengths: List<Int> = documentLengths(),
+    ) {
+        if (loader?.isEpub != true) {
+            bookProgressPercent = null
+            return
+        }
+        val length = lengths.getOrNull(page.index)
+        if (length == null) {
+            bookProgressPercent = null
+            return
+        }
+        val position = NovelProgress.Position(
+            documentIndex = page.index,
+            characterOffset = NovelProgress.characterOffsetFor(fraction, length),
+            characterLength = length,
+            documentUrl = page.textPage?.url,
+        )
+        bookProgressPercent = if (useCharacterWeightedProgress) {
+            NovelProgress.chapterPercent(position, lengths)
+        } else {
+            NovelProgress.documentPercent(position, lengths.size)
+        }
+    }
+
     /** Scroll fraction to restore once the document now loading has laid out. */
     private var pendingRestoreFraction: Float? = null
 
@@ -292,6 +322,38 @@ internal class NovelWebViewer(
     var scrollFraction by mutableStateOf(0f)
         private set
 
+    /** Last page geometry answered by the continuous probe; null before its first measurement. */
+    private var continuousChapterPage by mutableStateOf<NovelChapterPage?>(null)
+
+    /** Current paged screen total. The current screen follows [scrollFraction] after every turn/seek. */
+    private var pagedPageCount by mutableStateOf<Int?>(null)
+
+    /**
+     * Reflowed screen-page progress in the section on screen, for the status line's PAGE field.
+     *
+     * This is display geometry only: [scrollFraction] remains the reading-position value, and the
+     * whole-book indicator keeps its own independent progress. Paged turns and seeks derive their
+     * page from the same fraction the navigator uses; continuous mode uses the probe's separate
+     * page fraction, which reaches the last virtual page at the section's bottom.
+     */
+    val chapterPage: NovelChapterPage?
+        get() = if (isPagedMode) {
+            pagedPageCount?.let { NovelChapterPage.fromFraction(scrollFraction, it) }
+        } else {
+            continuousChapterPage
+        }
+
+    /**
+     * Whole-EPUB progress for the read-only top indicator, or null before an EPUB document is ready.
+     *
+     * Unlike [scrollFraction], this covers every spine document in the open entry. The weighting mode
+     * is fixed when the chapter opens so incremental reads cannot change the bar's denominator.
+     */
+    var bookProgressPercent by mutableStateOf<Int?>(null)
+        private set
+
+    private var useCharacterWeightedProgress = false
+
     /** True while that slider is being dragged: its seeks drive the state; the scroll must not. */
     private var fractionDragActive = false
 
@@ -312,11 +374,11 @@ internal class NovelWebViewer(
             .onFailure { xLogE("Failed to open archive resource for inlining: $url", it) }
             .getOrNull() ?: return@Fetcher null
         val bytes = try {
-            stream.use { it.readBytes() }
+            stream.use { NovelInline.readAtMost(it, NovelInline.MAX_RESOURCE_BYTES) }
         } catch (e: Exception) {
             xLogE("Failed to read archive resource for inlining: $url", e)
             return@Fetcher null
-        }
+        } ?: return@Fetcher null
         NovelInline.Resource(
             bytes = bytes,
             mimeType = runCatching { resources?.contentTypeFor(url) }.getOrNull()
@@ -337,10 +399,10 @@ internal class NovelWebViewer(
      * keeps the DOM bounded re-reads the same few sections over and over. With the cache, the
      * archive is read once per document per chapter instead of once per render.
      *
-     * Bounded like [readerFontCache], for the same reason: a rule carries whole plates spelled as
-     * `data:` URIs, so an unbounded cache pins every illustrated document the reader has ever
-     * opened for the life of the viewer. Four is wide enough to hold a document, both its
-     * neighbours and one step of back-and-forth, which is every shape a re-look actually takes.
+     * Bounded in both entry count and retained characters. A rule carries whole plates spelled as
+     * `data:` URIs, so a count-only cache can pin the entire Java heap with just a few illustrated
+     * documents. The character budget scales from the runtime's heap ceiling; four entries per kind
+     * is only the upper bound for small documents, not permission to retain four of any size.
      *
      * Keyed on the chapter as well as the document: one viewer instance serves a whole folder of
      * books, and two of them can spell their sections identically. Synchronized on the map rather
@@ -349,11 +411,10 @@ internal class NovelWebViewer(
      * builds could corrupt, is serialized. A double build from a simultaneous miss is wasted work,
      * not corruption: same input, same output, last write wins.
      */
-    private val inlineCache = object : LinkedHashMap<InlineKey, String>(2 * INLINE_CACHE_DOCUMENTS, 0.75f, true) {
-        override fun removeEldestEntry(
-            eldest: MutableMap.MutableEntry<InlineKey, String>,
-        ): Boolean = size > 2 * INLINE_CACHE_DOCUMENTS
-    }
+    private val inlineCache = NovelInlineCache<InlineKey>(
+        maxEntries = 2 * INLINE_CACHE_DOCUMENTS,
+        maxChars = NovelInlineCache.maxCharsForHeap(Runtime.getRuntime().maxMemory()),
+    )
 
     private data class InlineKey(val chapterUrl: String, val documentUrl: String, val kind: String)
 
@@ -408,14 +469,17 @@ internal class NovelWebViewer(
     // KMK -->
     /**
      * The reader feature scripts this document is built with: the footnote click listener when
-     * popups are on, the auto-scroll engine in continuous documents (a paged document is
-     * turned on taps, never on time, so it has no use for one), and the highlight engine
-     * whenever annotations are enabled — the engine both marks stored highlights and watches
-     * for new selections.
+     * popups are on, the auto-scroll engine and settled page-geometry reporter in continuous
+     * documents (a paged document is turned on taps, never on time, and its own bridge reports
+     * page totals), and the highlight engine whenever annotations are enabled — the engine both
+     * marks stored highlights and watches for new selections.
      */
     private fun extraReaderScripts(): List<String> = buildList {
         if (novelPrefs.footnotePopups.get()) add(NovelFootnotes.CLICK_SCRIPT)
-        if (!isPagedMode) add(NovelAutoScroll.ENGINE_SCRIPT)
+        if (!isPagedMode) {
+            add(NovelAutoScroll.ENGINE_SCRIPT)
+            add(NovelContinuous.PAGE_STATUS_SCRIPT)
+        }
         if (novelPrefs.highlightsEnabled.get()) add(NovelHighlights.ENGINE_SCRIPT)
     }
     // KMK <--
@@ -682,6 +746,8 @@ internal class NovelWebViewer(
     private val backgroundColor: Int
         get() = typography.effectiveBackgroundColor?.toColorIntOrNull() ?: Color.TRANSPARENT
 
+    private val viewConfiguration = ViewConfiguration.get(activity)
+
     /**
      * Taps, long-presses and scrolls.
      *
@@ -695,6 +761,30 @@ internal class NovelWebViewer(
 
             override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
                 scrollTap(e.x)
+                return true
+            }
+
+            override fun onFling(
+                e1: MotionEvent?,
+                e2: MotionEvent,
+                velocityX: Float,
+                velocityY: Float,
+            ): Boolean {
+                // Continuous documents already scroll natively. A paged document's overflow is
+                // deliberately gesture-inert, so its horizontal fling becomes an ordinary page
+                // turn through the same path as a tap: animation, progress and read-ahead included.
+                if (!isPagedMode || e1 == null) return false
+                val forward = NovelPageLayout.swipeTurn(
+                    distanceX = e2.x - e1.x,
+                    distanceY = e2.y - e1.y,
+                    velocityX = velocityX,
+                    velocityY = velocityY,
+                    minimumDistance = viewConfiguration.scaledTouchSlop.toFloat(),
+                    minimumVelocity = viewConfiguration.scaledMinimumFlingVelocity.toFloat(),
+                    forwardIsLeft = pagedForwardIsLeft,
+                    inverted = readerPrefs.pagerNavInverted().get().shouldInvertHorizontal,
+                ) ?: return false
+                step(volumeForward = forward)
                 return true
             }
 
@@ -713,7 +803,7 @@ internal class NovelWebViewer(
                 if (abs(dy) > MIN_SCROLL_TO_HIDE_MENU && activity.viewModel.state.value.menuVisible) {
                     activity.hideMenu()
                 }
-                trackStuckScroll(dy)
+                if (!isPagedMode) trackStuckScroll(dy)
                 return false
             }
         },
@@ -882,6 +972,30 @@ internal class NovelWebViewer(
      */
     private val highlightHost = NovelHighlights.Host { payload ->
         activity.lifecycleScope.launch(Dispatchers.Main) { handleHighlightSelection(payload) }
+    }
+
+    /**
+     * Receives page geometry after font/image/layout settling. Calls arrive on a JS-bridge thread;
+     * the epoch check and both state writes hop to main, just like the footnote and highlight hosts.
+     */
+    private val chapterPageHost = ChapterPageHost()
+
+    private inner class ChapterPageHost {
+        @JavascriptInterface
+        fun onPaged(epoch: Int, total: Int) {
+            activity.lifecycleScope.launch(Dispatchers.Main) {
+                if (epoch == documentRequest && total > 0) pagedPageCount = total
+            }
+        }
+
+        @JavascriptInterface
+        fun onContinuous(epoch: Int, fraction: Double, total: Int) {
+            activity.lifecycleScope.launch(Dispatchers.Main) {
+                if (epoch == documentRequest && total > 0 && !fractionDragActive) {
+                    continuousChapterPage = NovelChapterPage.fromFraction(fraction.toFloat(), total)
+                }
+            }
+        }
     }
 
     /**
@@ -1065,7 +1179,15 @@ internal class NovelWebViewer(
     }
 
     override fun setChapters(chapters: ViewerChapters) {
+        val chapterChanged = this.chapters?.currChapter?.chapter?.url != chapters.currChapter.chapter.url
         this.chapters = chapters
+        if (chapterChanged) bookProgressPercent = null
+        if (bookProgressPercent == null) {
+            val lengths = documentLengths()
+            // A complete list is available on the eager path, possibly after a pages-null first
+            // publication. An incremental EPUB keeps equal spine weights once rendering starts.
+            useCharacterWeightedProgress = NovelProgress.hasCompleteCharacterWeights(lengths)
+        }
 
         val pages = chapters.currChapter.pages ?: return
         if (pages.isEmpty()) return
@@ -1202,7 +1324,17 @@ internal class NovelWebViewer(
         webView.setBackgroundColor(backgroundColor)
         webView.evaluateJavascript(liveTypographyJs(), null)
         if (isPagedMode) {
-            webView.evaluateJavascript(NovelPageLayout.resettleScript(), null)
+            val request = documentRequest
+            webView.evaluateJavascript(NovelPageLayout.resettleScript()) { raw ->
+                if (request == documentRequest) {
+                    NovelPageLayout.parseScreens(raw)?.let { pagedPageCount = it }
+                }
+            }
+        } else {
+            // Typography reflow does not resize the viewport, so the page-side resize listener
+            // cannot see it. Re-measure after the stylesheet swap just as after a scroll.
+            lastProbeAt = 0
+            scheduleContinuousProbe()
         }
         webView.invalidate()
     }
@@ -1305,6 +1437,8 @@ internal class NovelWebViewer(
         currentSegment = built.position
         lastSavedFraction = -1f
         scrollFraction = 0f
+        continuousChapterPage = null
+        pagedPageCount = null
         stuckForward = 0
         stuckBackward = 0
         lastObservedScrollY = 0
@@ -1354,6 +1488,7 @@ internal class NovelWebViewer(
         webView.loadDataWithBaseURL(currentBaseUrl, html, "text/html", "UTF-8", null)
 
         pendingRestoreFraction = restoreFractionFor(page)
+        updateBookProgress(page, pendingFraction ?: pendingRestoreFraction ?: 0f)
         lastSavedFraction = -1f
         activity.onPageSelected(page)
     }
@@ -1672,6 +1807,7 @@ internal class NovelWebViewer(
     /** A paged turn's outcome: the slider follows it and so does the stored position. */
     private fun onPagedPosition(turn: NovelPageLayout.PagedTurn) {
         scrollFraction = turn.fraction
+        pagedPageCount = turn.screens
         val page = currentPage ?: return
         persistPosition(page, turn.fraction)
     }
@@ -1804,10 +1940,11 @@ internal class NovelWebViewer(
     private fun onProbe(raw: String?) {
         val probe = parseProbe(raw) ?: return
 
-        if (!fractionDragActive &&
-            (probe.fraction * 100f).roundToInt() != (scrollFraction * 100f).roundToInt()
-        ) {
-            scrollFraction = probe.fraction
+        if (!fractionDragActive) {
+            continuousChapterPage = NovelChapterPage.parseContinuous(raw)
+            if ((probe.fraction * 100f).roundToInt() != (scrollFraction * 100f).roundToInt()) {
+                scrollFraction = probe.fraction
+            }
         }
 
         if (probe.position != currentSegment) {
@@ -1989,6 +2126,7 @@ internal class NovelWebViewer(
     fun seekFraction(fraction: Float) {
         val target = fraction.coerceIn(0f, 1f)
         scrollFraction = target
+        currentPage?.let { updateBookProgress(it, target) }
         fractionDragActive = true
         if (isPagedMode) {
             webView.evaluateJavascript(NovelPageLayout.setFractionScript(target), null)
@@ -2006,9 +2144,17 @@ internal class NovelWebViewer(
         if (isPagedMode) {
             webView.evaluateJavascript(NovelPageLayout.fractionScript()) { raw ->
                 NovelPageLayout.parseFraction(raw)?.let { fraction ->
-                    if (!fractionDragActive) scrollFraction = fraction
+                    if (!fractionDragActive) {
+                        scrollFraction = fraction
+                        currentPage?.let { updateBookProgress(it, fraction) }
+                    }
                 }
             }
+        } else {
+            // A seek's scroll events were muted while the thumb was moving. Probe once now so the
+            // continuous page count and navigator both settle on the document's final position.
+            lastProbeAt = 0
+            scheduleContinuousProbe()
         }
         // KMK <--
     }
@@ -2030,7 +2176,9 @@ internal class NovelWebViewer(
      * survives any later renumbering of the list (a cover page toggled on, a re-import).
      */
     private fun persistPosition(page: ReaderPage, fraction: Float) {
-        val length = documentLengths().getOrNull(page.index) ?: return
+        val lengths = documentLengths()
+        val length = lengths.getOrNull(page.index) ?: return
+        if (!fractionDragActive) updateBookProgress(page, fraction, lengths)
         if (abs(fraction - lastSavedFraction) < SAVE_THRESHOLD) return
         lastSavedFraction = fraction
         novelPrefs.setPosition(
@@ -2395,7 +2543,15 @@ internal class NovelWebViewer(
             // restore left standing would scroll it away on whatever finish came next.
             pendingRestoreFraction = null
             if (isPagedMode) {
-                webView.evaluateJavascript(NovelPageLayout.goToAnchorScript(anchor), null)
+                webView.evaluateJavascript(NovelPageLayout.goToAnchorScript(anchor)) {
+                    // Paged documents have no continuous probe to report where the anchor landed.
+                    webView.evaluateJavascript(NovelPageLayout.fractionScript()) { raw ->
+                        NovelPageLayout.parseFraction(raw)?.let { fraction ->
+                            scrollFraction = fraction
+                            currentPage?.let { updateBookProgress(it, fraction) }
+                        }
+                    }
+                }
             } else {
                 webView.evaluateJavascript(
                     NovelScrollBridge.scrollToAnchor(anchor, anchorInsetPx),
@@ -2410,6 +2566,7 @@ internal class NovelWebViewer(
         pendingRestoreFraction = null
         lastSavedFraction = fraction
         scrollFraction = fraction
+        currentPage?.let { updateBookProgress(it, fraction) }
         if (isPagedMode) {
             webView.evaluateJavascript(NovelPageLayout.setFractionScript(fraction), null)
         } else {
@@ -2433,6 +2590,7 @@ internal class NovelWebViewer(
         // KMK <--
         if (layout != null) {
             pagedForwardIsLeft = layout.forwardIsLeft
+            pagedPageCount = layout.screens
         }
     }
 
@@ -2475,6 +2633,7 @@ internal class NovelWebViewer(
         // mid-book change is honoured without re-registering the interface.
         webView.addJavascriptInterface(footnoteHost, "KmkFootnote")
         webView.addJavascriptInterface(highlightHost, "KmkHighlight")
+        webView.addJavascriptInterface(chapterPageHost, "KmkChapterPage")
         // Rebuild-on-change: two build inputs a stylesheet swap cannot carry. The publisher strip
         // is a build-time removal (the inline cache keeps the styled markup, so flipping back is
         // instant), and a plain-text cleanup change re-spells the conversion the cache was built
@@ -2574,10 +2733,8 @@ internal class NovelWebViewer(
         const val READER_FONT_CACHE_FACES = 4
 
         /**
-         * How many builds of each kind the [inlineCache] may hold — whole documents and body
-         * fragments each get this many slots, so a paged hop back and forth and the continuous
-         * window's trim-and-regrow both stay warm. Four holds a document, both its neighbours and
-         * one step of back-and-forth, which is every shape a re-look actually takes.
+         * Small-document retention target for the [inlineCache]. The hard count bound is twice this
+         * across whole documents and body fragments; the character budget can evict much sooner.
          */
         const val INLINE_CACHE_DOCUMENTS = 4
 

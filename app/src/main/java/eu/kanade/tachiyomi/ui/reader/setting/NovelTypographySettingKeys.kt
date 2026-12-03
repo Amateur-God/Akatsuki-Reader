@@ -193,6 +193,9 @@ object NovelTypographySettingKeys {
 
     // ------------------------------------------------------------ status line
 
+    /** Whether the read-only whole-EPUB progress indicator stays above the reading surface. */
+    val SHOW_BOOK_PROGRESS = SettingKey("pref_novel_show_book_progress", true)
+
     /**
      * The status line Moon+ Reader draws in the page margin, ported as a Compose overlay beside
      * the book. The fields are a stored ordinal set ([eu.kanade.tachiyomi.ui.reader.viewer.novel.NovelStatusLine.Field]),
@@ -263,6 +266,7 @@ object NovelTypographySettingKeys {
         FOOTNOTE_POPUPS,
         PAGE_TURN_ANIMATION,
         PAGE_TURN_SPEED_MS,
+        SHOW_BOOK_PROGRESS,
         STATUS_FIELDS,
         STATUS_POSITION,
         STATUS_TEXT_SIZE_SP,

@@ -77,6 +77,9 @@ interface WebGpuExtension {
      */
     suspend fun transformBytes(context: WebGpuPageContext, bytes: ByteArray): ByteArray? = null
 
+    /** Whether this extension changes bytes; streaming decode is bypassed only when one is active. */
+    val transformsBytes: Boolean get() = false
+
     /**
      * Called once a page has a finished image, with the bytes it was decoded from.
      *
@@ -179,6 +182,8 @@ object WebGpuExtensions {
             return snapshot
         }
     }
+
+    fun hasByteTransforms(): Boolean = active().any { it.transformsBytes }
 }
 
 /**

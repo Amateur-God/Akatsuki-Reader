@@ -7,9 +7,12 @@ import ca.mpreg.imagedecoder.ImageDecoder
 import ca.mpreg.webgpuviewer.renderer.Image
 import ca.mpreg.webgpuviewer.renderer.Image.Companion.invoke
 import ca.mpreg.webgpuviewer.viewer.ImagePage
+import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.WebGpuViewer.SpreadPosition
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
@@ -53,7 +56,7 @@ internal fun WebGpuViewer.retrySpreadHeightMatchSoon(
     nextReaderPage: ViewerReaderPage?,
     delayMs: Long = 150,
 ) {
-    if (isDestroyed || !config.matchDoublePageHeights) return
+    if (!scope.isActive || !readerPreferences.dualPageMatchHeights().get()) return
     // Out of budget: stop scheduling at all. Checking here as well as in the job is what keeps a
     // spent anchor from arming a fresh 150ms delay on every frame for the rest of its residency.
     val spent = synchronized(spreadHeightAttempts) {
@@ -79,7 +82,7 @@ internal fun WebGpuViewer.retrySpreadHeightMatchSoon(
         }
         synchronized(spreadHeightRetries) { spreadHeightRetries.remove(anchorPage) }
         if (attempts > MAX_SPREAD_HEIGHT_ATTEMPTS) return@launch
-        if (viewer.isDestroyed || !viewer.config.matchDoublePageHeights) return@launch
+        if (!viewer.scope.isActive || !viewer.readerPreferences.dualPageMatchHeights().get()) return@launch
         // Evicted anchor: terminal noop. Retrying a dead spread was the persistent storm.
         val anchored = synchronized(viewer.lock) { viewer.pageInCache(anchorPage) }
         if (!anchored) return@launch
@@ -119,8 +122,8 @@ internal fun WebGpuViewer.maybeScheduleSpreadHeightMatch(
     spread: ImagePage.ImageSpread,
     nextReaderPage: ViewerReaderPage?,
 ) {
-    if (isDestroyed) return
-    if (!config.matchDoublePageHeights) {
+    if (!scope.isActive) return
+    if (!readerPreferences.dualPageMatchHeights().get()) {
         resetSpreadHeightRetry(anchorPage)
         return
     }
@@ -194,7 +197,7 @@ internal fun WebGpuViewer.maybeScheduleSpreadHeightMatch(
 }
 
 internal fun WebGpuViewer.scheduleSpreadHeightMatch(sourcePage: ViewerReaderPage, targetHeight: Int) {
-    if (isDestroyed) return
+    if (!scope.isActive) return
     // Single 1..8192 clamp; below-gralloc heights stay a hard noop (never a 0-height upload).
     val safeTarget = targetHeight.coerceIn(1, SPREAD_MAX_DIM)
     if (safeTarget < SPREAD_MIN_SIDE_DIM) {
@@ -202,11 +205,11 @@ internal fun WebGpuViewer.scheduleSpreadHeightMatch(sourcePage: ViewerReaderPage
         return
     }
     synchronized(lock) {
-        if (isDestroyed || sourcePage.rescaleInFlight) return
+        if (!scope.isActive || sourcePage.rescaleInFlight) return
         sourcePage.rescaleInFlight = true
     }
 
-    scope.launch(decodeDispatcher) {
+    scope.launch(Dispatchers.IO) {
         var scaledImage: Image? = null
         var translationSource: ByteArray? = null
         try {
@@ -233,7 +236,7 @@ internal fun WebGpuViewer.scheduleSpreadHeightMatch(sourcePage: ViewerReaderPage
                     // so a swapped side keeps fit-mode/wide-zoom anchoring after e-ink resume.
                     applyZoomPolicy(scaledSingle)
                     val oldImagePage = sourcePage.imagePage
-                    sourcePage.cleanupCompare()
+                    onTranslationImageCleanup(oldImagePage)
                     sourcePage.imagePage = scaledSingle
                     sourcePage.spreadBytes = null
                     oldImagePage.cleanup()
@@ -248,7 +251,7 @@ internal fun WebGpuViewer.scheduleSpreadHeightMatch(sourcePage: ViewerReaderPage
             resetSpreadHeightRetry(sourcePage)
 
             if (swapped) {
-                pager.state.invalidate()
+                viewerState.invalidate()
                 translationSource?.let { runPageDecodedExtensions(sourcePage, it) }
             }
         } finally {
@@ -407,7 +410,7 @@ internal suspend fun WebGpuViewer.rescaleImageToHeight(bytes: ByteArray, targetH
         scaledWidth,
         targetHeight,
         createMipMaps = true,
-        backgroundColor = if (config.automaticBackground) null else readerBackgroundColor(),
+        backgroundColor = if (general.automaticBackground) null else readerBackgroundColor(),
     )
 }
 // Mihon <--

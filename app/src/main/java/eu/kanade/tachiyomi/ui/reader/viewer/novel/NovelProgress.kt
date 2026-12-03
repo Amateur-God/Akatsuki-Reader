@@ -108,6 +108,28 @@ object NovelProgress {
         return percentOf(before + current, total)
     }
 
+    /** Whether character weighting has a real measurement for every document at chapter open. */
+    fun hasCompleteCharacterWeights(chapterDocumentLengths: List<Int>): Boolean =
+        chapterDocumentLengths.isNotEmpty() && chapterDocumentLengths.all { it > 0 }
+
+    /**
+     * Progress through a chapter with every spine document weighted equally.
+     *
+     * This is the stable fallback for an incrementally loaded EPUB, whose unread documents have no
+     * character length yet. The weighting mode is chosen once by the viewer when the chapter opens;
+     * filling in those lengths later must not change the meaning of the bar underneath the reader.
+     */
+    fun documentPercent(position: Position, documentCount: Int): Int {
+        if (documentCount <= 0) return 0
+        val document = position.documentIndex.coerceIn(0, documentCount)
+        val fraction = if (document >= documentCount) {
+            1f
+        } else {
+            (document + position.fractionInDocument) / documentCount
+        }
+        return (fraction * 100).roundToInt().coerceIn(0, 100)
+    }
+
     /**
      * Progress through the whole book, as a whole percentage.
      *

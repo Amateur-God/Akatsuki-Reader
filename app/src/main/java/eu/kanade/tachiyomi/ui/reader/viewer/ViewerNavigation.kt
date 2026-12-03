@@ -9,8 +9,12 @@ import eu.kanade.tachiyomi.util.lang.invert
 import mihon.app.di.globalAppGraph
 import tachiyomi.i18n.MR
 
-abstract class ViewerNavigation {
-
+// KMK --> v60 supplies these at construction; defaults preserve the older viewers' no-arg API.
+abstract class ViewerNavigation(
+    var invertMode: ReaderPreferences.TappingInvertMode = ReaderPreferences.TappingInvertMode.NONE,
+    val isReversed: Boolean = false,
+) {
+// KMK <--
     sealed class NavigationRegion(val nameRes: StringResource, val color: Int) {
         data object MENU : NavigationRegion(MR.strings.action_menu, Color.argb(0xCC, 0x95, 0x81, 0x8D))
         data object PREV : NavigationRegion(MR.strings.nav_zone_prev, Color.argb(0xCC, 0xFF, 0x77, 0x33))
@@ -32,8 +36,6 @@ abstract class ViewerNavigation {
     }
 
     private var constantMenuRegion: RectF = RectF(0f, 0f, 1f, 0.05f)
-
-    var invertMode: ReaderPreferences.TappingInvertMode = ReaderPreferences.TappingInvertMode.NONE
 
     protected abstract var regionList: List<Region>
 

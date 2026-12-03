@@ -72,6 +72,13 @@ internal class PriorityDecodeQueue<T : Any>(
 
     fun contains(element: T): Boolean = entries.any { it.element === element }
 
+    /** Removes every matching entry and returns the removed elements in their former pop order. */
+    fun removeIf(predicate: (T) -> Boolean): List<T> {
+        val removed = entries.filter { predicate(it.element) }.map { it.element }
+        if (removed.isNotEmpty()) entries.removeAll { predicate(it.element) }
+        return removed
+    }
+
     /**
      * Whether any queued element satisfies [predicate] - the shape of the stale-guard probe in
      * [WebGpuViewer.preloadChapterThenRetry], which chapter-qualifies a bare index match because

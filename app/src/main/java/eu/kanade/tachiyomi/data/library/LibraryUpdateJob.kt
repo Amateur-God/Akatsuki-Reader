@@ -40,12 +40,8 @@ import exh.source.isMergedSourceId
 import exh.util.WorkerUtil
 import exh.util.nullIfBlank
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import logcat.LogPriority
 import mihon.app.di.globalAppGraph
 import mihon.domain.chapter.interactor.FilterChaptersForDownload
@@ -435,7 +431,6 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
      * @return an observable delivering the progress of each update.
      */
     private suspend fun updateChapterList() {
-        val semaphore = Semaphore(5)
         val progressCount = AtomicInt(0)
         val currentlyUpdatingManga = CopyOnWriteArrayList<Manga>()
         val newUpdates = CopyOnWriteArrayList<Pair<Manga, Array<Chapter>>>()
@@ -451,98 +446,94 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                 // SY <--
                 .values
                 .toList()
-            groups
-                .flatten()
-                .map { libraryManga ->
-                    async {
-                        semaphore.withPermit {
-                            val manga = libraryManga.manga
-                            ensureActive()
+            updateLibraryEntries(
+                sourceGroups = groups,
+                parallelism = 5,
+            ) { libraryManga ->
+                val manga = libraryManga.manga
+                ensureActive()
 
-                            // Don't continue to update if manga is not in library
-                            if (getManga.await(manga.id)?.favorite != true) {
-                                return@withPermit
+                // Don't continue to update if manga is not in library
+                if (getManga.await(manga.id)?.favorite != true) {
+                    return@updateLibraryEntries
+                }
+
+                withUpdateNotification(
+                    currentlyUpdatingManga,
+                    progressCount,
+                    manga,
+                ) {
+                    try {
+                        val newChapters = updateManga(manga, fetchWindow)
+                            .sortedByDescending { it.sourceOrder }
+
+                        if (newChapters.isNotEmpty()) {
+                            val chaptersToDownload = filterChaptersForDownload.await(manga, newChapters)
+
+                            if (chaptersToDownload.isNotEmpty()) {
+                                downloadChapters(manga, chaptersToDownload)
+                                hasDownloads.store(true)
                             }
 
-                            withUpdateNotification(
-                                currentlyUpdatingManga,
-                                progressCount,
-                                manga,
-                            ) {
-                                try {
-                                    val newChapters = updateManga(manga, fetchWindow)
-                                        .sortedByDescending { it.sourceOrder }
+                            libraryPreferences.newUpdatesCount().getAndSet { it + newChapters.size }
 
-                                    if (newChapters.isNotEmpty()) {
-                                        val chaptersToDownload = filterChaptersForDownload.await(manga, newChapters)
-
-                                        if (chaptersToDownload.isNotEmpty()) {
-                                            downloadChapters(manga, chaptersToDownload)
-                                            hasDownloads.store(true)
-                                        }
-
-                                        libraryPreferences.newUpdatesCount().getAndSet { it + newChapters.size }
-
-                                        // Convert to the manga that contains new chapters
-                                        newUpdates.add(manga to newChapters.toTypedArray())
-                                    }
-                                    clearErrorFromDB(mangaId = manga.id)
-                                    // KMK --> Library updates are most readers' only source contact,
-                                    // so they feed the local health screen too.
-                                    globalAppGraph.sourceHealthStore.recordSuccess(
-                                        sourceId = manga.source,
-                                        sourceName = sourceManager.getOrStub(manga.source).name,
-                                    )
-                                    // KMK <--
-                                } catch (e: Throwable) {
-                                    // KMK --> Recorded before the error-message filter below:
-                                    // a rate limit or a 500 still counts as a failed contact.
-                                    globalAppGraph.sourceHealthStore.recordFailure(
-                                        sourceId = manga.source,
-                                        sourceName = sourceManager.getOrStub(manga.source).name,
-                                        kind = eu.kanade.tachiyomi.extension.health.SourceFailureClassifier.classify(e),
-                                    )
-                                    // KMK <--
-                                    // KMK --> Only 401 (authentication revoked) and 404 (entry
-                                    // gone) are worth surfacing as update errors: the other
-                                    // statuses are anti-bot / rate-limit / transient-server
-                                    // noise that floods the errors screen and clears only when
-                                    // some later update happens to succeed. Those still log for
-                                    // diagnosis; they no longer count the update as failed.
-                                    // A recorded HTTP error uses the exception_http string, whose
-                                    // own text tells the user to check the site in WebView.
-                                    // KMK <--
-                                    if (e is HttpException && e.code !in RECORDED_HTTP_ERROR_CODES) {
-                                        logcat(LogPriority.WARN) {
-                                            "Library update: ${manga.title} failed with HTTP " +
-                                                "${e.code} - not recorded as an update error"
-                                        }
-                                    } else {
-                                        val errorMessage = when (e) {
-                                            is NoChaptersException ->
-                                                context.stringResource(MR.strings.no_chapters_error)
-                                            // failedUpdates will already have the source,
-                                            // don't need to copy it into the message
-                                            is SourceNotInstalledException -> context.stringResource(
-                                                MR.strings.loader_not_implemented_error,
-                                            )
-
-                                            is HttpException -> context.stringResource(
-                                                MR.strings.exception_http,
-                                                e.code,
-                                            )
-
-                                            else -> e.message
-                                        }
-                                        writeErrorToDB(manga to errorMessage)
-                                        failedUpdates.add(manga to errorMessage)
-                                    }
-                                }
+                            // Convert to the manga that contains new chapters
+                            newUpdates.add(manga to newChapters.toTypedArray())
+                        }
+                        clearErrorFromDB(mangaId = manga.id)
+                        // KMK --> Library updates are most readers' only source contact,
+                        // so they feed the local health screen too.
+                        globalAppGraph.sourceHealthStore.recordSuccess(
+                            sourceId = manga.source,
+                            sourceName = sourceManager.getOrStub(manga.source).name,
+                        )
+                        // KMK <--
+                    } catch (e: Throwable) {
+                        // KMK --> Recorded before the error-message filter below:
+                        // a rate limit or a 500 still counts as a failed contact.
+                        globalAppGraph.sourceHealthStore.recordFailure(
+                            sourceId = manga.source,
+                            sourceName = sourceManager.getOrStub(manga.source).name,
+                            kind = eu.kanade.tachiyomi.extension.health.SourceFailureClassifier.classify(e),
+                        )
+                        // KMK <--
+                        // KMK --> Only 401 (authentication revoked) and 404 (entry
+                        // gone) are worth surfacing as update errors: the other
+                        // statuses are anti-bot / rate-limit / transient-server
+                        // noise that floods the errors screen and clears only when
+                        // some later update happens to succeed. Those still log for
+                        // diagnosis; they no longer count the update as failed.
+                        // A recorded HTTP error uses the exception_http string, whose
+                        // own text tells the user to check the site in WebView.
+                        // KMK <--
+                        if (e is HttpException && e.code !in RECORDED_HTTP_ERROR_CODES) {
+                            logcat(LogPriority.WARN) {
+                                "Library update: ${manga.title} failed with HTTP " +
+                                    "${e.code} - not recorded as an update error"
                             }
+                        } else {
+                            val errorMessage = when (e) {
+                                is NoChaptersException ->
+                                    context.stringResource(MR.strings.no_chapters_error)
+                                // failedUpdates will already have the source,
+                                // don't need to copy it into the message
+                                is SourceNotInstalledException -> context.stringResource(
+                                    MR.strings.loader_not_implemented_error,
+                                )
+
+                                is HttpException -> context.stringResource(
+                                    MR.strings.exception_http,
+                                    e.code,
+                                )
+
+                                else -> e.message
+                            }
+                            writeErrorToDB(manga to errorMessage)
+                            failedUpdates.add(manga to errorMessage)
                         }
                     }
                 }
-                .awaitAll()
+            }
         }
 
         notifier.cancelProgressNotification()

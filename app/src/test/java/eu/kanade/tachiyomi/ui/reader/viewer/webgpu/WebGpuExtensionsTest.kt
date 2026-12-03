@@ -214,5 +214,26 @@ class WebGpuExtensionsTest {
         val input = byteArrayOf(1, 2, 3)
         applyByteTransforms(emptyList(), WebGpuPageRef(), input) shouldBe input
     }
+
+    @Test
+    fun `only an active byte transformer disables streaming`() = runTest {
+        val postOnly = object : WebGpuExtension {
+            override val id = "t.post-only"
+        }
+        val transforming = object : WebGpuExtension {
+            override val id = "t.transforming"
+            override val transformsBytes = true
+        }
+        try {
+            WebGpuExtensions.install(postOnly)
+            WebGpuExtensions.hasByteTransforms() shouldBe false
+            WebGpuExtensions.install(transforming)
+            WebGpuExtensions.hasByteTransforms() shouldBe true
+            WebGpuExtensions.setEnabled("t.transforming", false)
+            WebGpuExtensions.hasByteTransforms() shouldBe false
+        } finally {
+            restore()
+        }
+    }
 }
 // KMK <--

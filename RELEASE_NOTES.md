@@ -20,6 +20,8 @@ files moved. See .github/scripts/release_notes.py.
 
 ### Improve
 
+- **Translation contributions now go to Hyoukan's own Weblate project.** The in-app **Translate** link and contribution docs point to https://hosted.weblate.org/projects/hyoukan/ instead of upstream Komikku.
+
 ### Fix
 
 - **Fixed a crash when an extension handles an HTTP error.** Minified builds now retain the `HttpException` accessor that already-installed extensions call instead of failing with `NoSuchMethodError`.

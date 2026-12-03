@@ -201,7 +201,7 @@ fun AboutScreen() {
                     title = stringResource(MR.strings.help_translate),
                     onPreferenceClick = {
                         uriHandler.openUri(
-                            "https://hosted.weblate.org/engage/komikku-app/",
+                            "https://hosted.weblate.org/engage/hyoukan/",
                         )
                     },
                 )

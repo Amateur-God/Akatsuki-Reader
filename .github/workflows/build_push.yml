@@ -52,6 +52,12 @@ jobs:
           # external/llamatik nests llama.cpp as a submodule of its own, so the checkout must be recursive.
           submodules: recursive
 
+      # The beta change gate decides whether a push publishes a beta release.
+      # Its policy is code, so it is unit-tested here: a broken gate would
+      # either flood houri-beta with empty releases or silence every beta.
+      - name: Test beta change gate
+        run: python3 -m unittest discover --start-directory .github/scripts --pattern 'test_*.py'
+
       - name: Set up JDK
         uses: actions/setup-java@1bcf9fb12cf4aa7d266a90ae39939e61372fe520 # v5.4.0
         with:
@@ -263,7 +269,11 @@ jobs:
           name: mapping-${{ github.sha }}
           path: app/build/outputs/mapping/mtl/preview
 
-  # Every master push publishes the build the job above already compiled as the next beta.
+  # Every master push *may* publish the build the job above already compiled as the next beta.
+  # The publish-beta job only releases it when the app itself changed since the last beta: a
+  # push that touches documentation, translations or repository metadata alone produces an APK
+  # identical to the one testers already have, so it skips the release. A manual dispatch with
+  # "publish-beta" checked is an explicit override and always publishes.
   #
   # The betas used to be raw `assembleDebug` APKs: unminified, with debug symbols and no R8, so a
   # low-end device spent 30-40s opening the beta where stable took 10 (issue #78). A preview
@@ -278,17 +288,18 @@ jobs:
     name: Publish beta release
     needs: build
     runs-on: 'ubuntu-24.04'
-    # Pushes always publish; manual runs only when publish-beta is checked. Either way, only
-    # from master: a dispatch of an older ref must not take over a newer beta tag. The
+    # Pushes always consider publishing; manual runs only when publish-beta is checked. Either
+    # way, only from master: a dispatch of an older ref must not take over a newer beta tag. The
     # concurrency group above cancels any in-progress run for this ref, so a manual run still
     # cannot publish after a newer push.
     if: (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish-beta)) && github.ref == 'refs/heads/master'
     outputs:
       # Consumed by notify-beta-discord below. `released` gates the ping so a
-      # skipped publish (no BETA_RELEASE_TOKEN) never announces a beta.
+      # skipped publish (no BETA_RELEASE_TOKEN, or no code changes) never
+      # announces a beta.
       changes: ${{ steps.notes.outputs.CHANGES }}
       change_count: ${{ steps.notes.outputs.CHANGE_COUNT }}
-      released: ${{ steps.token.outputs.available }}
+      released: ${{ steps.publish.outputs.published }}
     # Downloading artifacts, signing and publishing take about a minute; this bounds a
     # wedged network call instead of letting it sit until the 6h default.
     timeout-minutes: 30
@@ -298,11 +309,6 @@ jobs:
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           fetch-depth: 0
-
-      - name: Download APKs
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: Houri-preview-r${{ needs.build.outputs.commit_count }}
 
       - name: Beta notes
         id: notes
@@ -358,12 +364,14 @@ jobs:
           } >> beta_notes.md
 
           # Handed to the Discord notifier. Same file body, so the release and
-          # the announcement cannot disagree about what changed.
+          # the announcement cannot disagree about what changed. PREV_SHA is the
+          # baseline the code-change gate compares against.
           {
             echo "CHANGES<<beta_changes_delimiter"
             cat beta_changes.md
             echo "beta_changes_delimiter"
             echo "CHANGE_COUNT=$change_count"
+            echo "PREV_SHA=$prev_sha"
           } >> "$GITHUB_OUTPUT"
 
       - name: Check beta token
@@ -378,8 +386,61 @@ jobs:
             echo "::warning::BETA_RELEASE_TOKEN is not set; skipping the beta release."
           fi
 
+      # A push only earns a beta when the app itself changed. The gate compares
+      # the tree of this commit with the tree the previous beta was built from
+      # and looks for code, in any language, that ends up in the APK. A commit
+      # that only touches documentation, translations or repository metadata
+      # would ship an APK identical to the one testers already have, so it
+      # skips the release instead of burning a release slot and an announcement.
+      #
+      # The baseline is the commit of the previous beta, so the gate keeps
+      # comparing against the last *published* build: changes that were skipped
+      # accumulate until a release actually goes out.
+      - name: Detect code changes
+        id: code
+        env:
+          PREV_SHA: ${{ steps.notes.outputs.PREV_SHA }}
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/beta_change_gate.py \
+            --base "$PREV_SHA" \
+            --head "$GITHUB_SHA" \
+            --github-output "$GITHUB_OUTPUT"
+
+      # A manual dispatch is an explicit "publish this build" and bypasses the
+      # gate; it is the escape hatch for a beta that only carries a
+      # non-code change.
+      - name: Decide beta release
+        id: decision
+        env:
+          TOKEN_AVAILABLE: ${{ steps.token.outputs.available }}
+          HAS_CODE_CHANGES: ${{ steps.code.outputs.HAS_CODE_CHANGES }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          publish=false
+          if [ "$TOKEN_AVAILABLE" != "true" ]; then
+            echo "BETA_RELEASE_TOKEN is not set; no beta release will be published."
+          elif [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            publish=true
+            echo "Manual dispatch: publishing even when the gate found no code changes."
+          elif [ "$HAS_CODE_CHANGES" = "true" ]; then
+            publish=true
+            echo "Code changed since the last beta: publishing."
+          else
+            echo "No code changed since the last beta: skipping the release."
+          fi
+          echo "PUBLISH=$publish" >> "$GITHUB_OUTPUT"
+
+      - name: Download APKs
+        if: steps.decision.outputs.PUBLISH == 'true'
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: Houri-preview-r${{ needs.build.outputs.commit_count }}
+
       - name: Create beta release
-        if: steps.token.outputs.available == 'true'
+        id: release
+        if: steps.decision.outputs.PUBLISH == 'true'
         uses: softprops/action-gh-release@718ea10b132b3b2eba29c1007bb80653f286566b # v3.0.1
         with:
           repository: PineappleTwilight/houri-beta
@@ -400,10 +461,26 @@ jobs:
           make_latest: true
           token: ${{ secrets.BETA_RELEASE_TOKEN }}
 
+      # The Discord notifier must only speak up when a release really exists,
+      # so it reads this instead of the decision: a skipped release step
+      # reports 'skipped', a failed one 'failure'.
+      - name: Record publish result
+        id: publish
+        if: always()
+        env:
+          RELEASE_OUTCOME: ${{ steps.release.outcome }}
+        run: |
+          set -euo pipefail
+          if [ "$RELEASE_OUTCOME" = "success" ]; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "published=false" >> "$GITHUB_OUTPUT"
+          fi
+
   # Pings the beta-testers role once the release above exists. Gated on
-  # publish-beta's `released` output: if BETA_RELEASE_TOKEN is unset the release
-  # step is skipped and testers must not get an announcement for an APK that
-  # was never published.
+  # publish-beta's `released` output: if BETA_RELEASE_TOKEN is unset, or the
+  # code-change gate found nothing to release, the release step is skipped and
+  # testers must not get an announcement for an APK that was never published.
   #
   # Needs the `BETA_DISCORD_WEBHOOK` secret (a webhook for the beta channel).
   # Without it the script prints the payload and skips, so master stays green.

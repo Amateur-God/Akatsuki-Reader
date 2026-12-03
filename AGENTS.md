@@ -284,7 +284,7 @@ ignores Weblate-owned non-base locales), `build_preview` / `build_release` / `bu
 `todo_discord`, `delete_merged_branch`, `pr_label`. All actions SHA-pinned; all build workflows
 gate on `spotlessCheck`. JDK 21 in CI vs JVM 17 target is intentional.
 
-**Beta channel.** Every master push in `build_push` also publishes its preview build to
+**Beta channel.** A master push in `build_push` publishes its preview build to
 `PineappleTwilight/houri-beta` as release `r<commitCount>` (all four MTL ABIs plus the two
 arm64/armeabi no-MTL ones), which the in-app updater reads via `AppUpdateChecker`'s
 `BETA_REPO`. Betas are preview builds — `initWith(release)`, minified — never `assembleDebug`:
@@ -293,10 +293,22 @@ the `BETA_RELEASE_TOKEN` repository secret (a token with release write access to
 the default `GITHUB_TOKEN` cannot reach another repository). Without it the job warns and skips
 so master stays green.
 
+**The beta change gate.** A push only earns a release when the app itself changed.
+`.github/scripts/beta_change_gate.py` compares the tree of the pushed commit with the tree the
+previous beta was built from and looks for code, in *any* language, that ends up in the APK:
+Kotlin, Java, AIDL, C/C++, SQLDelight schemas, ProGuard rules, Gradle version catalogs,
+`AndroidManifest.xml` and submodule pointers all count. Documentation, translations, Android
+resources, images, JSON metadata, test sources, `docs/`, `scripts/` and `.github/` do not — a
+commit touching only those would publish an APK identical to the one testers already have. The
+baseline is the previous *published* beta, so skipped changes accumulate until a release goes
+out; when the baseline is unknown the gate fails open and publishes. A manual dispatch with
+`publish-beta` checked bypasses the gate. The policy lives in the script's tables and is covered
+by `.github/scripts/test_beta_change_gate.py`, which CI runs before every build.
+
 Published betas also ping the beta-testers Discord role through `notify-beta-discord`, which
 needs the `BETA_DISCORD_WEBHOOK` secret (a webhook for the beta channel). It is gated on the
-release actually being published, so a missing `BETA_RELEASE_TOKEN` sends nothing; a missing
-webhook prints the payload and skips.
+release actually being published, so a missing `BETA_RELEASE_TOKEN` — or a push the change gate
+skipped — sends nothing; a missing webhook prints the payload and skips.
 
 ## Release notes
 

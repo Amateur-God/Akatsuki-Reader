@@ -8,6 +8,8 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.api.parallel.Execution
 import org.junit.jupiter.api.parallel.ExecutionMode
+import java.io.File
+import java.io.RandomAccessFile
 import java.nio.file.Path
 import kotlin.math.abs
 
@@ -54,8 +56,8 @@ class WebGpuLutPresetsTest {
             lut.size shouldBe 32
             lut.data.size shouldBe 32 * 32 * 32 * 3
             assertTrue(lut.data.all { it in 0f..1f }, "$preset produced a value outside 0..1")
-            // The built-ins are authored for full-range input, unlike a TV-range .3dlut.
-            lut.limitedRange shouldBe false
+            // Upstream Lut3d carries only size and full-range data, not a range flag.
+            // Its parseMadVr equivalent is pinned below against TV black and white.
         }
     }
 
@@ -241,8 +243,78 @@ class WebGpuLutPresetsTest {
         webgpuParseCustomLut(misnamed.toString()).shouldBeNull()
     }
 
+    @Test
+    fun `a madVR table is read as full range, with TV black at zero and TV white at one`(@TempDir dir: Path) {
+        val file = dir.resolve("tv-range.3dlut").toFile()
+        writeMadVr(file)
+        val lut = webgpuParseCustomLut(file.toString()).shouldNotBeNull()
+        lut.size shouldBe 64
+        lut.data.size shouldBe 64 * 64 * 64 * 3
+
+        // Upstream's Lut3d carries no range flag: the table is always full range. The madVR file
+        // is the case that proves it, because a .3dlut stores TV-level samples (16..235) and the
+        // parser rescales them into 0..1. TV black lands on 0.0, not on 16/255.
+        assertClose(0f, lut.data[0], "TV black")
+        // ... and TV white lands on 1.0, not on 235/255.
+        assertClose(1f, lut.data[WHITE_CORNER], "TV white")
+        // The file stores B, G, R; the table is R, G, B - a red-only probe catches a swap.
+        assertClose(1f, lut.data[RED_ONLY], "red")
+        assertClose(0f, lut.data[RED_ONLY + 1], "green")
+        assertClose(0f, lut.data[RED_ONLY + 2], "blue")
+        // The middle of the sampled range: TV code 124 -> (124 - 16) / 219.
+        assertClose((124f - 16f) / 219f, lut.data[MID_GREY], "mid grey")
+    }
+
+    /**
+     * A madVR `.3dlut`: a 16KB header, then 256^3 entries of three little-endian 16-bit samples
+     * in B, G, R order, blue varying fastest.
+     *
+     * Upstream skips the header, reads only the grid points it samples, and rescales each sample
+     * out of TV level into 0..1. The file is left sparse apart from the probed entries: the
+     * parser reads the rows holding the codes it samples, and the probes sit in exactly those.
+     */
+    private fun writeMadVr(file: File) {
+        RandomAccessFile(file, "rw").use { raf ->
+            raf.setLength(MADVR_HEADER + 256L * 256 * 256 * 6)
+            // TV level 16-bit codes: black is 16, white is 235.
+            madVrEntry(raf, 16, 16, 16, red = 16, green = 16, blue = 16)
+            madVrEntry(raf, 235, 235, 235, red = 235, green = 235, blue = 235)
+            madVrEntry(raf, 235, 16, 16, red = 235, green = 16, blue = 16)
+            madVrEntry(raf, 124, 124, 124, red = 124, green = 124, blue = 124)
+        }
+    }
+
+    /** One entry of the file's 256^3 grid: three little-endian 16-bit samples, B, G, R. */
+    private fun madVrEntry(raf: RandomAccessFile, r: Int, g: Int, b: Int, red: Int, green: Int, blue: Int) {
+        val offset = MADVR_HEADER + (((r * 256 + g) * 256 + b).toLong() * 6)
+        raf.seek(offset)
+        raf.write(le16(blue) + le16(green) + le16(red))
+    }
+
+    /** One TV-level sample as the file's little-endian 16-bit value (the code scaled by 256). */
+    private fun le16(code: Int): ByteArray {
+        val value = code * 256
+        return byteArrayOf((value and 0xff).toByte(), ((value shr 8) and 0xff).toByte())
+    }
+
     private companion object {
         val PRESETS = listOf("grayscale", "sepia", "warm", "cool")
+
+        /** The header a madVR table carries before its first entry. */
+        const val MADVR_HEADER = 16_384L
+
+        /**
+         * Where the probed entries land in the parsed table. It is red-fastest, like the
+         * builder's: index ((b * size + g) * size + r) * 3.
+         *
+         * Upstream resamples the file's 256-point grid onto 64 points, taking the TV codes
+         * 16..235: point 0 is code 16 (black), point 63 is code 235 (white), and point 31 is
+         * code 124. So [WHITE_CORNER] is the all-white point, [RED_ONLY] the one whose file entry
+         * carries red at code 235 and green and blue at code 16, and [MID_GREY] the middle.
+         */
+        const val WHITE_CORNER = ((63 * 64 + 63) * 64 + 63) * 3
+        const val RED_ONLY = ((0 * 64 + 0) * 64 + 63) * 3
+        const val MID_GREY = ((31 * 64 + 31) * 64 + 31) * 3
 
         val CUBE_2 = """
             TITLE "identity"

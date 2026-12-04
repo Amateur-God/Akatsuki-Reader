@@ -18,7 +18,7 @@ import upscale.app.UpscaleReaderBridge
  * On-device upscaling as a [WebGpuExtension].
  *
  * Occupies the transform compartment because that is exactly what it is: the display bytes the
- * decoder receives, with the originals kept for translation, EXIF and spread matching. Order is low
+ * decoder receives, with the originals kept for translation and spread height matching. Order is low
  * so it runs before anything else sees the bytes.
  */
 internal object UpscaleExtension : WebGpuExtension {
@@ -27,6 +27,8 @@ internal object UpscaleExtension : WebGpuExtension {
 
     /** Before everything else, so later extensions see the upscaled bytes. */
     override val order: Int = 0
+
+    override val transformsBytes: Boolean = true
 
     override suspend fun transformBytes(context: WebGpuPageContext, bytes: ByteArray): ByteArray? =
         UpscaleReaderBridge.upscaleDisplayBytes(

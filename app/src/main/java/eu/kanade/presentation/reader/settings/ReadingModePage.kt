@@ -33,6 +33,7 @@ import tachiyomi.presentation.core.components.SliderItem
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState
 import java.text.NumberFormat
+import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.WebGpuViewerSettings as UpstreamWebGpuViewerSettings
 
 @Composable
 internal fun ReadingModePage(screenModel: ReaderSettingsViewModel) {
@@ -525,6 +526,7 @@ private fun WebGpuViewerSettings(screenModel: ReaderSettingsViewModel) {
                 )
             }
         }
+        UpstreamWebGpuViewerSettings(screenModel)
         return
     }
 
@@ -553,11 +555,12 @@ private fun WebGpuViewerSettings(screenModel: ReaderSettingsViewModel) {
         }
     }
     // KMK <--
+    UpstreamWebGpuViewerSettings(screenModel)
 }
 // Mihon <--
 
 @Composable
-private fun TapZonesItems(
+internal fun TapZonesItems(
     selected: Int,
     onSelect: (Int) -> Unit,
     invertMode: ReaderPreferences.TappingInvertMode,

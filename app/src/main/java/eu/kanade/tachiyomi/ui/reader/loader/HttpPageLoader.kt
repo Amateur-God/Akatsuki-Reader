@@ -257,6 +257,29 @@ internal class HttpPageLoader(
         }
     }
 
+    // KMK -->
+    /**
+     * Implements the source-requery half of WebGPU decode recovery. Unlike [retryPage], the corrupt
+     * path removes the cached segment *and* its parent before resetting the page; a cache hit would
+     * otherwise hand the decoder the same defective bytes forever. The viewer calls loadPage next,
+     * so this deliberately does not offer the page to this loader's queue a second time.
+     */
+    override fun reloadPageFromSource(page: ReaderPage, evictCachedBytes: Boolean): Boolean {
+        if (isRecycled) return false
+        if (evictCachedBytes) {
+            sourceRequeryCacheKeys(page.imageUrl).forEach(chapterCache::removeImageFromCache)
+        }
+        // An EH URL may have expired as well as produced bad bytes. Eviction above is still the
+        // essential step; this merely lets those sources mint a replacement URL on the next load.
+        if (evictCachedBytes) refreshImageUrl(page)
+        page.stream = null
+        page.downloadStream?.finish()
+        page.downloadStream = null
+        page.status = Page.State.Queue
+        return true
+    }
+    // KMK <--
+
     override fun recycle() {
         super.recycle()
         scope.cancel()
@@ -365,19 +388,34 @@ internal class HttpPageLoader(
                 lock.acquire()
                 try {
                     if (!chapterCache.isImageInCache(imageUrl)) {
-                        page.status = Page.State.DownloadImage
                         // Repointing at the bare image URL is a repair, for a page list cached by a build
                         // that stored segment keys as if they were source URLs. A segment page must keep
                         // its own: the suffix is the only record of which slice it is, and dropping it
                         // sends every segment of the strip to segment 0.
                         if (!page.splitSegment) page.imageUrl = imageUrl
-                        val imageResponse = source.getImage(page, dataSaver)
-                        chapterCache.putImageToCache(imageUrl, imageResponse)
+                        val live = synchronized(page) {
+                            page.status = Page.State.DownloadImage
+                            page.downloadStream
+                        }
+                        try {
+                            val imageResponse = source.getImage(page, dataSaver)
+                            chapterCache.putImageToCache(imageUrl, imageResponse, live)
+                                .also { live?.finish() }
+                        } catch (e: Throwable) {
+                            live?.finish(e)
+                            throw e
+                        }
                     }
                 } finally {
                     lock.release()
                 }
             }
+
+            // A cache hit can race a newly attached stream too. In either case the whole-file
+            // decoder now owns the page; leaving a finished live stream attached would keep its
+            // reader waiting for bytes that no producer will ever append.
+            page.downloadStream?.finish()
+            page.downloadStream = null
 
             if (page.splitSegment) {
                 loadSegment(page, imageUrl)
@@ -388,6 +426,7 @@ internal class HttpPageLoader(
             page.stream = { chapterCache.getImageFile(firstKey).inputStream() }
             page.status = Page.State.Ready
         } catch (e: Throwable) {
+            page.downloadStream = null
             page.status = Page.State.Error(e)
             if (e is CancellationException) {
                 throw e

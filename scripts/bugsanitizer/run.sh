@@ -4,6 +4,8 @@
 # Usage:
 #   scripts/bugsanitizer/run.sh                          # default sweep (spotlessApply
 #                                                        #  spotlessCheck compileDebugUnitTestKotlin
+#                                                        #  app:testMtlDebugUnitTest
+#                                                        #  app:compileNomtlDebugUnitTestKotlin
 #                                                        #  app:assembleDebug)
 #   scripts/bugsanitizer/run.sh <gradle args>            # any task set / flags (--stacktrace etc.)
 #   scripts/bugsanitizer/run.sh --fresh <gradle args>    # stop daemons first, then the sweep
@@ -116,7 +118,14 @@ if [ "$agent" = 1 ]; then
     agent_trace "trace file = $agent_trace_file"
 fi
 
-default_sweep=(spotlessApply spotlessCheck compileDebugUnitTestKotlin app:assembleDebug)
+default_sweep=(
+    spotlessApply
+    spotlessCheck
+    compileDebugUnitTestKotlin
+    app:testMtlDebugUnitTest
+    app:compileNomtlDebugUnitTestKotlin
+    app:assembleDebug
+)
 log=errors.log
 full=$hidden/full.txt
 init=$hidden/init.settings.gradle.kts
@@ -137,7 +146,10 @@ usage() {
     --fresh             ./gradlew --stop first, then the sweep
     -h, --help          this help (gradle's own --help: run.sh help)
 
-  default sweep: spotlessApply spotlessCheck compileDebugUnitTestKotlin app:assembleDebug
+  default sweep: spotlessApply spotlessCheck compileDebugUnitTestKotlin
+                 app:testMtlDebugUnitTest app:compileNomtlDebugUnitTestKotlin app:assembleDebug
+                 (the app's unit tests are flavored, so the unqualified
+                  compileDebugUnitTestKotlin never compiles them)
 BSAN_USAGE
 }
 

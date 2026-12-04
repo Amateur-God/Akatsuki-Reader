@@ -35,6 +35,15 @@ abstract class PageLoader {
      */
     open fun retryPage(page: ReaderPage) {}
 
+    // KMK -->
+    /**
+     * Resets [page] so the viewer's ordinary load path must resolve it again. When
+     * [evictCachedBytes] is true, an HTTP loader also drops the defective segment and parent cache
+     * entries first. This method never enqueues work itself, so the viewer keeps one load/watch job.
+     */
+    open fun reloadPageFromSource(page: ReaderPage, evictCachedBytes: Boolean): Boolean = false
+    // KMK <--
+
     /**
      * Recycles this loader. Implementations must override this method to clean up any active
      * resources.

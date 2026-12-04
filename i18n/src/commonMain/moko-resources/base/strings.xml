@@ -980,6 +980,7 @@
     <string name="file_select_cover">Select cover image</string>
     <string name="file_select_backup">Select backup file</string>
     <string name="file_picker_error">No file picker app found</string>
+    <string name="no_app_found">No app found to open this</string>
     <string name="file_picker_uri_permission_unsupported">Failed to acquire persistent folder access. The app may behave unexpectedly.</string>
     <string name="file_null_uri_error">No file selected</string>
 
@@ -1092,4 +1093,24 @@
     <string name="migrationListScreen.migrateDialog.cancelLabel">Cancel</string>
     <string name="migrationListScreen.progressDialog.cancelLabel">Cancel</string>
     <string name="migrationListScreen.matchWithoutChapterToast">No chapters found, this entry cannot be used for migration</string>
+
+    <!-- WebGPU reader (Mihon upstream) -->
+    <string name="pref_crop_instead_of_zoom">Crop instead of zoom</string>
+    <string name="pref_fast_rendering_only">Disable tiles</string>
+    <string name="pref_hold_until_final">Show all tiles together</string>
+    <string name="pref_dual_page_view">Dual page view</string>
+    <string name="dual_page_view_never">Never</string>
+    <string name="dual_page_view_always">Always</string>
+    <string name="dual_page_view_wide">When wide</string>
+    <string name="pref_image_filters">Image filters</string>
+    <string name="pref_tile_filters">Tile filters</string>
+    <string name="pref_upscaler">Upscaler</string>
+    <string name="pref_downscaler">Downscaler</string>
+    <string name="action_choose_shader">Choose shader</string>
+    <string name="pref_disable_double_tap_gestures">Disable double tap gestures</string>
+    <string name="action_add_shader">Add shader</string>
+    <string name="image_filter_invalid">Couldn\'t add shader</string>
+    <string name="shader_parameters">Parameters</string>
+    <string name="shader_param_range">%1$s to %2$s, default %3$s</string>
+    <string name="shader_param_default">Default %1$s</string>
 </resources>

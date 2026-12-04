@@ -9,8 +9,6 @@ package eu.kanade.tachiyomi.ui.reader.viewer.webgpu
 //   - has the pressure really changed, or is this a spike that will pass before a cache rebuild
 //     would even finish? (`isMeaningfulPressureChange`)
 //   - how often is it worth re-reading the system, given how much room is left? (`sampleIntervalMs`)
-//   - given what else this session is doing, is a higher display refresh rate earning its battery?
-//     (`shouldRequestMaxRefreshRate`)
 //   - is this page cheap enough in RGB_565 that the quality loss is worth the bytes?
 //     (`shouldDowngradeToRgb565`)
 //
@@ -112,28 +110,6 @@ internal fun criticalBackoffMs(continuousCriticalMs: Long): Long =
 internal const val MAX_CRITICAL_BACKOFF_MS = 16_000L
 
 /**
- * Whether the reader should pin the display to its highest refresh rate.
- *
- * `RequestMaxRefreshRate` sets `preferredDisplayModeId`, which is the mechanism by which an app
- * *stops* an LTPO panel dropping to 60Hz. It is right while something is moving and wrong the rest
- * of the time, and "the rest of the time" is most of a reading session: a page being looked at is
- * static, and a panel held at 120Hz for it burns battery to draw the same pixels twice as often.
- *
- * So the answer is true only when the session is actually presenting motion:
- *
- * - **[scrolling]** - a fling or a drag. The continuous viewer emits this for the duration of a
- *   gesture, which is exactly the window where dropped frames are visible.
- * - **[animating]** - a page transition is in flight. Also motion, also brief.
- *
- * Everything else - reading a settled page, a decode in progress with no scroll, a menu open -
- * answers false and the panel is free to drop. The reader still *feels* smooth because the moment a
- * gesture starts, the mode is re-requested; the cost of the switch is one display mode change,
- * against an hour of 120Hz on a static page.
- */
-internal fun shouldRequestMaxRefreshRate(scrolling: Boolean, animating: Boolean): Boolean =
-    scrolling || animating
-
-/**
  * Whether a page of [bytes] decoded at [width] x [height] should be copied to RGB_565.
  *
  * RGB_565 halves the bytes of RGBA_8888 and is the right trade for exactly one kind of page: large,
@@ -171,74 +147,6 @@ internal fun shouldDowngradeToRgb565(
  * device under pressure in the first place.
  */
 internal const val RGB565_MIN_BYTES = 48L * 1024 * 1024
-
-/**
- * Whether a JXL page of [width] x [height] must be downsampled before it reaches the decoder,
- * given the display's own [maxDimension] budget.
- *
- * JXL costs markedly more to decode per byte than JPEG, and its decoded bitmap is where a phone
- * dies. The cap that governs it is the smaller of two honest constraints - what the panel can show
- * and what the device can hold - and it is a *dimension* rather than a byte count because the
- * decoder samples by power-of-two factors, not by area.
- *
- * The value this replaces was `2048 if isLowRamDevice else 4096`: a device-size answer that refused
- * a 3000px JXL on a 2GB phone and then let a 12GB phone OOM on the same page. Here the same page
- * gets the same answer on both, because the panel is the binding constraint in both cases.
- */
-internal fun jxlMaxDimension(tierCap: Int, pressure: MemoryPressure): Int {
-    val scaled = when (pressure) {
-        MemoryPressure.ROOMY -> tierCap
-        MemoryPressure.TIGHT -> (tierCap * 0.75f).toInt()
-        MemoryPressure.CRITICAL -> (tierCap * 0.5f).toInt()
-    }
-    // A power-of-two-friendly floor: the sampler halves until it is under the cap, so a cap that is
-    // not a round number just makes the last halving land further below than it needs to.
-    return scaled.coerceAtLeast(JXL_MIN_DIMENSION)
-}
-
-/** Never downsample a JXL below this, whatever the pressure - below it the page is the thumbnail. */
-internal const val JXL_MIN_DIMENSION = 1024
-
-/**
- * The largest dimension a JXL may decode to, as a power-of-two-friendly sample factor applies to it.
- *
- * Exposed separately because the decoder needs the *factor*, not the cap: `lowRamSampleSize`
- * already computes one by halving, and both callers have to agree on the same arithmetic or a page
- * will be sized for a cap it was not sampled against.
- */
-internal fun jxlDimensionCapFor(tierCap: Int, pressure: MemoryPressure, hardCap: Int): Int =
-    minOf(jxlMaxDimension(tierCap, pressure), hardCap)
-
-/** Hard ceiling applied to every JXL regardless of tier, matching the decoder's own limit. */
-internal const val JXL_HARD_DIMENSION = 8192
-
-/**
- * How many parallel fetches the image loader should allow.
- *
- * KMK --> There is deliberately no `coilMemoryCachePercent` here. An earlier draft had one, and it
- * was wrong twice over: Coil's `maxSizePercent` is a fraction of the app's *heap*, so the same
- * fraction means different things on different devices, and `App.newImageLoader` already has the
- * honest answer — the tier's `imageCacheBytes` from `DeviceMemoryMath`, converted to a heap share at
- * the one call site that knows the heap ceiling. A second function expressing the same decision in
- * different units is how the two would come to disagree.
- *
- * The fetch pool is where the largest transient buffers live - each in-flight request can hold a
- * page-sized `PixelCopy` - so the parallelism is a *memory* decision that happens to also be a
- * throughput one. It is bounded at the top because beyond six the pool is I/O-bound on the device's
- * own storage rather than on the network, and extra workers only add concurrent buffers.
- */
-internal fun coilFetchParallelism(tier: DeviceTier, pressure: MemoryPressure): Int {
-    val base = when (tier) {
-        DeviceTier.TINY, DeviceTier.SMALL -> 3
-        DeviceTier.MEDIUM -> 4
-        DeviceTier.LARGE, DeviceTier.XLARGE -> 6
-    }
-    return when (pressure) {
-        MemoryPressure.ROOMY -> base
-        MemoryPressure.TIGHT -> (base * 0.75f).toInt().coerceAtLeast(2)
-        MemoryPressure.CRITICAL -> 2
-    }
-}
 
 /**
  * How many decode workers the reader's decode pool should run.

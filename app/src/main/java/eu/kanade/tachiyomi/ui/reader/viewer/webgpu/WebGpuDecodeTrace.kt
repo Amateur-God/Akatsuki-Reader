@@ -1,9 +1,6 @@
 // KMK -->
 package eu.kanade.tachiyomi.ui.reader.viewer.webgpu
 
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
 
@@ -39,20 +36,6 @@ private const val DECODE_WATCHDOG_TICK_MS = 1_000L
  * outcome was already dropped.
  */
 internal const val DECODE_OUTCOME_CAP = 96
-
-/**
- * Records how one page's decode ended, so a later recovery can say why it did not finish.
- *
- * Written from the decode worker and read from the sweep, so every access is under the viewer
- * lock. The map itself is access-ordered and capped.
- */
-internal fun WebGpuViewer.recordDecodeOutcome(page: ViewerReaderPage, outcome: String) {
-    synchronized(lock) { decodeOutcomes[pageKey(page)] = outcome }
-}
-
-/** What [page]'s last decode did, or null when this shell has never been decoded. */
-internal fun WebGpuViewer.lastDecodeOutcome(page: ViewerPage): String? =
-    synchronized(lock) { decodeOutcomes[pageKey(page)] }
 
 /**
  * One page's decode in progress, with the stage it is currently in.
@@ -193,77 +176,7 @@ internal fun WebGpuViewer.traceStage(
  * KMK <--
  */
 internal fun WebGpuViewer.startDecodeStallWatchdog() {
-    scope.launch {
-        // KMK --> How long to wait before the next check is not a constant.
-        //
-        // A stall can only be reported for a decode that is *in flight*, so with nothing running
-        // there is nothing to watch, and waking every second to discover that is a pure battery
-        // cost across a long reading session. The loop now parks while the in-flight set is empty
-        // and ticks at full rate the moment a worker picks a page up.
-        //
-        // The stall itself is still detected from the trace's own timestamps rather than from this
-        // loop's cadence, so a slower idle tick cannot make a stall invisible - it only delays
-        // *noticing a new decode* by up to [IDLE_WATCHDOG_TICK_MS], which is far inside a stall's
-        // own threshold.
-        while (!isDestroyed) {
-            try {
-                if (snapshotActiveDecodes().isEmpty()) {
-                    delay(IDLE_WATCHDOG_TICK_MS)
-                    continue
-                }
-                delay(DECODE_WATCHDOG_TICK_MS)
-                // A lambda, not a value: reportStallIfDue only invokes it on a tick that actually
-                // reports, so a healthy decode never pays for the lock or the string building.
-                for (trace in snapshotActiveDecodes()) {
-                    if (trace.reportStallIfDue(System.currentTimeMillis(), ::decodeQueueSummary)) {
-                        // The watchdog's line goes to logcat, which is what a phone-only user
-                        // cannot see; the counter is what their report can carry.
-                        WebGpuDiagnostics.recordStall()
-                    }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                // A watchdog that dies takes the only diagnosis with it, so a failed tick restarts
-                // the loop rather than ending it. The wait is the first thing each pass does, so a
-                // tick that keeps failing still only costs one attempt a second and cannot spin.
-            }
-        }
-    }
+    startFeatureDecodeWatchdog()
 }
-
-/**
- * How often the watchdog re-checks while nothing is decoding.
- *
- * Ten times the active cadence: a stall cannot exist without an in-flight decode, so the only cost
- * of a slow answer here is that a newly started decode is noticed up to this late - still well
- * inside [DECODE_WATCHDOG_TICK_MS]'s own threshold, so no stall is ever reported later than before.
- */
-private const val IDLE_WATCHDOG_TICK_MS = 10_000L
-
-/** What is queued behind the pages being decoded, so a stall reports how much of the chapter is stuck. */
-private fun WebGpuViewer.decodeQueueSummary(): String {
-    // KMK --> Priority order: the summary names what the workers will touch next, not what was
-    // queued first, which is what a stall diagnosis wants from it.
-    // KMK <--
-    val queued = synchronized(lock) { decodeQueue.describe() }
-    return if (queued.isEmpty()) "none" else queued
-}
-
-/**
- * Logs a one-line summary of how the decode queue is doing.
- *
- * Worth having independently of the watchdog: a queue that is deep but draining is fine, and a queue
- * that is not draining at all is the failure being chased, and the depth alone distinguishes them.
- */
-internal fun WebGpuViewer.logQueueDepth(reason: String) {
-    val depth = synchronized(lock) { decodeQueue.size }
-    // KMK --> A pool has several pages in flight; one slot could only ever name one of them.
-    val active = snapshotActiveDecodes().joinToString(",") { it.label() }.ifEmpty { "idle" }
-    logcat(LogPriority.DEBUG) { "DecodeQueue $reason depth=$depth active=$active" }
-    // KMK <--
-}
-
-private fun DecodeTrace.label(): String = "ch=$chapterId/i=$pageIndex@$stage"
 
 // KMK <--

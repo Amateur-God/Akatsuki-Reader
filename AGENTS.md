@@ -80,6 +80,14 @@ The rule that makes them worth writing: **policy that decides something a user c
 file with no Android import**, so a harness can reach it. `viewer/webgpu/AGENTS.md` lists which
 harness covers what.
 
+For the WebGPU app overlay, `scripts/kotlinc-check/check_app_overlay.py` adds the strict check that
+`check.sh` deliberately cannot provide: every project-local import must resolve to a current project
+declaration/package, and imported project files are scanned transitively from the viewer and its
+reader/loader/settings integration seeds. `run-harness.sh` runs this gate before the pure-JVM
+harnesses. It catches deleted support files/helpers and stale top-level imports, with a self-test for
+those failure classes. It does **not** type-check Android/Compose, external artifacts, generated code
+or member signatures; only a requested real build can do that.
+
 It is also the only thing that catches the **nested-KDoc trap**: Kotlin block comments *nest*, so a
 `` `font/*` `` written inside a KDoc opens a second comment — the file's final `*/` closes *that*
 one, the outer one runs to EOF and silently swallows every declaration after it, and the real build
@@ -376,7 +384,7 @@ Commit messages are for developers; `RELEASE_NOTES.md` is for users. Write both.
 ./gradlew :data:generateSqlDelightInterface  # after .sq / .sqm changes
 ```
 
-**Agent verification checklist:** when a build is requested, run it through `scripts/bugsanitizer/run.sh` (`--agent` for a full step trace); `scripts/kotlinc-check/` is the fast first pass. The default bsan sweep covers `spotlessApply` → `spotlessCheck` → `compileDebugUnitTestKotlin` → `assembleDebug`. State the command *and* the expected result so it can be checked in one pass.
+**Agent verification checklist:** when a build is requested, run it through `scripts/bugsanitizer/run.sh` (`--agent` for a full step trace); `scripts/kotlinc-check/` is the fast first pass. The default bsan sweep covers `spotlessApply` → `spotlessCheck` → `compileDebugUnitTestKotlin` → `app:testMtlDebugUnitTest` → `app:compileNomtlDebugUnitTestKotlin` → `assembleDebug`. The app's unit tests are flavored (`compileMtlDebugUnitTestKotlin` / `compileNomtlDebugUnitTestKotlin`), so the unqualified `compileDebugUnitTestKotlin` never compiles them — the sweep runs the MTL ones and compiles the no-MTL ones. State the command *and* the expected result so it can be checked in one pass.
 
 ---
 

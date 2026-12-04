@@ -22,22 +22,28 @@ Fullscreen reading surface. Deliberately a classic `Activity`, NOT a Nav3 route 
 
 ## WebGPU viewer (`viewer/webgpu/`)
 
-`WebGpuViewer.kt` is wiring only — fields, pager callbacks, chapter swap, navigation. Everything with
-a state machine or a retry ladder is a top-level extension beside it, one concern per file:
+This is a **layered Mihon v60 port**, not the former monolithic fork. `UPSTREAM.md` and
+`scripts/webgpu-upstream/manifest.json` pin Mihon `3866a852` and renderer tag `60`; `FEATURE_LEDGER.md`
+is the parity and verification checklist. `upstream/` keeps the canonical reader files recognizable;
+small `// KMK -->` islands call the Hyoukan layer outside it.
 
-| File | Concern |
+| Layer | Concern |
 |------|---------|
-| `WebGpuViewer.kt` | the class: fields, `fetchPage`/`onPageChange` wiring, `setChapters`, navigation, lifecycle |
-| `WebGpuPageModel.kt` | `ViewerPage` hierarchy + split-aware `prev`/`next` neighbour links |
-| `WebGpuPageCache.kt` | page residency, eviction policy, `fetchPage` resolution, split reconciliation (`syncPageList`) |
-| `WebGpuDecodeQueue.kt` | what the worker owes a page (`queueForDecode`) + the stuck-page retry ladder |
-| `WebGpuDecodePipeline.kt` | bytes → GPU image for one page |
-| `WebGpuViewerWorkers.kt` | the three long-lived coroutines (decode worker, liveness sweep, progress spinner) |
-| `WebGpuViewerImageState.kt` | preferences → filters, transition, zoom, HUD |
-| `WebGpuSpread.kt` / `WebGpuSpreadHeightMatch.kt` | dual-page pairing / height matching |
-| `WebGpuZoom.kt`, `WebGpuExif.kt` | per-page presentation, reapplied after every decode and every image swap |
-| `WebGpuPlaceholderPages.kt` | `ProgressPage` / `ErrorPage` / `TransitionPage` — drawn procedurally |
-| `WebGpuRestore.kt` | deferred reading-position restore, deferred until the target page has real heights |
+| `upstream/WebGpuViewer.kt` + `WebGpuViewerContinuous.kt` | Mihon page shells, chapter navigation, streaming decode, Compose hosting and settings |
+| `WebGpuSettingsBridge.kt` | Existing preference keys → immutable Mihon settings flows; no key migration |
+| `HyoukanWebGpuHooks.kt`, `HyoukanWebGpuRuntime.kt` | Feature installation and weakly-held, app-owned page/viewer state |
+| `HyoukanWebGpuDecodeObservability.kt`, `WebGpuDecodeTrace.kt`, `WebGpuPagePipeline.kt` | Multi-worker traces, stage text, outcomes and bounded stuck-page recovery |
+| `HyoukanWebGpuPresentation.kt`, `HyoukanWebGpuPerfHud.kt` | Filters, ArtCNN composition, e-ink, LUT, fast/final rendering and debug HUD |
+| `HyoukanWebGpuZoom.kt`, `WebGpuImageValidation.kt` | Pure zoom geometry, rotate-to-fit and byte/pixel validation |
+| `WebGpuSpreadHeightMatch.kt`, `HyoukanWebGpuSpreadState.kt` | Dual-page height matching with budget-gated original bytes |
+| `HyoukanWebGpuMemory.kt`, `WebGpuMemoryBudget.kt` | Live pressure sampling, byte-budget eviction, tile shed/recovery |
+| `HyoukanWebGpuRestore.kt`, `WebGpuReadingPositionStore.kt` | Generation-scoped paged/continuous restore and the versioned on-disk position format |
+| `HyoukanWebGpuDiagnostics.kt`, `WebGpuDiagnostics.kt` | Draw/present/recovery facts → bounded session verdict and in-app log |
+| `HyoukanWebGpuPageWindow.kt` | Split-list watch and compatibility window primitives; live v60 links replace the old parallel page graph |
+
+`WebGpuViewer` still implements the Activity-facing `Viewer` hooks. `onActivityStop()` saves the
+position and selects the idle memory cadence; `onActivityStart()` re-samples; `onMemoryPressure()`
+runs the same byte-budget path as the monitor. The hooks are defaults on other viewers.
 
 **`Viewer` gained three audience hooks (KMK).** The activity is the only thing that knows when it
 stops, so `Viewer` declares `onActivityStop()` / `onActivityStart()` and `onMemoryPressure()`, all
@@ -49,7 +55,7 @@ Only `WebGpuViewer` and `NovelWebViewer` implement them:
 
 | Viewer | `onActivityStop/Start` | `onMemoryPressure` |
 |---|---|---|
-| WebGPU | clears/sets `isReaderActive` (monitor idle cadence) + re-samples on resume | `applyMemoryBudget` + `shedMemoryUnderPressure` |
+| WebGPU | saves position, clears/sets the monitor's active flag and re-samples on resume | `applyMemoryBudget` + `shrinkDecodedPagesForMemory` + `viewerState.onLowMemory` |
 | Novel | — | clears `inlineCache` (base64-inlined documents) and `readerFontCache` (whole `@font-face` rules) |
 | Pager / Webtoon | — | default no-op, deliberately |
 

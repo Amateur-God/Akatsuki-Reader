@@ -75,7 +75,7 @@ fun main() {
 
     // The "which backend does a PowerVR session use" assertions moved out with the rule itself:
     // the bundled Dawn is Vulkan-only, so there is no backend to switch to. What a PowerVR device
-    // is created *with* is asserted by DriverWorkaroundPolicyHarness.
+    // Device creation itself is checked by the real renderer compiler and the canonical overlay boundary.
 
     // --- which loss callbacks are a late record from a retired device ---------------------------
     // The 2026-11-28 M8_4G dump made this the difference between a repaired session and a blank

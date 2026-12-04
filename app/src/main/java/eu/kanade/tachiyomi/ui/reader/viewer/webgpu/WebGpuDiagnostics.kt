@@ -196,6 +196,10 @@ internal object WebGpuDiagnostics {
      */
     fun decodedPages(): Int = decodeCount
 
+    fun deviceLossCount(): Int = synchronized(this) { deviceLosses }
+
+    fun recoveryCount(): Int = synchronized(this) { recoveries }
+
     /** How long the session has been open, 0 before [beginSession]. */
     fun sessionDurationMs(): Long =
         if (startedAtMs == 0L) 0L else (System.currentTimeMillis() - startedAtMs).coerceAtLeast(0L)
@@ -363,9 +367,7 @@ internal object WebGpuDiagnostics {
             // frames presented is the "renderer ran, page path never reached a page" shape;
             // `quads=0` with pages>0 is a page whose image had no mipmaps; `rect=` names where the
             // quad landed in normalised surface coordinates.
-            appendLine(
-                "  draw=${ca.mpreg.webgpuviewer.viewer.RenderProbe.summary()}",
-            )
+            appendLine("  draw=" + renderProbeSummary())
             // KMK <--
             appendLine(
                 "  deviceLosses=${snapshot.deviceLosses} recoveries=${snapshot.recoveries} " +
@@ -381,7 +383,7 @@ internal object WebGpuDiagnostics {
             // parameters, and the native memory the process was holding. Bounded ring, so this is
             // the last few seconds before close, not the whole session.
             appendLine("  gpuTrace=")
-            append(ca.mpreg.webgpuviewer.renderer.GpuTrace.recentEvents())
+            appendLine(gpuTraceEvents())
             // KMK <--
             if (snapshot.ladder.isNotEmpty()) {
                 appendLine("  ladder=" + snapshot.ladder.entries.joinToString(" ") { "${it.key}:${it.value}" })
@@ -391,6 +393,20 @@ internal object WebGpuDiagnostics {
             }
         }.trimEnd()
     }.getOrElse { "WebGPU diagnostics unavailable: ${it::class.simpleName}" }
+
+    /**
+     * The renderer's own draw counters, or a marker when the renderer cannot answer.
+     *
+     * The renderer library reads Android-only state for its ABI line (`Build.SUPPORTED_ABIS`,
+     * `Debug`), which a JVM unit test cannot serve, so the read is guarded here: one unavailable
+     * subsection must not cost the session report the facts it can still state.
+     */
+    private fun renderProbeSummary(): String =
+        runCatching { ca.mpreg.webgpuviewer.viewer.RenderProbe.summary() }.getOrDefault("unavailable")
+
+    /** The GPU operation trace, or a marker when the renderer cannot answer. */
+    private fun gpuTraceEvents(): String =
+        runCatching { ca.mpreg.webgpuviewer.renderer.GpuTrace.recentEvents() }.getOrDefault("unavailable")
 
     /**
      * Whether the session did anything worth writing down on its own.

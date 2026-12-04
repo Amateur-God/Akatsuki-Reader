@@ -208,9 +208,6 @@ open class WebGpuViewer(
      * Outlives [pageCache]: every page after one of these depends on it, long since evicted.
      */
     private val loneIndices = HashMap<Long?, TreeSet<Int>>()
-    // KMK --> Reviewed Hyoukan compatibility hook; see FEATURE_LEDGER.md.
-    private val featurePageListWatch = PageListWatch()
-    // KMK <--
 
     /** Chapters [preloadChapterThenRetry] is already waiting on, by id. */
     private val chapterPreloadsInFlight = HashSet<Long?>()
@@ -2443,29 +2440,9 @@ open class WebGpuViewer(
         val pages = chapters.currChapter.pages
         if (pages.isNullOrEmpty()) return
 
-        // KMK --> A split replaces the live list, not the viewer. Retire shells that could name
-        // the removed parent before Mihon's normal fresh-open/requested-page logic runs.
-        if (currentPage != null && !featurePageListWatch.isUnchanged(chapters.pageListVersions())) {
-            synchronized(lock) {
-                decodeQueue.clear()
-                loadJobs.values.forEach { it.cancel() }
-                loadJobs.clear()
-                watchJobs.values.forEach { it.cancel() }
-                watchJobs.clear()
-                pageCache.values.forEach {
-                    (it as? ViewerReaderPage)?.let { page ->
-                        resetSpreadHeightRetry(page)
-                        page.clearSpreadSideState()
-                        page.spreadPage?.let(::cleanupImage)
-                    }
-                    cleanupImage(it.imagePage)
-                }
-                pageCache.clear()
-                loneIndices.clear()
-                currentPage = null
-            }
-        }
-        featurePageListWatch.reset(chapters.pageListVersions())
+        // KMK --> Keep live shells when an adjacent chapter becomes ready; no mid-session splits.
+        // Large images no longer rewrite the page list mid-session, so there is no split event to
+        // reconcile by destroying every visible shell.
         // KMK <--
         // KMK --> Reviewed Hyoukan compatibility hook; see FEATURE_LEDGER.md.
         val freshOpen = currentPage == null

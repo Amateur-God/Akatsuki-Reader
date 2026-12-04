@@ -141,6 +141,13 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
     if [ "$NAME" = "TileCachePolicyHarness" ]; then
         SOURCES+=("$REPO_ROOT/external/webgpuviewer-houri/library/src/main/java/ca/mpreg/webgpuviewer/renderer/TileCachePolicy.kt")
     fi
+    # Cache-free quality and the continuous pass/pipeline attachment contract are pure policies.
+    if [ "$NAME" = "ImageMipPolicyHarness" ]; then
+        SOURCES+=("$REPO_ROOT/external/webgpuviewer-houri/library/src/main/java/ca/mpreg/webgpuviewer/renderer/ImageMipPolicy.kt")
+    fi
+    if [ "$NAME" = "ContinuousRenderPassHarness" ]; then
+        SOURCES+=("$REPO_ROOT/external/webgpuviewer-houri/library/src/main/java/ca/mpreg/webgpuviewer/viewer/ContinuousRenderPassPolicy.kt")
+    fi
     # The shared scalar-filter base packs the same leading floats and zero padding as its four callers.
     if [ "$NAME" = "FilterUniform16Harness" ]; then
         SOURCES+=("$REPO_ROOT/external/webgpuviewer-houri/library/src/main/java/ca/mpreg/webgpuviewer/filter/FilterUniform16Packing.kt")

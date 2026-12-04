@@ -30,6 +30,10 @@ files moved. See .github/scripts/release_notes.py.
 
 ### Fix
 
+- **Long-strip WebGPU pages no longer flicker out, restart loading, or throw the reader into the next chapter.** Large images now stay as whole source pages like upstream Mihon, neighbouring chapter loads preserve visible pages and in-flight work, and cache-free continuous frames use pipelines that match their render pass.
+
+- **PowerVR WebGPU image quality now matches upstream Mihon more closely.** Tile caching follows the normal preference instead of being forcibly disabled, while cache-free rendering builds a complete mip chain and selects the nearest level to prevent screentone moiré.
+
 - **Long-strip WebGPU scrolling no longer jumps across pages or chapters while pages are still loading.** Flinging now stops at the first unmeasured page instead of carrying the remaining scroll distance through every later placeholder.
 
 - **Long-strip WebGPU loading pages show the spinning book, percentage, and status text again.** The loading UI stays within the first viewport and at its intended size, including side-padded columns, instead of being centred far down the full strip or left invisible on a black page.

@@ -57,11 +57,12 @@ closing a reader drops that buffer, not the HTTP download.
    there is no app-level metadata parse.
 3. `applyByteTransforms` runs enabled extensions in `order`, isolating failures and rethrowing
    cancellation. The original array is never mutated. `UpscaleReaderBridge` is the byte-upscale seam.
-4. `ImageDecoder` decodes the display bytes. Decode-while-downloading is retained for post-decode-only
-   extensions; an active byte transformer bypasses streaming and uses the complete-file path.
-   Streaming validation uses `DownloadStream.peek`, which never consumes input. Both whole-file and
-   streaming header validation reserve the decoded aspect immediately. Partial previews and
-   whole-file fallback remain upstream behavior.
+4. `ImageDecoder` decodes the display bytes at their source dimensions. Decode-while-downloading is
+   retained for post-decode-only extensions; an active byte transformer bypasses streaming and uses
+   the complete-file path. Streaming validation uses `DownloadStream.peek`, which never consumes
+   input. Both whole-file and streaming header validation reserve the decoded aspect immediately.
+   Partial previews and whole-file fallback remain upstream behavior. The loader never cuts a tall
+   source image into reader pages; `Mipmap` owns GPU texture tiling.
 5. Still images arrive with EXIF already applied by decoder v18. Dual-page rotate-to-fit uses
    `ImageUtil.rotateQuarter`; `downsampleTargetForDisplay` uses `WebGpuMemoryBudget.maxDecodedPixels`.
    `ImageUtil.resize`/`resizeF16` is the only resize path.
@@ -103,11 +104,12 @@ do not fade from the already-destroyed loader: that produces an opaque backgroun
 Whole-file reads stop at `memoryBudget.maxPageBytes()` during the read, and acceptable JXL input must
 also fit `jxlPageBytes()` before enhancement. A missing stream first re-resolves through the loader;
 a repeated miss or invalid bytes invokes `requerySuspectPage`, which permits one source requery per
-stable chapter/index key. `HttpPageLoader.reloadPageFromSource` evicts both split-segment and parent
-cache keys and resets Queue **without enqueueing**, leaving `startPageLoad` as the single download/
-watch path. This is deliberately different from `refreshImageUrl`, which cannot evict bad bytes.
+stable chapter/index key. `HttpPageLoader.reloadPageFromSource` evicts the whole image and any legacy
+split-segment cache keys, then resets Queue **without enqueueing**, leaving `startPageLoad` as the
+single download/watch path. This is deliberately different from `refreshImageUrl`, which cannot
+evict bad bytes.
 
-## Priority, residency and splits
+## Priority and residency
 
 `PriorityDecodeQueue` uses `decodePriorityFor`: current > on-screen > renderer demand > directional
 preload, with distance capped and LIFO/FIFO tie rules intact. `HyoukanWebGpuScheduling` computes the
@@ -119,10 +121,10 @@ must not remain IDLE. Identical queue re-offers are no-ops; genuine priority cha
 Normal residency is Mihon's pinned-transition-aware cache. Other on-screen pages and LOADING/DECODING
 pages are protected alongside current/keep/pinned pages, including when a neighbour-walk gap forces the
 fallback victim. Memory eviction uses the same protected rules and an estimated RGBA+mip byte cost;
-a Compose placeholder without a captured snapshot costs zero instead of creating phantom pressure. A split/list-version change at `setChapters` retires
-shells that could name the removed parent, then runs the normal fresh-open path.
-`HyoukanWebGpuPageWindow` retains the small pure split/watch primitives and tests; v60 does not need a
-second page graph or parallel `PageKey` implementation.
+a Compose placeholder without a captured snapshot costs zero instead of creating phantom pressure.
+`setChapters` preserves visible shells and in-flight work when a neighbouring chapter becomes ready.
+Page lists are never rewritten by a mid-session split, so there is no list-version cache reset or
+parallel page graph.
 
 ## Stuck-page ladder
 
@@ -190,8 +192,11 @@ publishes immutable snapshots. `DeviceTier`/`MemoryPressure` are shared with `co
   and fullscreen filter pool, and recovery is stable/cooldown-gated before `restoreMemoryBudget`.
 - `fastRenderingOnly`/the existing fast-render preference disables tile generation. `holdUntilFinal`
   remains v60's separate fast/final presentation policy.
-- `TileCachePolicy` keeps PowerVR tile caching off regardless of the preference. Upload pacing is a
-  separate policy and applies only to PowerVR.
+- `TileCachePolicy` follows the preference on PowerVR exactly as upstream does. With the cache off,
+  `ImageMipPolicy` builds a complete chain and selects the nearest level for the draw scale, avoiding
+  full-resolution screentone aliasing. Upload pacing is a separate policy and applies only to PowerVR.
+- The continuous shared pass and its page/fade draws share `ContinuousPagePipeline`: tiles on means
+  stencil attachment plus masked pipelines; tiles off means neither. Do not change only one side.
 
 ## Position restore
 
@@ -211,7 +216,7 @@ Initial and recovered devices both use canonical v60 creation: a Compatibility a
 optional `TimestampQuery`, adapter texture/immediate limits, and no `CoreFeaturesAndLimits` upgrade.
 Non-PowerVR adapters therefore lose the old fork's optional core upgrade; PowerVR behavior is
 unchanged because it already stayed in Compatibility mode. This does not remove Hyoukan recovery,
-device generations/caches, PowerVR tile-cache or probe policy, upload pacing, or diagnostics.
+device generations/caches, PowerVR probe policy, upload pacing, or diagnostics.
 
 ## Decoder orientation ownership
 
@@ -259,6 +264,7 @@ scripts/kotlinc-check/check.sh <changed Kotlin files>
 scripts/kotlinc-check/check_app_overlay.py         # strict project imports + dependency closure
 scripts/kotlinc-check/check-renderer.sh            # real renderer library + cached AndroidX WebGPU API
 scripts/kotlinc-check/check-renderer.sh --run-harness scripts/kotlinc-check/renderer-harness/ImageViewerStateConstructionHarness.kt
+scripts/kotlinc-check/check-renderer.sh --run-harness scripts/kotlinc-check/renderer-harness/ImageMipSelectionHarness.kt
 scripts/kotlinc-check/run-harness.sh               # app-overlay preflight + all behavior harnesses
 python3 scripts/webgpu-upstream/sync.py verify --mihon-dir /path/to/mihon
 python3 scripts/webgpu-upstream/test_sync.py
@@ -266,7 +272,7 @@ python3 -m py_compile scripts/webgpu-upstream/sync.py
 ```
 
 Relevant harnesses include `DecodePriority`, `DecodeQueue`, `DecodeBytePolicy`, `SourceRequery`,
-`LoadingPolicy`, `HoldUntilFinal`, `ContinuousPageWalk`, `ContinuousAnchor`, `ContinuousScale`, `RenderDemand`, `Residency`, `PageLiveness`, `PageSwap`, `StuckLadder`, `SpreadMath`, `MemoryBudget`, `DeviceMemory`, `ImageValidation`,
+`LoadingPolicy`, `HoldUntilFinal`, `ContinuousPageWalk`, `ContinuousAnchor`, `ContinuousScale`, `ContinuousRenderPass`, `RenderDemand`, `Residency`, `PageLiveness`, `PageSwap`, `StuckLadder`, `SpreadMath`, `MemoryBudget`, `DeviceMemory`, `ImageValidation`, `ImageMipPolicy`,
 `ColumnWidth`, `SessionHealth`, `WebGpuHealth`, `WebGpuOffer`,
 `UploadGeneration`, `UploadPace`, `DeviceLossSignal`, `GenerationCache`,
 `RenderProbePolicy`, `SwapchainRecovery`, `TileCachePolicy`, `ArtCnnPolicy` and
@@ -307,7 +313,9 @@ nested class through a type alias - so `PageKey.Reader` does not compile.
 | A fling jumps pages/chapters while placeholders load | `ContinuousPageWalkHarness`; zero/invalid content height must stop the forward walk at that page's top with no carried delta |
 | Decode-size correction jumps toward the page/chapter end | `ContinuousAnchorHarness`; decode growth preserves absolute offset, viewport resize preserves fraction |
 | A tall/zoomed-out viewport leaves later placeholders unloaded | `RenderDemandHarness`; renderer fetch must queue shells beyond the old preload window |
-| Repeated same-page placeholders | `DecodeTrace` stage, `recordEviction` churn, `ResidencyHarness`, split-list version and queue priority |
+| Repeated same-page placeholders | `DecodeTrace` stage, `recordEviction` churn, `ResidencyHarness`, cache resets and queue priority |
+| Continuous frames rejected for a Stencil8 attachment mismatch | `ContinuousRenderPassHarness`; cache-off passes and every page/fade pipeline must agree |
+| PowerVR screentone moiré | `ImageMipPolicyHarness` and the real `ImageMipSelectionHarness`; nearest mip selection and the tile-cache preference, not decoder downsampling |
 | Loader never reaches native decode | `PageLivenessHarness`; load/watch timestamps and the 30-second recovery deadline |
 | A decoded page flashes through a background frame | `PageSwapHarness`; Compose loader replacements must not start a background veil |
 | Decode stops after a rebuild | Upload generation triple and whether the old shell was retired; never reuse a retired adapter |

@@ -243,10 +243,7 @@ abstract class PagerViewer(
      *
      * A split removes the page that was on screen and puts its segments in that slot, so the pager's
      * item count changes while it is sitting on that position. Holding the position is deliberate:
-     * the replacement occupies the same slot, so the reader lands on the first segment and carries
-     * on. Holders for pages the split removed need no manual disposal - the adapter answers
-     * POSITION_NONE for them (they are not in the rebuilt item list any more), so ViewPager destroys
-     * them itself and takes their decoded bitmap with them.
+     * the reader stays at the same place in the freshly published list.
      */
     private fun reanchorAfterPageListChange() {
         val chapter = viewerChapters?.currChapter ?: return
@@ -258,31 +255,17 @@ abstract class PagerViewer(
             pager.setCurrentItem(target, false)
         }
 
-        // Only cleared when the page on screen is the one the split removed. Blanking it
-        // unconditionally re-reports the page that is still showing, and the adapter's setChapters
-        // has usually already resolved it through the pager listener by this point.
-        if ((currentPage as? ReaderPage)?.supersededBySplit == true) {
-            currentPage = null
-        }
-
-        // Resolved against the rebuilt item list, so this reports the page now in that slot rather
-        // than the one the split removed.
+        // Resolved against the rebuilt item list, so this reports the page now in that slot.
         onPageChange(target)
 
         logcat { "Re-anchored after page list change: ${chapter.pages?.size} pages" }
     }
 
     /**
-     * Rebuilds the item list once a page reaches [Page.State.Ready], if that load split it.
+     * Rebuilds the item list when a newly loaded chapter page list is published underneath us.
      *
-     * The loader cuts a too-tall image as it finishes loading, so the chapter's page list can grow
-     * while the pager sits on the very position that page occupies. Page-change callbacks alone do
-     * not cover that: the item count stays shorter than the chapter's, and turning past its end
-     * reaches nothing - the segments and everything after them are simply not there to turn to.
-     *
-     * The version compare is the only guard, and it is the one that terminates: this fires for the
-     * page the split replaced, whose load did the cutting, and stops firing once the rebuilt list
-     * has caught up. Gating on the page instead would skip exactly the page that needs rebuilding.
+     * The version compare is the only guard, and it is the one that terminates once the rebuilt
+     * list has caught up.
      *
      * Posted rather than called inline, because the caller is a holder mid-render and re-anchoring
      * destroys holders - including the one that asked.

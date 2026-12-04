@@ -217,9 +217,8 @@ private object WebGpuProvider : ViewerProvider {
             WebGpuOffer.OFFERED -> Unit
         }
         // KMK <--
-        // KMK --> The advanced switch is read after the renderer probe, because the probe is
-        // what initialises the adapter the library's PowerVR override keys on. PowerVR stays off
-        // even when this preference is on; the effective value is logged with the session.
+        // KMK --> Read after the renderer probe so the effective value and adapter are logged
+        // together. PowerVR follows the preference exactly as upstream Mihon does.
         val wantsTileCache = basePreferences.webGpuTileCache().get()
         ca.mpreg.webgpuviewer.renderer.WebGpuRenderer.requestTileCache(wantsTileCache)
         logcat {

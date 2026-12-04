@@ -15,39 +15,23 @@ import java.util.concurrent.atomic.AtomicInteger
  * they came from the exact list instance it just read, so a reader racing [ReaderChapter.replacePages]
  * either sees the previous pair (and rebuilds) or the new one - never new indices against an old list.
  *
- * Both maps are built in one pass and published together, so the two answers can never describe
- * different lists.
+ * The map is built in one pass and published beside its list, so readers never see new positions
+ * against an old list.
  */
 private class PositionIndex(
     val pages: List<ReaderPage>,
     val positions: IdentityHashMap<ReaderPage, Int>,
-    /** Superseded page -> the first segment that took its place. See [ReaderChapter.splitReplacementOf]. */
-    val replacements: IdentityHashMap<ReaderPage, ReaderPage>,
 )
 
-/**
- * Single pass that fills both identity maps, first-seen wins for a replacement.
- *
- * A run of segments shares one [ReaderPage.splitSourcePage], so the first segment of each run is
- * the one the replacement has to land on - which is why `putIfAbsent` (first wins) and not
- * `put` (last wins). Pure and side-effect free apart from its arguments, so the rule is testable
- * without a chapter.
- */
+/** Builds the identity-to-list-position map in one pass. */
 internal fun buildPageIndexes(
     pages: List<ReaderPage>,
     positions: IdentityHashMap<ReaderPage, Int>,
-    replacements: IdentityHashMap<ReaderPage, ReaderPage>,
 ) {
-    pages.forEachIndexed { index, page ->
-        positions[page] = index
-        val source = page.splitSourcePage
-        if (source != null && !replacements.containsKey(source)) {
-            replacements[source] = page
-        }
-    }
+    pages.forEachIndexed { index, page -> positions[page] = index }
 }
 
-/** Initial capacities for the two identity maps of a list of [size] pages. */
+/** Initial capacity for the identity map of a list of [size] pages. */
 internal fun pageIndexCapacity(size: Int): Int = size.coerceAtLeast(1) * 2
 
 data class ReaderChapter(val chapter: Chapter) {
@@ -64,13 +48,6 @@ data class ReaderChapter(val chapter: Chapter) {
 
     /**
      * Bumped every time the loaded page list is replaced wholesale.
-     *
-     * The loader grows this list after the viewers have already built theirs: a page too tall for
-     * the decoder is cut into segments and the result swapped in mid-session, which is long after
-     * `setChapters` snapshotted it. Both viewers enumerate pages by walking that snapshot, so
-     * without a signal they never learn the list changed - the split is simply invisible, and the
-     * pages the viewer is still holding for the removed parent stay laid out next to the segments
-     * that replaced it.
      *
      * Identity rather than a hash of the list, so it is a cheap read on the render path and cannot
      * collide. Callers compare it against the value they last built from.
@@ -97,9 +74,8 @@ data class ReaderChapter(val chapter: Chapter) {
         // the render thread - the exact cost building it here exists to avoid - and the reader that
         // lost the race stored its index for the *old* list, so the next one rebuilt again.
         val positions = IdentityHashMap<ReaderPage, Int>(pageIndexCapacity(newPages.size))
-        val replacements = IdentityHashMap<ReaderPage, ReaderPage>(pageIndexCapacity(newPages.size))
-        buildPageIndexes(newPages, positions, replacements)
-        positionIndex = PositionIndex(newPages, positions, replacements)
+        buildPageIndexes(newPages, positions)
+        positionIndex = PositionIndex(newPages, positions)
         state = State.Loaded(newPages)
         pageListVersionCounter.incrementAndGet()
     }
@@ -109,24 +85,22 @@ data class ReaderChapter(val chapter: Chapter) {
 
     /**
      * Indexes for [list], rebuilt whenever the cached pair was built from a different list - so
-     * [positionOf] and [splitReplacementOf] can never answer from two different lists.
+     * [positionOf] can never answer from two different lists.
      */
     private fun indexesFor(list: List<ReaderPage>?): PositionIndex? {
         if (list == null) return null
         val cached = positionIndex
         if (cached != null && cached.pages === list) return cached
         val positions = IdentityHashMap<ReaderPage, Int>(pageIndexCapacity(list.size))
-        val replacements = IdentityHashMap<ReaderPage, ReaderPage>(pageIndexCapacity(list.size))
-        buildPageIndexes(list, positions, replacements)
-        return PositionIndex(list, positions, replacements).also { positionIndex = it }
+        buildPageIndexes(list, positions)
+        return PositionIndex(list, positions).also { positionIndex = it }
     }
 
     /**
      * Position of [page] in the current page list, or -1 when it is not in it.
      *
-     * [Page.index] cannot answer this: it is assigned when the list is built and is immutable,
-     * so a page inserted later (a split segment) sits at a position its index does not name. Match
-     * by identity, since two distinct pages can legitimately share an index across a chapter swap.
+     * Match by identity, since two distinct pages can legitimately share an index across a chapter
+     * swap, and a source's immutable index is not a safe identity token.
      *
      * Backed by an [IdentityHashMap] rather than a linear scan: the continuous viewer resolves this
      * for every page either side of the anchor on every rendered frame, so a 500-page webtoon
@@ -134,81 +108,11 @@ data class ReaderChapter(val chapter: Chapter) {
      */
     fun positionOf(page: ReaderPage): Int = indexesFor(pages)?.positions?.get(page) ?: -1
 
-    /**
-     * The page that now stands where [page] used to, or null when [page] is still in the list.
-     *
-     * A split removes the page it cuts and inserts its segments in its place, so a viewer that was
-     * showing [page] has to land on the first of them. Falling back to the chapter's resume target
-     * instead would teleport the reader to wherever the chapter was opened, which for a page they
-     * had already turned to is somewhere else entirely.
-     *
-     * Identity, like [positionOf]: the segments record the page they came from, so two pages sharing
-     * one image cannot hand each other's replacement over.
-     *
-     * KMK --> Served from the same identity index [positionOf] uses, built alongside it by
-     * [replacePages]. This is on the viewer's `prev`/`next` path - every page either side of the
-     * anchor, every rendered frame - and a linear scan here meant a 500-page webtoon chapter paid
-     * 500 identity comparisons per chain step, with the shell of a removed parent re-asking for it
-     * on every pass.
-     */
-    fun splitReplacementOf(page: ReaderPage): ReaderPage? = indexesFor(pages)?.replacements?.get(page)
+    /** Position to persist for [page], falling back to its source index when it is not listed. */
+    fun savedIndexOf(page: ReaderPage): Int = positionOf(page).takeIf { it >= 0 } ?: page.index
 
-    /**
-     * Position to store for [page], in the coordinates the page list has before any split.
-     *
-     * [positionOf] counts positions in the list as it stands, which is what the reader pages through
-     * and what the progress bar has to show. It is not what to *persist*: a split inserts pages, so
-     * every position after one shifts by however many segments came before it, and the list that
-     * survives a close is the un-split one the loader restores. A stored position therefore names a
-     * different page on the next open than it did on the way out.
-     *
-     * Every segment of one strip maps to the same stored position, which is the point - reading any
-     * slice of a long image has to resume the image, not some later page. Unlisted pages fall back to
-     * [Page.index], the coordinate they had before anything could shift them.
-     */
-    fun savedIndexOf(page: ReaderPage): Int {
-        val list = pages ?: return page.index
-        val position = positionOf(page)
-        if (position < 0) return page.index
-        val run = page.segmentParentIndex
-        var saved = 0
-        var index = 0
-        while (index < position) {
-            val parent = list[index].segmentParentIndex
-            if (parent == null) {
-                saved++
-                index++
-                continue
-            }
-            // Stops on the run [page] belongs to, before counting it: a page inside a run answers
-            // with the slot that run occupies, not with the slot after it. Every other run is
-            // skipped whole and costs one position, matching how it restores.
-            if (run != null && parent == run) break
-            saved++
-            while (index < position && list[index].segmentParentIndex == parent) {
-                index++
-            }
-        }
-        return saved
-    }
-
-    /**
-     * 1-based number to show the reader for [page].
-     *
-     * [Page.number] is derived from the immutable [Page.index], so it cannot report a position for
-     * a page inserted after the list was built. Falls back to the index when [page] is unlisted,
-     * which is what every page looked like before this existed - except that a segment's own index
-     * is a slot in the segment range rather than a page number, so the parent it was cut from is
-     * what names the page the reader is on.
-     */
-    fun displayNumber(page: ReaderPage): Int {
-        val position = positionOf(page)
-        return if (position >= 0) {
-            position + 1
-        } else {
-            (parentIndexOfSegment(page.index) ?: page.index) + 1
-        }
-    }
+    /** One-based position to show for [page], falling back to its source index when unlisted. */
+    fun displayNumber(page: ReaderPage): Int = savedIndexOf(page) + 1
 
     var pageLoader: PageLoader? = null
 

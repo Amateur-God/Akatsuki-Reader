@@ -38,7 +38,7 @@
         "upstream": "app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webgpu/WebGpuViewer.kt",
         "local": "app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webgpu/upstream/WebGpuViewer.kt",
         "baseSha256": "ffed60646da7ea14875ee74c196fbb86fdd3f7d1e50e44d96fadbf40bdab3f8e",
-        "overlaySha256": "7205ff80a89ac089ab0daad3f8ece8c3f8d0f6ff647ada325d332708c360d01f"
+        "overlaySha256": "12b9f9c243580d9037f646f87b0da5998108bfeb28f28480c92dfa6f51595d51"
       },
       {
         "upstream": "app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webgpu/WebGpuViewerContinuous.kt",
@@ -107,6 +107,12 @@
         "local": "library/src/main/java/ca/mpreg/webgpuviewer/renderer/Hdr.kt",
         "baseSha256": "57c6d09520313aa763232efc3d453ebda73c03a39a20a35cbdf3fa7cd33a64a5",
         "overlaySha256": "0773a47f568d3eecabcbe46fadab9fd481fafc8698fb19526199cb3b4be477dd"
+      },
+      {
+        "upstream": "library/src/main/java/ca/mpreg/webgpuviewer/renderer/Image.kt",
+        "local": "library/src/main/java/ca/mpreg/webgpuviewer/renderer/Image.kt",
+        "baseSha256": "7bf05da983599b4fcb7d913a7235e9009a2a7f53d825573c23800362e4fe4b30",
+        "overlaySha256": "16f6662078e8441ac283e467ac96c6e06de25b8eba6484ea88ceac0a930cc5c5"
       },
       {
         "upstream": "library/src/main/java/ca/mpreg/webgpuviewer/renderer/RenderPage.kt",
@@ -196,13 +202,13 @@
         "upstream": "library/src/main/java/ca/mpreg/webgpuviewer/viewer/ImageViewerContinuousState.kt",
         "local": "library/src/main/java/ca/mpreg/webgpuviewer/viewer/ImageViewerContinuousState.kt",
         "baseSha256": "aa60b05a8c51c9cd944b9651cd925b3fa6718534dc003315cbc4f30d38c3427c",
-        "overlaySha256": "28b4bb0a34fbcf74865fde7a5d946625a5c43778eacca8017090579082ccd2d2"
+        "overlaySha256": "210b3b8c298bb37a3f8b21a469cb851510272698852dab4167e6d3a2810465bc"
       },
       {
         "upstream": "library/src/main/java/ca/mpreg/webgpuviewer/viewer/ImageViewerState.kt",
         "local": "library/src/main/java/ca/mpreg/webgpuviewer/viewer/ImageViewerState.kt",
         "baseSha256": "4676b2b21852344fe75569ad46b189a0e67b689dfa6ae2f957fe61195fa6ec4e",
-        "overlaySha256": "734cbae7614bc7098d5b8ce1955534294886dfa9e1efc044874db2c092b4a422"
+        "overlaySha256": "9da826197eb15136c1537d8d6aefec41a043608c6ee749d845c762478e1da051"
       }
     ],
     "extensionFiles": [
@@ -218,6 +224,7 @@
       "library/src/main/java/ca/mpreg/webgpuviewer/renderer/DeviceLossSignal.kt",
       "library/src/main/java/ca/mpreg/webgpuviewer/renderer/GenerationCache.kt",
       "library/src/main/java/ca/mpreg/webgpuviewer/renderer/GpuTrace.kt",
+      "library/src/main/java/ca/mpreg/webgpuviewer/renderer/ImageMipPolicy.kt",
       "library/src/main/java/ca/mpreg/webgpuviewer/renderer/RenderProbePolicy.kt",
       "library/src/main/java/ca/mpreg/webgpuviewer/renderer/SurfaceTeardownPolicy.kt",
       "library/src/main/java/ca/mpreg/webgpuviewer/renderer/SwapchainRecoveryPolicy.kt",
@@ -229,8 +236,12 @@
       "library/src/main/java/ca/mpreg/webgpuviewer/viewer/RenderProbe.kt",
       "library/src/main/java/ca/mpreg/webgpuviewer/transition/TransitionNoneVertical.kt",
       "library/src/main/java/ca/mpreg/webgpuviewer/viewer/ContinuousPageWalk.kt",
+      "library/src/main/java/ca/mpreg/webgpuviewer/viewer/ContinuousRenderPassPolicy.kt",
       "library/src/main/java/ca/mpreg/webgpuviewer/viewer/HoldUntilFinalPolicy.kt",
+      "library/src/test/kotlin/ca/mpreg/webgpuviewer/renderer/ImageMipPolicyTest.kt",
+      "library/src/test/kotlin/ca/mpreg/webgpuviewer/renderer/TileCachePolicyTest.kt",
       "library/src/test/kotlin/ca/mpreg/webgpuviewer/viewer/ContinuousPageWalkTest.kt",
+      "library/src/test/kotlin/ca/mpreg/webgpuviewer/viewer/ContinuousRenderPassPolicyTest.kt",
       "library/src/test/kotlin/ca/mpreg/webgpuviewer/viewer/HoldUntilFinalPolicyTest.kt"
     ]
   },

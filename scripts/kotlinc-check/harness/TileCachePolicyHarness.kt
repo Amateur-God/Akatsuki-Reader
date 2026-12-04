@@ -1,5 +1,5 @@
 // Runs the REAL tile-cache policy, compiled straight from renderer/TileCachePolicy.kt.
-// PowerVR cannot enable the cache; every other adapter follows the host preference.
+// PowerVR follows the host preference exactly like every other adapter.
 
 import ca.mpreg.webgpuviewer.renderer.TileCachePolicy
 
@@ -19,8 +19,9 @@ private const val MALI = "vendor=arm arch=mali device=Mali-G76 desc=Mali-G76"
 private const val ADRENO = "vendor=qualcomm arch=adreno device=Adreno (TM) 640"
 
 fun main() {
-    // --- the PowerVR override ---------------------------------------------------------------
-    check("PowerVR cannot turn the cache on", !TileCachePolicy.isEnabled(true, POWERV))
+    // --- PowerVR follows upstream's preference ----------------------------------------------
+    check("PowerVR can turn the cache on", TileCachePolicy.isEnabled(true, POWERV))
+    check("PowerVR can turn the cache off", !TileCachePolicy.isEnabled(false, POWERV))
     check("PowerVR is recognised by its vendor id", TileCachePolicy.isPowerVr(POWERV))
     check("PowerVR is recognised case-insensitively", TileCachePolicy.isPowerVr(POWERV.uppercase()))
     check(

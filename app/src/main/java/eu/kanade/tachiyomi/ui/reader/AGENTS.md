@@ -39,7 +39,6 @@ small `// KMK -->` islands call the Hyoukan layer outside it.
 | `HyoukanWebGpuMemory.kt`, `WebGpuMemoryBudget.kt` | Live pressure sampling, byte-budget eviction, tile shed/recovery |
 | `HyoukanWebGpuRestore.kt`, `WebGpuReadingPositionStore.kt` | Generation-scoped paged/continuous restore and the versioned on-disk position format |
 | `HyoukanWebGpuDiagnostics.kt`, `WebGpuDiagnostics.kt` | Draw/present/recovery facts → bounded session verdict and in-app log |
-| `HyoukanWebGpuPageWindow.kt` | Split-list watch and compatibility window primitives; live v60 links replace the old parallel page graph |
 
 `WebGpuViewer` still implements the Activity-facing `Viewer` hooks. `onActivityStop()` saves the
 position and selects the idle memory cadence; `onActivityStart()` re-samples; `onMemoryPressure()`
@@ -631,13 +630,15 @@ reserved `https://book.internal/` origin — see `EpubArchiveUrls` in `core/arch
 document actually reads, inlined into it by `NovelInline` (see above: the inliner and the server
 read the same archive lease).
 
-## Page splitting
+## Large-image tiling (no page splitting)
 
-A page too tall for the decoder is cut into segments by `HttpPageLoader` and **replaces** its parent
-in the chapter's list, mid-session. `ReaderChapter.pageListVersion` is how the viewers learn; the
-mechanics are in `model/SplitPageIndex.kt` (`internal`), `ReaderChapter.replacePages` (identity
-indexes) and `WebGpuPages`→`WebGpuPageModel.linkedNeighbour`. Anything that walks the page chain
-must handle a page that is no longer in the list.
+`HttpPageLoader` keeps one dense `ReaderPage` per source image, however tall it is. Pinned Mihon has
+no app-level split path, and the decoder plus WebGPU renderer already handle large images: the
+decoder produces the full pixels and `Mipmap` divides anything above the device's texture limit into
+GPU tiles. Do not reintroduce source-page segments or synthetic page indexes; they rewrite the
+reader's geometry and navigation for a problem the image layer owns. `ReaderChapter.pageListVersion`
+still announces wholesale chapter-list publication. Legacy `#segment-N` cache keys may remain from
+older builds, so cache eviction and source requery retain their cleanup support.
 
 ## Pager / webtoon split
 

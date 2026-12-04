@@ -3,7 +3,7 @@ package eu.kanade.tachiyomi.ui.reader.loader
 
 import eu.kanade.tachiyomi.data.cache.CHAPTER_CACHE_SEGMENT_KEY_SUFFIX
 
-/** A split segment and the parent it must be re-cut from, without duplicates. */
+/** The source image and any legacy split key that addressed it, without duplicates. */
 internal fun sourceRequeryCacheKeys(imageUrl: String?): List<String> {
     if (imageUrl.isNullOrEmpty()) return emptyList()
     val parent = imageUrl.substringBefore(CHAPTER_CACHE_SEGMENT_KEY_SUFFIX)

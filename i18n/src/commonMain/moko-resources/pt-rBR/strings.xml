@@ -72,7 +72,7 @@
   <string name="update_never">Desligado</string>
   <string name="update_1hour">A cada 1 hora</string>
   <string name="update_3hour">A cada 3 horas</string>
-  <string name="update_6hour">Cada 6 horas</string>
+  <string name="update_6hour">A cada 6 horas</string>
   <string name="update_12hour">A cada 12 horas</string>
   <string name="update_24hour">Diariamente</string>
   <string name="update_48hour">A cada 2 dias</string>
@@ -900,4 +900,25 @@
   <string name="extensionStoresScreen.deleteStore.title">Remover loja de extensões</string>
   <string name="pref_webtoon_vertical_navigator_on_left">Coloque o navegador vertical no lado esquerdo</string>
   <string name="extensionStoresScreen.deleteStore.body">Você deseja remover a loja de extensões \"%1$s\" (%2$s)?</string>
+  <string name="app_name" translatable="false">Houri</string>
+  <string name="action_web_view" translatable="false">WebView</string>
+  <string name="reading_stats">Estatísticas de leitura</string>
+  <string name="total_reading_time">Tempo total de leitura</string>
+  <string name="action_reading_stats">Estatísticas de leitura</string>
+  <string name="stats_scale_by_manga">Por mangá</string>
+  <string name="stats_scale_total">Total</string>
+  <string name="pref_stats_cover_style">Estilo de capa das estatísticas</string>
+  <string name="pref_stats_cover_square">Quadrado (Compacto)</string>
+  <string name="pref_stats_cover_book">Livro (Inteiro)</string>
+  <string name="pref_category_extensions">Extensões</string>
+  <string name="ext_info_warning">Aviso</string>
+  <string name="ext_content_warning_safe">Seguro</string>
+  <string name="ext_content_warning_mixed">Misturado</string>
+  <string name="ext_content_warning_nsfw">18+</string>
+  <string name="ext_content_warning_mixed_description">Fontes desta extensão podem conter conteúdo ambos seguro e +18.</string>
+  <string name="ext_content_warning_nsfw_description">Fontes desta extensão são principalmente focadas em conteúdo +18.</string>
+  <string name="ext_installer_packageinstaller" translatable="false">Instalador de pacotes</string>
+  <string name="ext_installer_shizuku" translatable="false">Shizuku</string>
+  <string name="ext_installer_private" translatable="false">Privado</string>
+  <string name="pref_continuous_minwidth">Largura mínima</string>
 </resources>

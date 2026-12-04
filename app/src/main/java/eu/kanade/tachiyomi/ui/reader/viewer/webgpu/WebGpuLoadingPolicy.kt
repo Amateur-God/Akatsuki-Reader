@@ -39,4 +39,45 @@ internal fun predictedLoadingFootprint(
         (imageHeight * scale).roundToInt().coerceIn(1, maxCaptureSide),
     )
 }
+
+/** First-viewport loading chrome geometry, in the Compose page's own units. */
+internal data class ContinuousLoadingLayout(
+    val firstViewportHeight: Float,
+    val contentScale: Float,
+)
+
+/** Resolve the viewport width that actually fits the continuous content column. */
+internal fun continuousLoadingViewportWidth(
+    screenWidth: Float,
+    surfaceWidth: Int,
+    columnWidth: Int,
+): Float {
+    if (!screenWidth.isFinite() || screenWidth <= 0f) return 0f
+    if (surfaceWidth <= 0 || columnWidth <= 0) return screenWidth
+    return screenWidth * columnWidth.coerceAtMost(surfaceWidth) / surfaceWidth
+}
+
+/** Resolve the loading chrome's footprint and its inverse of the renderer's width-fit scale. */
+internal fun continuousLoadingLayout(
+    pageWidth: Float,
+    pageHeight: Float,
+    viewportWidth: Float,
+    viewportHeight: Float,
+): ContinuousLoadingLayout {
+    val safePageHeight = pageHeight.takeIf { it.isFinite() && it > 0f } ?: 0f
+    if (
+        !pageWidth.isFinite() || pageWidth <= 0f ||
+        !viewportWidth.isFinite() || viewportWidth <= 0f ||
+        !viewportHeight.isFinite() || viewportHeight <= 0f
+    ) {
+        return ContinuousLoadingLayout(safePageHeight, 1f)
+    }
+
+    val viewportInPageUnits = pageWidth.toDouble() * viewportHeight / viewportWidth
+    val contentScale = (pageWidth.toDouble() / viewportWidth).toFloat()
+    return ContinuousLoadingLayout(
+        firstViewportHeight = min(safePageHeight.toDouble(), viewportInPageUnits).toFloat(),
+        contentScale = contentScale.takeIf { it.isFinite() && it > 0f } ?: 1f,
+    )
+}
 // KMK <--

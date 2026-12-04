@@ -149,6 +149,10 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
     if [ "$NAME" = "ContinuousScaleHarness" ]; then
         SOURCES+=("$REPO_ROOT/external/webgpuviewer-houri/library/src/main/java/ca/mpreg/webgpuviewer/renderer/ContinuousPageScale.kt")
     fi
+    # The continuous page walk must wait at an unmeasured page instead of skipping through chapters.
+    if [ "$NAME" = "ContinuousPageWalkHarness" ]; then
+        SOURCES+=("$REPO_ROOT/external/webgpuviewer-houri/library/src/main/java/ca/mpreg/webgpuviewer/viewer/ContinuousPageWalk.kt")
+    fi
     # Surface teardown is detach-first and once per lifecycle, with no idle render-loop drain.
     if [ "$NAME" = "SurfaceTeardownHarness" ]; then
         SOURCES+=("$REPO_ROOT/external/webgpuviewer-houri/library/src/main/java/ca/mpreg/webgpuviewer/renderer/SurfaceTeardownPolicy.kt")

@@ -1,6 +1,7 @@
 // Runs the REAL Android-free continuous page-scale formula from TileRenderer's draw path.
 
 import ca.mpreg.webgpuviewer.renderer.continuousPageScaleAtZoom1
+import java.io.File
 
 private var failures = 0
 
@@ -25,6 +26,14 @@ fun main() {
     val croppedScale = continuousPageScaleAtZoom1(contentWidth = 900f, cropWidth = 500)
     check("the cropped content fills content width at zoom 1", croppedScale == 1.8f)
     check("zoom multiplies the content-width scale exactly as before", contentScale * 2f == 1.8f)
+
+    val continuous = File(
+        "external/webgpuviewer-houri/library/src/main/java/ca/mpreg/webgpuviewer/viewer/ImageViewerContinuousState.kt",
+    ).readText()
+    check(
+        "live Compose placement uses the same content-width scale as GPU capture",
+        "continuousPageScaleAtZoom1(contentWidth, page.width)" in continuous,
+    )
 
     if (failures > 0) {
         println("FAILURES: $failures")

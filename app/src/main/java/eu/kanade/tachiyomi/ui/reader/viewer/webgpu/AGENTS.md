@@ -77,8 +77,15 @@ reader foreground, always shows the clamped percentage (including 0%), then show
 There is no old per-device pineapple texture cache to invalidate. `LoadingPolicyHarness` pins the
 resource and behavior. Continuous placeholders use `PredictedImageSize` to reserve an aspect-correct
 `ComposePageSize.Of`; header validation can replace the placeholder with a sized twin while keeping
-progress/stage. The placeholder's stage is observational only. `DecodeTrace` retains its bounded
-outcome map, per-worker stage history and stall report. `WebGpuDiagnostics.recordDecode` aggregates.
+progress/stage. Continuous loading chrome is capped to the first viewport in page units and
+inverse-scaled against the host's width fit: centering it at five eighths of the *whole predicted
+strip* puts it thousands of pixels off screen, and drawing it without the inverse scale magnifies it.
+The width is the resolved content column, not always the full surface; live Compose placement and
+GPU capture both use `continuousPageScaleAtZoom1(contentWidth, page.width)` so side-padded columns
+agree. `LoadingPolicyHarness` and `ContinuousScaleHarness` cover that geometry alongside the
+icon/easing/progress policy. The
+placeholder's stage is observational only. `DecodeTrace` retains its bounded outcome map, per-worker
+stage history and stall report. `WebGpuDiagnostics.recordDecode` aggregates.
 
 Whole-file reads stop at `memoryBudget.maxPageBytes()` during the read, and acceptable JXL input must
 also fit `jxlPageBytes()` before enhancement. A missing stream first re-resolves through the loader;
@@ -228,7 +235,7 @@ python3 -m py_compile scripts/webgpu-upstream/sync.py
 ```
 
 Relevant harnesses include `DecodePriority`, `DecodeQueue`, `DecodeBytePolicy`, `SourceRequery`,
-`LoadingPolicy`, `StuckLadder`, `SpreadMath`, `MemoryBudget`, `DeviceMemory`, `ImageValidation`,
+`LoadingPolicy`, `ContinuousPageWalk`, `ContinuousScale`, `StuckLadder`, `SpreadMath`, `MemoryBudget`, `DeviceMemory`, `ImageValidation`,
 `ColumnWidth`, `SessionHealth`, `WebGpuHealth`, `WebGpuOffer`,
 `UploadGeneration`, `UploadPace`, `DeviceLossSignal`, `GenerationCache`,
 `RenderProbePolicy`, `SwapchainRecovery`, `TileCachePolicy`, `ArtCnnPolicy` and
@@ -264,6 +271,7 @@ nested class through a type alias - so `PageKey.Reader` does not compile.
 | HTML/empty page error | `PageBytesValidator` verdict and the page's source response; do not debug native decoder first |
 | Same corrupt page returns after retry | `requerySuspectPage` budget and segment+parent eviction; `retryPage` alone can reuse bad cache bytes |
 | Loading page/icon regression | `LoadingPolicyHarness`, master `ic_houri`, percentage/stage and predicted Compose footprint |
+| A fling jumps pages/chapters while placeholders load | `ContinuousPageWalkHarness`; zero/invalid content height must stop the forward walk at that page's top with no carried delta |
 | Repeated same-page placeholders | `DecodeTrace` stage, `recordEviction` churn, split-list version and queue priority |
 | Decode stops after a rebuild | Upload generation triple and whether the old shell was retired; never reuse a retired adapter |
 | Black screen with `frames=0` | Surface acquisition/detach, swapchain ladder, `GpuTrace`, not image quality settings |

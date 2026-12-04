@@ -29,8 +29,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastCoerceIn
+// KMK --> First-viewport loading geometry.
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
+// KMK <--
 import ca.mpreg.webgpuviewer.viewer.ComposePageSize
 import ca.mpreg.webgpuviewer.viewer.ImagePage
+// KMK --> Live content-column width for loading geometry.
+import ca.mpreg.webgpuviewer.viewer.ImageViewerContinuousState
+// KMK <--
 import eu.kanade.presentation.reader.ChapterTransition
 import eu.kanade.presentation.reader.ReaderError
 import eu.kanade.presentation.util.formattedMessage
@@ -165,20 +174,42 @@ class ProgressPage(
             // KMK <--
             return
         }
-        // WebtoonPageHolder centred its spinner below a quarter-height top margin, which puts it
-        // at five eighths of the slot rather than halfway down.
+        // KMK --> Keep loading chrome in the first viewport, cancelling the page's width-fit scale.
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val configuration = LocalConfiguration.current
+            val continuousState = viewer.viewerState as ImageViewerContinuousState
+            val layout = continuousLoadingLayout(
+                pageWidth = maxWidth.value,
+                pageHeight = maxHeight.value,
+                viewportWidth = continuousLoadingViewportWidth(
+                    screenWidth = configuration.screenWidthDp.toFloat(),
+                    surfaceWidth = continuousState.width,
+                    columnWidth = continuousState.forceColumnWidth,
+                ),
+                viewportHeight = configuration.screenHeightDp.toFloat(),
+            )
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(top = maxHeight * STRIP_PROGRESS_TOP_FRACTION),
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(layout.firstViewportHeight.dp)
+                    .padding(top = layout.firstViewportHeight.dp * STRIP_PROGRESS_TOP_FRACTION),
                 contentAlignment = Alignment.Center,
             ) {
-                // KMK --> Reviewed Hyoukan compatibility hook; see FEATURE_LEDGER.md.
-                ProgressContent()
-                // KMK <--
+                Box(
+                    modifier = Modifier
+                        // Measure the real chrome, then shrink only its drawing into this capture.
+                        .wrapContentSize(unbounded = true)
+                        .graphicsLayer {
+                            scaleX = layout.contentScale
+                            scaleY = layout.contentScale
+                        },
+                ) {
+                    ProgressContent()
+                }
             }
         }
+        // KMK <--
     }
 }
 

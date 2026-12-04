@@ -8,7 +8,7 @@
         "upstream": "app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webgpu/ReaderChromePages.kt",
         "local": "app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webgpu/upstream/ReaderChromePages.kt",
         "baseSha256": "65057750b0a4a00f4ca50dbe2d07b52473a115c89dc0af6d688448018b0aaa4b",
-        "overlaySha256": "aaa278a614f1a177e3c4c742dca966648e5c1a4302245d65cc05afde87cbc84e"
+        "overlaySha256": "ce676e96f206abd247e70cecf8106ef491d44295f662b23d5ead4b1200eab8c3"
       },
       {
         "upstream": "app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webgpu/WebGpuLongStripSettings.kt",
@@ -196,7 +196,7 @@
         "upstream": "library/src/main/java/ca/mpreg/webgpuviewer/viewer/ImageViewerContinuousState.kt",
         "local": "library/src/main/java/ca/mpreg/webgpuviewer/viewer/ImageViewerContinuousState.kt",
         "baseSha256": "aa60b05a8c51c9cd944b9651cd925b3fa6718534dc003315cbc4f30d38c3427c",
-        "overlaySha256": "0e77ab0565830d60a669cf5c4f37afd9d6194bd822ef1432b7505d04bbcf0413"
+        "overlaySha256": "1c2632102de2ea2ff8e39ffdb70899f35b74e05f80f34aeeebb63f311e35b424"
       },
       {
         "upstream": "library/src/main/java/ca/mpreg/webgpuviewer/viewer/ImageViewerState.kt",
@@ -227,7 +227,9 @@
       "library/src/main/java/ca/mpreg/webgpuviewer/renderer/WebGpuFrameDiagnostics.kt",
       "library/src/main/java/ca/mpreg/webgpuviewer/renderer/WebGpuRecovery.kt",
       "library/src/main/java/ca/mpreg/webgpuviewer/viewer/RenderProbe.kt",
-      "library/src/main/java/ca/mpreg/webgpuviewer/transition/TransitionNoneVertical.kt"
+      "library/src/main/java/ca/mpreg/webgpuviewer/transition/TransitionNoneVertical.kt",
+      "library/src/main/java/ca/mpreg/webgpuviewer/viewer/ContinuousPageWalk.kt",
+      "library/src/test/kotlin/ca/mpreg/webgpuviewer/viewer/ContinuousPageWalkTest.kt"
     ]
   },
   "i18n": {

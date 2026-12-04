@@ -30,6 +30,10 @@ files moved. See .github/scripts/release_notes.py.
 
 ### Fix
 
+- **Long-strip WebGPU scrolling no longer jumps across pages or chapters while pages are still loading.** Flinging now stops at the first unmeasured page instead of carrying the remaining scroll distance through every later placeholder.
+
+- **Long-strip WebGPU loading pages show the spinning book, percentage, and status text again.** The loading UI stays within the first viewport and at its intended size, including side-padded columns, instead of being centred far down the full strip or left invisible on a black page.
+
 - **The WebGPU reader now detaches and drains its surface before native window teardown.** The reader's own native-window release no longer overlaps an in-flight draw when leaving the reader or changing its lifecycle.
 
 - **Pages with EXIF orientation now render correctly instead of being rotated twice.** The image decoder already applies orientation, so the WebGPU reader no longer rotates fully downloaded pages a second time; streaming and whole-file decoding now agree.

@@ -1,6 +1,7 @@
 // Runs the REAL Android-free continuous page-scale formula from TileRenderer's draw path.
 
 import ca.mpreg.webgpuviewer.renderer.continuousPageScaleAtZoom1
+import ca.mpreg.webgpuviewer.viewer.continuousComposeLeft
 import java.io.File
 
 private var failures = 0
@@ -33,6 +34,18 @@ fun main() {
     check(
         "live Compose placement uses the same content-width scale as GPU capture",
         "continuousPageScaleAtZoom1(contentWidth, page.width)" in continuous,
+    )
+    check(
+        "a side-padded Compose page starts at the centered column's left edge",
+        continuousComposeLeft(anchorX = 540f, scale = 1f, contentWidth = 540f) == 270f,
+    )
+    check(
+        "live Compose placement uses content width for its horizontal origin",
+        "left = composeLeft(anchorX, s, contentWidth)" in continuous,
+    )
+    check(
+        "GPU Compose placement uses the same content-width origin",
+        "composeLeft(anchorX, s.scale, contentWidth)" in continuous,
     )
 
     if (failures > 0) {

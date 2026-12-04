@@ -113,4 +113,13 @@ fun main() {
         abs(padded.firstViewportHeight * paddedHostScale * 0.625f - viewportHeight * 0.625f) < 0.001f,
     )
     check("padded loader cancels its actual width fit", abs(padded.contentScale * paddedHostScale - 1f) < 0.0001f)
+
+    val decode = File(
+        "app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webgpu/upstream/WebGpuViewer.kt",
+    ).readText()
+    val streaming = decode.substringAfter("private fun startStreamDecode").substringBefore("private suspend fun buildPage")
+    check(
+        "streaming header validation reserves the decoded aspect before final adoption",
+        "reserveFeatureImageSize(page, width, height)" in streaming,
+    )
 }

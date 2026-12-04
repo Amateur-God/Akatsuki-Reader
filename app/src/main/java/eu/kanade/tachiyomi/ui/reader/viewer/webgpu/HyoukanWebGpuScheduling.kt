@@ -20,7 +20,7 @@ internal fun WebGpuViewer.decodePriorityOf(page: ViewerReaderPage, rendererDeman
     val direction = synchronized(scrollDirections) { scrollDirections[this] ?: 1 }
     return decodePriorityFor(
         isCurrent = currentPage === page,
-        isOnScreen = false,
+        isOnScreen = page.imagePage.isOnScreen,
         rendererDemanded = rendererDemanded,
         distance = featureDecodeDistance(page),
         scrollDirection = direction,

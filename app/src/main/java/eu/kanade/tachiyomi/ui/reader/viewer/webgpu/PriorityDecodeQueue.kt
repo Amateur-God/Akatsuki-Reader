@@ -34,7 +34,12 @@ internal class PriorityDecodeQueue<T : Any>(
     private val label: (T) -> String,
 ) {
 
-    private class Entry<E>(val element: E, val sortKey: Long)
+    private class Entry<E>(
+        val element: E,
+        val sortKey: Long,
+        val priority: Int,
+        val lifoTies: Boolean,
+    )
 
     // Highest sortKey first - [pop] takes index 0. Small enough (the working set is dozens of
     // pages) that an ArrayList with a binary-search insert beats any heap on allocation churn.
@@ -50,6 +55,9 @@ internal class PriorityDecodeQueue<T : Any>(
      * false = oldest first (preload walks).
      */
     fun enqueue(element: T, priority: Int, lifoTies: Boolean) {
+        // Render demand is re-published every frame. Identical state is not a newer demand and
+        // must not reshuffle LIFO ties or allocate a replacement entry.
+        if (entries.any { it.element === element && it.priority == priority && it.lifoTies == lifoTies }) return
         remove(element)
         val s = ++seq
         val sortKey = priority.toLong() * 1_000_000_000L + if (lifoTies) s else -s
@@ -59,7 +67,7 @@ internal class PriorityDecodeQueue<T : Any>(
             val mid = (lo + hi) ushr 1
             if (entries[mid].sortKey >= sortKey) lo = mid + 1 else hi = mid
         }
-        entries.add(lo, Entry(element, sortKey))
+        entries.add(lo, Entry(element, sortKey, priority, lifoTies))
     }
 
     /** Removes and returns the highest-priority element, or null when empty. */

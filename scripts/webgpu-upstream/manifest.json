@@ -38,7 +38,7 @@
         "upstream": "app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webgpu/WebGpuViewer.kt",
         "local": "app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webgpu/upstream/WebGpuViewer.kt",
         "baseSha256": "ffed60646da7ea14875ee74c196fbb86fdd3f7d1e50e44d96fadbf40bdab3f8e",
-        "overlaySha256": "f7b607adfee0abcee73d539e5d6ddf748642603585966d646408b8760b7023f2"
+        "overlaySha256": "7205ff80a89ac089ab0daad3f8ece8c3f8d0f6ff647ada325d332708c360d01f"
       },
       {
         "upstream": "app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webgpu/WebGpuViewerContinuous.kt",
@@ -196,13 +196,13 @@
         "upstream": "library/src/main/java/ca/mpreg/webgpuviewer/viewer/ImageViewerContinuousState.kt",
         "local": "library/src/main/java/ca/mpreg/webgpuviewer/viewer/ImageViewerContinuousState.kt",
         "baseSha256": "aa60b05a8c51c9cd944b9651cd925b3fa6718534dc003315cbc4f30d38c3427c",
-        "overlaySha256": "1c2632102de2ea2ff8e39ffdb70899f35b74e05f80f34aeeebb63f311e35b424"
+        "overlaySha256": "28b4bb0a34fbcf74865fde7a5d946625a5c43778eacca8017090579082ccd2d2"
       },
       {
         "upstream": "library/src/main/java/ca/mpreg/webgpuviewer/viewer/ImageViewerState.kt",
         "local": "library/src/main/java/ca/mpreg/webgpuviewer/viewer/ImageViewerState.kt",
         "baseSha256": "4676b2b21852344fe75569ad46b189a0e67b689dfa6ae2f957fe61195fa6ec4e",
-        "overlaySha256": "dac0add6eaca42fd768b3881ec20d58150db10cb75690eed31e20e7547089629"
+        "overlaySha256": "734cbae7614bc7098d5b8ce1955534294886dfa9e1efc044874db2c092b4a422"
       }
     ],
     "extensionFiles": [
@@ -229,7 +229,9 @@
       "library/src/main/java/ca/mpreg/webgpuviewer/viewer/RenderProbe.kt",
       "library/src/main/java/ca/mpreg/webgpuviewer/transition/TransitionNoneVertical.kt",
       "library/src/main/java/ca/mpreg/webgpuviewer/viewer/ContinuousPageWalk.kt",
-      "library/src/test/kotlin/ca/mpreg/webgpuviewer/viewer/ContinuousPageWalkTest.kt"
+      "library/src/main/java/ca/mpreg/webgpuviewer/viewer/HoldUntilFinalPolicy.kt",
+      "library/src/test/kotlin/ca/mpreg/webgpuviewer/viewer/ContinuousPageWalkTest.kt",
+      "library/src/test/kotlin/ca/mpreg/webgpuviewer/viewer/HoldUntilFinalPolicyTest.kt"
     ]
   },
   "i18n": {

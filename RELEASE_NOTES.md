@@ -34,6 +34,18 @@ files moved. See .github/scripts/release_notes.py.
 
 - **Long-strip WebGPU loading pages show the spinning book, percentage, and status text again.** The loading UI stays within the first viewport and at its intended size, including side-padded columns, instead of being centred far down the full strip or left invisible on a black page.
 
+- **WebGPU loading progress no longer freezes or stays blank when Hold until final is enabled.** Percentage, status, animation, and streaming previews continue updating while the final image loads.
+
+- **WebGPU pages no longer vanish or jump toward the chapter end when their real dimensions arrive.** Long-strip scrolling keeps the reader's absolute position as a placeholder grows, while rotation and other viewport resizing still preserve fractional progress. Streaming pages now reserve their real aspect ratio from the image header too.
+
+- **Pages exposed by zooming or taller viewports now load instead of remaining placeholders forever.** The WebGPU reader schedules everything the render walk reaches, prioritizes visible pages, and recovers downloads that have been stranded for 30 seconds without starting a decode. Recovery also selects the live replacement for a rebuilt current page instead of leaving the old destroyed page on screen.
+
+- **Visible and actively loading WebGPU pages are no longer evicted under cache or memory pressure.** Returning to a page no longer unexpectedly restarts it with a flickering placeholder, and loading placeholders no longer create phantom memory pressure before they own an image.
+
+- **WebGPU pages no longer flash through a background-only frame as they appear.** Loading-to-image and streaming-preview swaps now display the new content immediately instead of fading it under an opaque veil after the loader has already disappeared.
+
+- **Fixed a WebGPU reader initialization crash when tile caching is disabled, including on PowerVR devices.** Disabling the cache no longer interrupts viewer construction and forces an unnecessary fallback to the legacy pager.
+
 - **The WebGPU reader now detaches and drains its surface before native window teardown.** The reader's own native-window release no longer overlaps an in-flight draw when leaving the reader or changing its lifecycle.
 
 - **Pages with EXIF orientation now render correctly instead of being rotated twice.** The image decoder already applies orientation, so the WebGPU reader no longer rotates fully downloaded pages a second time; streaming and whole-file decoding now agree.

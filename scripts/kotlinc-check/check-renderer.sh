@@ -24,6 +24,7 @@
 # USAGE
 #   scripts/kotlinc-check/check-renderer.sh                    # whole renderer library
 #   scripts/kotlinc-check/check-renderer.sh renderer/WebGpuRenderer.kt   # one file (plus deps)
+#   scripts/kotlinc-check/check-renderer.sh --run-harness scripts/kotlinc-check/renderer-harness/ImageViewerStateConstructionHarness.kt
 # ---------------------------------------------------------------------------
 set -uo pipefail
 
@@ -36,6 +37,13 @@ CACHE="${GRADLE_USER_HOME:-$HOME/.gradle}/caches/modules-2/files-2.1"
 source "$REPO_ROOT/scripts/kotlinc-check/lib/resolve-deps.sh"
 
 die() { echo "check-renderer: $*" >&2; exit 1; }
+
+RUN_HARNESS=""
+if [ "${1:-}" = "--run-harness" ]; then
+    RUN_HARNESS="${2:-}"
+    [ -n "$RUN_HARNESS" ] || die "--run-harness needs a Kotlin harness path"
+    shift 2
+fi
 
 OUT=$(mktemp -d)
 trap 'rm -rf "$OUT"' EXIT
@@ -148,6 +156,26 @@ WEBGPU_JAR=$(cache_aar_classes "androidx.webgpu/webgpu") || WEBGPU_JAR=""
 [ -n "$WEBGPU_JAR" ] || die "could not resolve androidx.webgpu:webgpu from the Gradle cache"
 EXTRA_CP="$EXTRA_CP:$WEBGPU_JAR"
 
+# Constructor harnesses execute the real renderer with MockK confined to platform/GPU boundaries.
+# Ordinary checks pay no runtime or dependency cost for this opt-in mode.
+HARNESS_CP=""
+if [ -n "$RUN_HARNESS" ]; then
+    for coord in \
+        io.mockk/mockk-jvm \
+        io.mockk/mockk-core-jvm \
+        io.mockk/mockk-dsl-jvm \
+        io.mockk/mockk-agent-jvm \
+        io.mockk/mockk-agent-api-jvm \
+        net.bytebuddy/byte-buddy \
+        net.bytebuddy/byte-buddy-agent \
+        org.objenesis/objenesis
+    do
+        jar=$(cache_jar "$coord") || die "could not resolve $coord for $RUN_HARNESS"
+        HARNESS_CP="${HARNESS_CP:+$HARNESS_CP:}$jar"
+    done
+    HARNESS_CP="$HARNESS_CP:$REFLECT"
+fi
+
 # --- sources ----------------------------------------------------------------
 if [ "$#" -gt 0 ]; then
     SOURCES=()
@@ -162,6 +190,12 @@ else
     while IFS= read -r f; do SOURCES+=("$f"); done < <(find "$LIB_SRC" -name '*.kt' | sort)
 fi
 [ "${#SOURCES[@]}" -gt 0 ] || die "no sources to compile"
+if [ -n "$RUN_HARNESS" ]; then
+    case "$RUN_HARNESS" in
+        /*) SOURCES+=("$RUN_HARNESS") ;;
+        *)  SOURCES+=("$REPO_ROOT/$RUN_HARNESS") ;;
+    esac
+fi
 
 # --- compile ----------------------------------------------------------------
 # The Compose compiler plugin is required: ComposePageHost and the viewer state use @Composable
@@ -172,7 +206,7 @@ java -cp "$COMPILER_CP" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
     -jvm-target 17 \
     -Xplugin="$COMPOSE_PLUGIN" \
     -P plugin:androidx.compose.compiler.plugins.kotlin:generateFunctionKeyMetaClasses=false \
-    -cp "$EXTRA_CP" \
+    -cp "$EXTRA_CP${HARNESS_CP:+:$HARNESS_CP}" \
     -d "$OUT/classes" \
     "${SOURCES[@]}" > "$OUT/build.log" 2>&1
 STATUS=$?
@@ -188,5 +222,18 @@ if [ "$STATUS" -ne 0 ]; then
     exit 1
 fi
 
-WARNINGS=$(grep -cE 'warning:' "$OUT/build.log" 2>/dev/null || echo 0)
+WARNINGS=$(grep -cE 'warning:' "$OUT/build.log" 2>/dev/null || true)
 echo "OK — renderer library compiles (${#SOURCES[@]} source file(s), $WARNINGS warning(s))"
+
+if [ -n "$RUN_HARNESS" ]; then
+    # Native AndroidX boundaries cannot be intercepted by a desktop mocking agent. Compile the
+    # harness-only Java stand-ins after the real sources, then put them first only at runtime.
+    RUNTIME_STUBS="$OUT/runtime-stubs"
+    mkdir -p "$RUNTIME_STUBS"
+    while IFS= read -r stub; do
+        javac -cp "$EXTRA_CP" -d "$RUNTIME_STUBS" "$stub" || exit 1
+    done < <(find "$REPO_ROOT/scripts/kotlinc-check/stubs/androidx" -name '*.java' 2>/dev/null | sort)
+
+    MAIN_NAME=$(basename "$RUN_HARNESS" .kt)
+    java -cp "$RUNTIME_STUBS:$OUT/classes:$RENDERER_ROOT/library/src/main/resources:$EXTRA_CP:$HARNESS_CP" "${MAIN_NAME}Kt"
+fi

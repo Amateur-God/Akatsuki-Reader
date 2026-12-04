@@ -148,10 +148,15 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
     # Continuous zoom 1 uses content width rather than destination width; test the real formula.
     if [ "$NAME" = "ContinuousScaleHarness" ]; then
         SOURCES+=("$REPO_ROOT/external/webgpuviewer-houri/library/src/main/java/ca/mpreg/webgpuviewer/renderer/ContinuousPageScale.kt")
+        SOURCES+=("$REPO_ROOT/external/webgpuviewer-houri/library/src/main/java/ca/mpreg/webgpuviewer/viewer/ContinuousPageWalk.kt")
     fi
     # The continuous page walk must wait at an unmeasured page instead of skipping through chapters.
-    if [ "$NAME" = "ContinuousPageWalkHarness" ]; then
+    if [ "$NAME" = "ContinuousPageWalkHarness" ] || [ "$NAME" = "ContinuousAnchorHarness" ]; then
         SOURCES+=("$REPO_ROOT/external/webgpuviewer-houri/library/src/main/java/ca/mpreg/webgpuviewer/viewer/ContinuousPageWalk.kt")
+    fi
+    # Loading progress is live content: hold-until-final may hold fast frames, never loading updates.
+    if [ "$NAME" = "HoldUntilFinalHarness" ]; then
+        SOURCES+=("$REPO_ROOT/external/webgpuviewer-houri/library/src/main/java/ca/mpreg/webgpuviewer/viewer/HoldUntilFinalPolicy.kt")
     fi
     # Surface teardown is detach-first and once per lifecycle, with no idle render-loop drain.
     if [ "$NAME" = "SurfaceTeardownHarness" ]; then
@@ -227,11 +232,17 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
     # is covered by check.sh. Compiled directly rather than stubbed - a stub would be a copy, and
     # asserting a copy proves nothing about the thing that runs.
     case "$NAME" in
-        DecodePriorityHarness)
+        DecodePriorityHarness|RenderDemandHarness)
             # The queue itself, generic precisely so this file can link the real class.
             SOURCES+=("$WEBGPU_DIR/PriorityDecodeQueue.kt" "$WEBGPU_DIR/WebGpuDecodePriority.kt") ;;
+        ResidencyHarness)
+            SOURCES+=("$WEBGPU_DIR/WebGpuResidencyPolicy.kt") ;;
+        PageSwapHarness)
+            SOURCES+=("$WEBGPU_DIR/WebGpuPageSwapPolicy.kt") ;;
         StuckLadderHarness)
             SOURCES+=("$WEBGPU_DIR/WebGpuStuckLadder.kt") ;;
+        PageLivenessHarness)
+            SOURCES+=("$WEBGPU_DIR/WebGpuStuckLadder.kt" "$WEBGPU_DIR/RecoveredPageAction.kt") ;;
         SpreadMathHarness)
             SOURCES+=("$WEBGPU_DIR/WebGpuSpreadMath.kt") ;;
         MemoryBudgetHarness)

@@ -482,6 +482,8 @@ open class WebGpuViewer(
      *
      * Never evicts [reference], [keep], [currentPage] or what [pinnedFromPage] draws. Returns false
      * when nothing was evictable, so a trim loop stops instead of spinning.
+     * KMK --> Other on-screen pages and LOADING/DECODING pages are protected too, including fallback.
+     * KMK <--
      *
      * @param reference The page to use as reference (defaults to currentPage)
      * @param keep A page about to be handed out: evicted, it would be drawn destroyed.
@@ -489,7 +491,18 @@ open class WebGpuViewer(
     private fun evictFarthestPage(reference: ViewerPage? = null, keep: ViewerPage? = null): Boolean {
         val current = reference ?: currentPage ?: return false
         val candidates = pageCache.values
-            .filter { it !== current && it !== keep && it !== currentPage && !isPinned(it) }
+            // KMK --> Residency and memory trimming share the tested protected-page predicate.
+            .filter { candidate ->
+                canEvictViewerPage(
+                    isReference = candidate === current,
+                    isKeep = candidate === keep,
+                    isCurrent = candidate === currentPage,
+                    isPinned = isPinned(candidate),
+                    isOnScreen = candidate.imagePage.isOnScreen,
+                    isInFlight = candidate.state == PageState.LOADING || candidate.state == PageState.DECODING,
+                )
+            }
+            // KMK <--
             .toMutableSet()
         if (candidates.isEmpty()) return false
 
@@ -606,6 +619,7 @@ open class WebGpuViewer(
     internal fun recoverFeaturePage(page: ViewerReaderPage, rebuild: Boolean, requeue: Boolean) {
         synchronized(lock) {
             if (!pageInCache(page)) return
+            clearFeaturePageLoad(page)
             loadJobs.remove(pageKey(page))?.cancel()
             watchJobs.remove(pageKey(page))?.cancel()
             if (rebuild) {
@@ -614,9 +628,11 @@ open class WebGpuViewer(
                 page.state = PageState.IDLE
                 page.spreadPage?.let(::cleanupImage)
                 cleanupImage(page.imagePage)
-                if (requeue) {
+                val action = recoveredPageAction(wasCurrent = currentPage === page, requeue = requeue)
+                if (action.installReplacement) {
                     val replacement = getPage(page.page) as ViewerReaderPage
-                    queueForDecode(replacement, prioritize = true)
+                    if (action.updateCurrent) currentPage = replacement
+                    if (action.queue) queueForDecode(replacement, prioritize = true)
                 }
             } else if (page.state != PageState.DECODING) {
                 page.state = PageState.IDLE
@@ -990,7 +1006,11 @@ open class WebGpuViewer(
 
                 // For index 0, return the current spread
                 if (index == 0) {
-                    return@fetch buildSpreadPage(getSpreadAnchor(current))
+                    // KMK --> A render fetch is demand, including when no page boundary was crossed.
+                    val anchor = getSpreadAnchor(current)
+                    preloadPage(anchor, prioritize = true)
+                    // KMK <--
+                    return@fetch buildSpreadPage(anchor)
                 }
 
                 // Navigate by spreads from current
@@ -1000,6 +1020,9 @@ open class WebGpuViewer(
                     page = nextPage(page, step) ?: return@fetch null
                 }
 
+                // KMK --> Zooming or a tall viewport can expose pages beyond the last preload window.
+                preloadPage(page, prioritize = true)
+                // KMK <--
                 return@fetch buildSpreadPage(page)
             }
 
@@ -1423,6 +1446,9 @@ open class WebGpuViewer(
             if (page.state != PageState.LOADING) page.state = PageState.IDLE
         }
         page.page.chapter.pageLoader?.retryPage(page.page)
+        // KMK --> An explicit user retry starts a fresh stuck-page ladder.
+        resetFeatureStallAttempts(page)
+        // KMK <--
         synchronized(lock) {
             if (pageInCache(page)) queueForDecode(page, prioritize = true)
         }
@@ -1466,6 +1492,9 @@ open class WebGpuViewer(
             requestDownload(page)
         }
 
+        // KMK --> Loader stalls need a deadline even when no native decode has started.
+        val loadStartedAt = noteFeaturePageLoadStarted(page)
+        // KMK <--
         val watch = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 val downloadProgressJob = launch {
@@ -1527,6 +1556,9 @@ open class WebGpuViewer(
                 logcat(LogPriority.ERROR, e) { "startPageLoad error" }
                 synchronized(lock) { if (pageInCache(page)) page.state = PageState.IDLE }
             } finally {
+                // KMK --> Only this load token may clear the deadline, never a replacement watch's.
+                noteFeaturePageLoadFinished(page, loadStartedAt)
+                // KMK <--
                 val self = coroutineContext[Job]
                 synchronized(lock) {
                     if (watchJobs[pageKey(page)] === self) watchJobs.remove(pageKey(page))
@@ -1681,6 +1713,9 @@ open class WebGpuViewer(
                     val verdict = PageBytesValidator.inspect(live.peek(64 * 1024))
                     if (!verdict.isAcceptable) {
                         throw IOException(verdict.detail ?: "Invalid streaming image bytes")
+                    }
+                    verdict.width?.let { width ->
+                        verdict.height?.let { height -> reserveFeatureImageSize(page, width, height) }
                     }
                     // KMK <--
                     // available() 0 stops the read after the header.
@@ -1873,7 +1908,16 @@ open class WebGpuViewer(
                         page.preview = single
                         page.imagePage = single
                         cleanupImage(old)
-                        if (old.isOnScreen) single.fadeIn()
+                        // KMK --> A Compose loader is already gone; fading its replacement veils it in background.
+                        if (shouldFadeDecodedReplacement(
+                                oldWasOnScreen = old.isOnScreen,
+                                fromPreview = false,
+                                oldWasComposePlaceholder = old is ImagePage.Compose,
+                            )
+                        ) {
+                            single.fadeIn()
+                        }
+                        // KMK <--
                         if (!isDualPageMode() && !applyWideZoomIfNeeded(single)) applyFitModeAnchor(single)
                         viewerState.invalidate()
                     }
@@ -2081,9 +2125,16 @@ open class WebGpuViewer(
                         page.imagePage = imagePage
                         page.preview = null
                         cleanupImage(old)
-                        // Fade up from the placeholder's colour, if that placeholder was on screen -
-                        // one that decoded out of view has nothing left to fade from.
-                        if (old.isOnScreen && !fromPreview) imagePage.fadeIn()
+                        // KMK --> Compose loader replacement is immediate; other predecessors keep upstream's fade.
+                        if (shouldFadeDecodedReplacement(
+                                oldWasOnScreen = old.isOnScreen,
+                                fromPreview = fromPreview,
+                                oldWasComposePlaceholder = old is ImagePage.Compose,
+                            )
+                        ) {
+                            imagePage.fadeIn()
+                        }
+                        // KMK <--
                         if (!isDualPageMode() && !applyWideZoomIfNeeded(imagePage)) {
                             applyFitModeAnchor(imagePage)
                         }
@@ -2283,7 +2334,10 @@ open class WebGpuViewer(
         synchronized(lock) {
             val cachedPage = findInCache(pageKey(page)) ?: return
             if (cachedPage is ViewerReaderPage) {
-                queueForDecode(cachedPage, prioritize)
+                // KMK --> Render demand tracks genuine absence and cannot immediately undo GIVE_UP.
+                if (prioritize) noteFeatureDemand(cachedPage)
+                if (featureDecodeRetryAllowed(cachedPage)) queueForDecode(cachedPage, prioritize)
+                // KMK <--
             }
         }
     }
@@ -2326,6 +2380,9 @@ open class WebGpuViewer(
     private fun startDownload(page: ViewerPage) {
         synchronized(lock) {
             val cachedPage = findInCache(pageKey(page)) as? ViewerReaderPage ?: return
+            // KMK --> A preload must not bypass a terminal ladder before fresh demand re-arms it.
+            if (!featureDecodeRetryAllowed(cachedPage)) return
+            // KMK <--
             if (cachedPage.page.status == Page.State.Ready || cachedPage.isDecoded) return
             when (cachedPage.state) {
                 // Watched already: only re-request, in this order.

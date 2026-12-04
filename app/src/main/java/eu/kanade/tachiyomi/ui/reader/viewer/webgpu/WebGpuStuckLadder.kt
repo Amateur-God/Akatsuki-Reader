@@ -99,4 +99,17 @@ internal fun stuckRetryDue(nowMs: Long, lastAttemptAtMs: Long): Boolean =
  */
 internal fun stuckRetryBudgetReset(nowMs: Long, lastAttemptAtMs: Long): Boolean =
     nowMs - lastAttemptAtMs > STUCK_REDRIVE_FRESH_WINDOW_MS
+
+/** Whether a loader has exceeded its deadline. A missing timestamp or clock rollback is not a stall. */
+internal fun stuckLoadRecoveryDue(nowMs: Long, loadStartedAtMs: Long): Boolean =
+    loadStartedAtMs > 0L && nowMs - loadStartedAtMs >= STUCK_LOAD_DEADLINE_MS
+
+/** GIVE_UP is terminal until genuine fresh demand, not something the next render frame undoes. */
+internal fun stuckRetryAllowed(attempts: Int): Boolean = attempts <= STUCK_REDRIVE_HARD_LIMIT
+
+/** A fresh retry needs both an absent-demand window and no recovery attempt inside that window. */
+internal fun stuckRetryDemandReset(nowMs: Long, lastDemandAtMs: Long, lastAttemptAtMs: Long): Boolean =
+    lastDemandAtMs > 0L &&
+        nowMs - lastDemandAtMs > STUCK_REDRIVE_FRESH_WINDOW_MS &&
+        stuckRetryBudgetReset(nowMs, lastAttemptAtMs)
 // KMK <--

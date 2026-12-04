@@ -32,10 +32,11 @@ internal fun estimatedFeaturePageBytes(image: ImagePage): Long = when (image) {
     is ImagePage.ImageSpread ->
         (image.left?.let(::estimatedFeaturePageBytes) ?: 0L) +
             (image.right?.let(::estimatedFeaturePageBytes) ?: 0L)
-    is ImagePage.ImageSingle -> {
-        val pixels = image.width.toLong() * image.height.toLong()
-        if (pixels <= 0L) 0L else pixels * 4L * 4L / 3L
-    }
+    is ImagePage.ImageSingle -> estimatedResidentImageBytes(
+        width = image.width,
+        height = image.height,
+        hasPixels = image !is ImagePage.Compose || image.currentImage != null,
+    )
     else -> 0L
 }
 

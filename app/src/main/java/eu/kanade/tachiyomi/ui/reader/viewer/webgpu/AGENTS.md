@@ -59,7 +59,8 @@ closing a reader drops that buffer, not the HTTP download.
    cancellation. The original array is never mutated. `UpscaleReaderBridge` is the byte-upscale seam.
 4. `ImageDecoder` decodes the display bytes. Decode-while-downloading is retained for post-decode-only
    extensions; an active byte transformer bypasses streaming and uses the complete-file path.
-   Streaming validation uses `DownloadStream.peek`, which never consumes input. Partial previews and
+   Streaming validation uses `DownloadStream.peek`, which never consumes input. Both whole-file and
+   streaming header validation reserve the decoded aspect immediately. Partial previews and
    whole-file fallback remain upstream behavior.
 5. Still images arrive with EXIF already applied by decoder v18. Dual-page rotate-to-fit uses
    `ImageUtil.rotateQuarter`; `downsampleTargetForDisplay` uses `WebGpuMemoryBudget.maxDecodedPixels`.
@@ -81,11 +82,23 @@ progress/stage. Continuous loading chrome is capped to the first viewport in pag
 inverse-scaled against the host's width fit: centering it at five eighths of the *whole predicted
 strip* puts it thousands of pixels off screen, and drawing it without the inverse scale magnifies it.
 The width is the resolved content column, not always the full surface; live Compose placement and
-GPU capture both use `continuousPageScaleAtZoom1(contentWidth, page.width)` so side-padded columns
-agree. `LoadingPolicyHarness` and `ContinuousScaleHarness` cover that geometry alongside the
+GPU capture both use `continuousPageScaleAtZoom1(contentWidth, page.width)` and derive their left
+edge from that same content width, so side-padded columns stay centered instead of snapping left. `LoadingPolicyHarness` and `ContinuousScaleHarness` cover that geometry alongside the
 icon/easing/progress policy. The
 placeholder's stage is observational only. `DecodeTrace` retains its bounded outcome map, per-worker
 stage history and stall report. `WebGpuDiagnostics.recordDecode` aggregates.
+
+`holdUntilFinal` must not hold a repeated Loading stage: progress, stage text, animation and streaming
+previews are live content, and suppressing their later frames leaves the first loading frame frozen or
+blank. `HoldUntilFinalPolicy` permits every Loading and Final frame and holds only repeated Fast content;
+`HoldUntilFinalHarness` and the renderer `HoldUntilFinalPolicyTest` pin that distinction.
+
+A viewport resize preserves fractional continuous-page progress, but a placeholder gaining its real
+decoded height preserves the absolute scroll offset (clamped only to a shorter page's bottom). Never
+multiply by the decode growth ratio: near a placeholder's bottom that teleports past unread content.
+`ContinuousAnchorHarness` covers both resize and decode correction. Compose loader→preview/final swaps
+do not fade from the already-destroyed loader: that produces an opaque background veil, so
+`shouldFadeDecodedReplacement` makes those replacements immediate while preserving other fades.
 
 Whole-file reads stop at `memoryBudget.maxPageBytes()` during the read, and acceptable JXL input must
 also fit `jxlPageBytes()` before enhancement. A missing stream first re-resolves through the loader;
@@ -99,10 +112,14 @@ watch path. This is deliberately different from `refreshImageUrl`, which cannot 
 `PriorityDecodeQueue` uses `decodePriorityFor`: current > on-screen > renderer demand > directional
 preload, with distance capped and LIFO/FIFO tie rules intact. `HyoukanWebGpuScheduling` computes the
 chapter-local signed distance and last travel direction. `WebGpuViewer` uses the tested queue and a
-pool sized by `decodeParallelismFor`, not an unbounded executor.
+pool sized by `decodeParallelismFor`, not an unbounded executor. Every renderer `fetchPage` is also
+decode demand: a tall viewport or zoom can expose shells beyond the previous preload window, and those
+must not remain IDLE. Identical queue re-offers are no-ops; genuine priority changes still reorder.
 
-Normal residency is Mihon's pinned-transition-aware cache. Memory eviction uses the same protected
-page rules and an estimated RGBA+mip byte cost. A split/list-version change at `setChapters` retires
+Normal residency is Mihon's pinned-transition-aware cache. Other on-screen pages and LOADING/DECODING
+pages are protected alongside current/keep/pinned pages, including when a neighbour-walk gap forces the
+fallback victim. Memory eviction uses the same protected rules and an estimated RGBA+mip byte cost;
+a Compose placeholder without a captured snapshot costs zero instead of creating phantom pressure. A split/list-version change at `setChapters` retires
 shells that could name the removed parent, then runs the normal fresh-open path.
 `HyoukanWebGpuPageWindow` retains the small pure split/watch primitives and tests; v60 does not need a
 second page graph or parallel `PageKey` implementation.
@@ -110,7 +127,9 @@ second page graph or parallel `PageKey` implementation.
 ## Stuck-page ladder
 
 The watchdog is observational between actions and never joins a native decode while holding `lock`.
-Attempts are per chapter/index and rate-limited by `STUCK_REDRIVE_COOLDOWN_MS` (1.5s):
+It also timestamps load/watch attempts: a loader stranded before native decode recovers at
+`STUCK_LOAD_DEADLINE_MS` (30s) rather than remaining LOADING forever. Attempts are per chapter/index
+and rate-limited by `STUCK_REDRIVE_COOLDOWN_MS` (1.5s):
 
 | Attempt | Action | Safety rule |
 |---|---|---|
@@ -118,8 +137,14 @@ Attempts are per chapter/index and rate-limited by `STUCK_REDRIVE_COOLDOWN_MS` (
 | 4–9 | `REBUILD` | Cancel loader/watch jobs, retire the shell and its image, create a fresh shell and queue it |
 | 10 | `GIVE_UP` | Retire without requeue; a late native completion cannot adopt into the removed shell |
 
-`WebGpuDiagnostics.recordLadder` and the stall counter expose each rung. A new demand after the fresh
-window can create a fresh shell. No timeout is represented as a successful decode.
+A rebuilt **current** page always installs a fresh cached shell and updates `currentPage`, including
+GIVE_UP (`requeue=false`); otherwise rendering keeps pointing at destroyed content and fresh demand
+has no shell to re-arm. Non-current pages allocate a replacement only when requeueing. Cache identity
+checks and their keyed retry decisions run under `lock`, never as an unlocked check-then-act race.
+
+`WebGpuDiagnostics.recordLadder` and the stall counter expose each rung. Continuous render demand
+cannot immediately undo GIVE_UP; only genuine absence past the fresh window, a successful decode, or
+an explicit user retry re-arms the budget. No timeout is represented as a successful decode.
 
 ## Device and surface recovery
 
@@ -138,6 +163,11 @@ transition snapshot textures/deferred views and the font family cache; transitio
 `Hdr.resetSurfaceSupportForBackendChange` clears the surface-format/HDR answer so a new backend is
 actually measured. Prewarm is diagnostic only, not a substitute for invalidation.
 
+`ImageViewerState` initializes `dirty` and `renderWake` before constructing its tile renderer: assigning
+`enabled = false` synchronously calls `invalidate()`, and doing that before those fields exist crashes
+cache-disabled/PowerVR viewer construction. `ImageViewerStateConstructionHarness` executes this real
+path with only platform/GPU boundaries replaced.
+
 `ImageViewerState` registers rebuild/loss listeners. Its tile renderer is **abandoned**, not cleaned
 through dead handles: worker jobs are cancelled, references dropped, and a fresh `TileRenderer` gets
 the previous filters, samplers, LUT and cache policy. `RenderProbe` tracks encoded page/image quads;
@@ -152,8 +182,8 @@ switch are the only offer gates.
 `WebGpuMemoryMath` is Android-free and harnessed; `WebGpuMemoryBudget` only samples Android state and
 publishes immutable snapshots. `DeviceTier`/`MemoryPressure` are shared with `core:common`.
 
-- `decodedPagesBytes` drives protected-page eviction. Current, pinned and in-flight pages are not
-  dropped merely because a timer fired.
+- `decodedPagesBytes` drives protected-page eviction. Current, on-screen, pinned and in-flight pages
+  are not dropped merely because a timer fired.
 - `maxDecodedPixels` controls decode-time downsampling with a display-width floor. The mip chain is
   included in memory estimates.
 - `tileCacheBytes` goes through `ImageViewerState.setCacheByteBudget`; `onLowMemory` sheds tile atlas
@@ -228,6 +258,7 @@ No Gradle build is required for policy work. Use:
 scripts/kotlinc-check/check.sh <changed Kotlin files>
 scripts/kotlinc-check/check_app_overlay.py         # strict project imports + dependency closure
 scripts/kotlinc-check/check-renderer.sh            # real renderer library + cached AndroidX WebGPU API
+scripts/kotlinc-check/check-renderer.sh --run-harness scripts/kotlinc-check/renderer-harness/ImageViewerStateConstructionHarness.kt
 scripts/kotlinc-check/run-harness.sh               # app-overlay preflight + all behavior harnesses
 python3 scripts/webgpu-upstream/sync.py verify --mihon-dir /path/to/mihon
 python3 scripts/webgpu-upstream/test_sync.py
@@ -235,7 +266,7 @@ python3 -m py_compile scripts/webgpu-upstream/sync.py
 ```
 
 Relevant harnesses include `DecodePriority`, `DecodeQueue`, `DecodeBytePolicy`, `SourceRequery`,
-`LoadingPolicy`, `ContinuousPageWalk`, `ContinuousScale`, `StuckLadder`, `SpreadMath`, `MemoryBudget`, `DeviceMemory`, `ImageValidation`,
+`LoadingPolicy`, `HoldUntilFinal`, `ContinuousPageWalk`, `ContinuousAnchor`, `ContinuousScale`, `RenderDemand`, `Residency`, `PageLiveness`, `PageSwap`, `StuckLadder`, `SpreadMath`, `MemoryBudget`, `DeviceMemory`, `ImageValidation`,
 `ColumnWidth`, `SessionHealth`, `WebGpuHealth`, `WebGpuOffer`,
 `UploadGeneration`, `UploadPace`, `DeviceLossSignal`, `GenerationCache`,
 `RenderProbePolicy`, `SwapchainRecovery`, `TileCachePolicy`, `ArtCnnPolicy` and
@@ -271,8 +302,14 @@ nested class through a type alias - so `PageKey.Reader` does not compile.
 | HTML/empty page error | `PageBytesValidator` verdict and the page's source response; do not debug native decoder first |
 | Same corrupt page returns after retry | `requerySuspectPage` budget and segment+parent eviction; `retryPage` alone can reuse bad cache bytes |
 | Loading page/icon regression | `LoadingPolicyHarness`, master `ic_houri`, percentage/stage and predicted Compose footprint |
+| Loading UI frozen on its first frame with Hold until final | `HoldUntilFinalHarness`: Loading is live; only repeated Fast content may be held |
+| Cache-disabled/PowerVR viewer construction crash | `ImageViewerStateConstructionHarness`; `dirty`/`renderWake` must precede the tile renderer's synchronous invalidation |
 | A fling jumps pages/chapters while placeholders load | `ContinuousPageWalkHarness`; zero/invalid content height must stop the forward walk at that page's top with no carried delta |
-| Repeated same-page placeholders | `DecodeTrace` stage, `recordEviction` churn, split-list version and queue priority |
+| Decode-size correction jumps toward the page/chapter end | `ContinuousAnchorHarness`; decode growth preserves absolute offset, viewport resize preserves fraction |
+| A tall/zoomed-out viewport leaves later placeholders unloaded | `RenderDemandHarness`; renderer fetch must queue shells beyond the old preload window |
+| Repeated same-page placeholders | `DecodeTrace` stage, `recordEviction` churn, `ResidencyHarness`, split-list version and queue priority |
+| Loader never reaches native decode | `PageLivenessHarness`; load/watch timestamps and the 30-second recovery deadline |
+| A decoded page flashes through a background frame | `PageSwapHarness`; Compose loader replacements must not start a background veil |
 | Decode stops after a rebuild | Upload generation triple and whether the old shell was retired; never reuse a retired adapter |
 | Black screen with `frames=0` | Surface acquisition/detach, swapchain ladder, `GpuTrace`, not image quality settings |
 | Black screen with `frames>0` and `quads=0` | Page geometry, spread composition, tile coverage and `RenderProbe.lastPage/lastRect` |

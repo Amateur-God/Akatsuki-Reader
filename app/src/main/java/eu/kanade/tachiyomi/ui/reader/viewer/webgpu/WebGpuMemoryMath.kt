@@ -170,9 +170,6 @@ internal fun scaledMaxPageBytes(tier: DeviceTier, pressure: MemoryPressure): Lon
 internal fun scaledJxlPageBytes(tier: DeviceTier, pressure: MemoryPressure): Long =
     scaledBudget(tier.maxJxlPageBytes, budgetScaleFor(pressure), MIN_JXL_PAGE_BYTES)
 
-internal fun scaledDecodedPixels(tier: DeviceTier, pressure: MemoryPressure): Long =
-    scaledBudget(tier.maxDecodedPixels, pixelScaleFor(pressure), DECODED_PIXELS_FLOOR)
-
 /**
  * The pixel floor itself, for the one caller that scales a ceiling it computed rather than the
  * tier's (`Budget.from`, which starts from the panel-capped ceiling).
@@ -193,16 +190,4 @@ internal fun scaledDecodedPixelsFloor(): Long = DECODED_PIXELS_FLOOR
 internal fun fitsWorkingSet(bytes: Long, decodedPagesBytes: Long): Boolean =
     bytes * 2L <= decodedPagesBytes
 
-/**
- * What a `width` x `height` RGBA image occupies on the GPU once its mip chain exists.
- *
- * The chain sums 1/4 + 1/16 + ... of the base, which is 1/3 more, so the total is 4/3 of
- * the base. Measuring the base alone undercounts by a third on every page - small enough to look
- * like rounding, large enough that a cache sized on it overflows.
- */
-internal fun uploadedImageBytes(width: Int, height: Int): Long {
-    if (width <= 0 || height <= 0) return 0L
-    val base = width.toLong() * height.toLong() * 4L
-    return base + base / 3L
-}
 // KMK <--

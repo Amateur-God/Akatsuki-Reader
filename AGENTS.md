@@ -365,7 +365,7 @@ Commit messages are for developers; `RELEASE_NOTES.md` is for users. Write both.
 ./gradlew :data:generateSqlDelightInterface  # after .sq / .sqm changes
 ```
 
-**Agent verification checklist:** when a build is requested, run it through `scripts/bugsanitizer/run.sh` (`--agent` for a full step trace); `scripts/kotlinc-check/` is the fast first pass. The default bsan sweep covers `spotlessApply` → `spotlessCheck` → `compileDebugUnitTestKotlin` → `assembleDebug`. State the command *and* the expected result so it can be checked in one pass.
+**Agent verification checklist:** when a build is requested, run it through `scripts/bugsanitizer/run.sh` (`--agent` for a full step trace); `scripts/kotlinc-check/` is the fast first pass. The default bsan sweep covers `spotlessApply` → `spotlessCheck` → `compileDebugUnitTestKotlin` → `app:testMtlDebugUnitTest` → `app:compileNomtlDebugUnitTestKotlin` → `assembleDebug`. The app's unit tests are flavored (`compileMtlDebugUnitTestKotlin` / `compileNomtlDebugUnitTestKotlin`), so the unqualified `compileDebugUnitTestKotlin` never compiles them — the sweep runs the MTL ones and compiles the no-MTL ones. State the command *and* the expected result so it can be checked in one pass.
 
 ---
 

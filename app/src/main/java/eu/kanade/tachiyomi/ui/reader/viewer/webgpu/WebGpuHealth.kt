@@ -55,13 +55,6 @@ object WebGpuHealth {
     const val SESSION_LOSS_STRIKE_THRESHOLD: Int = WebGpuHealthPolicy.SESSION_LOSS_STRIKE_THRESHOLD
 
     /**
-     * See [WebGpuHealthPolicy.DISABLE_STRIKES]. **Diagnostic only**: nothing gates the renderer on
-     * this count any more. It stays because the strike record and its harness still describe the
-     * threshold a degraded session is counted against.
-     */
-    const val DISABLE_STRIKES: Int = WebGpuHealthPolicy.DISABLE_STRIKES
-
-    /**
      * The build a strike count belongs to.
      *
      * `VERSION_NAME` is what a user and a report name, and it carries the CI build number for
@@ -90,31 +83,6 @@ object WebGpuHealth {
         }
         editor.apply()
     }
-
-    /**
-     * Strikes recorded **by this build**, or 0 when the stored count belongs to another one.
-     *
-     * Discarding the old count is a write, not just a read: leaving it in place would let a
-     * reinstall of the older build pick its own latch back up.
-     */
-    fun strikeCount(context: Context): Int = runCatching {
-        val build = currentBuild()
-        val record = read(context)
-        if (WebGpuHealthPolicy.shouldDiscard(record, build)) {
-            write(context, WebGpuHealthPolicy.EMPTY)
-            if (record.strikes > 0) {
-                // The in-app log is the only channel a phone-only user has, and "why did the
-                // reader stop opening on WebGPU" must have an answer there.
-                xLogE(
-                    "WebGPU health: discarding ${record.strikes} strike(s) recorded by build " +
-                        "${record.build} - this build ($build) gets a fresh try",
-                )
-            }
-        }
-        WebGpuHealthPolicy.strikesForBuild(record, build)
-    }.getOrDefault(0)
-
-    fun isDisabled(context: Context): Boolean = strikeCount(context) >= DISABLE_STRIKES
 
     /**
      * Marks the running session as having given up on its GPU device. See

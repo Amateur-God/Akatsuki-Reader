@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Verify and update the pinned Mihon/v60 WebGPU layers without flattening hooks.
 
-Read-only verification uses the hashes recorded in manifest.json; no upstream checkout is needed:
+Read-only verification uses the hashes recorded in manifest.json; no second upstream checkout is needed.
+The renderer checkout also supplies its pinned git objects for a complete tracked/untracked delta
+scan: any changed path not declared as an overlay or extension fails verification.
   python3 scripts/webgpu-upstream/sync.py verify
 
 After an intentional, reviewed hook edit, record its new reviewed overlay hash:
@@ -130,6 +132,31 @@ def check_base_hash(repo: Path, revision: str, upstream: str, expected: str, lab
         return
     if actual != expected:
         failures.append(f"{label}: canonical base hash {actual} != recorded {expected}")
+
+
+def renderer_changed_paths(repo: Path, revision: str) -> set[str]:
+    """Every tracked or untracked worktree path that differs from the pinned renderer tree."""
+    changed = set(filter(None, git(repo, "diff", "--name-only", revision, "--").splitlines()))
+    changed.update(filter(None, git(repo, "ls-files", "--others", "--exclude-standard").splitlines()))
+    return changed
+
+
+def check_undeclared_renderer_deltas(renderer: dict, renderer_dir: Path, failures: list[str]) -> None:
+    """A changed renderer file must be either a managed overlay or a declared extension."""
+    declared = {entry["local"] for entry in renderer["files"]}
+    declared.update(renderer["extensionFiles"])
+    try:
+        changed = renderer_changed_paths(renderer_dir, renderer["revision"])
+    except subprocess.CalledProcessError:
+        failures.append("cannot scan renderer for undeclared deltas against its pinned base")
+        return
+    for relative in sorted(changed - declared):
+        label = f"{renderer['directory']}/{relative}"
+        failures.append(
+            f"undeclared renderer delta in {label}: revert it, or declare an edited upstream file "
+            f"under renderer.files with upstream/local {relative!r} and run sync.py refresh --write; "
+            "declare renderer.extensionFiles only for a new fork-only file"
+        )
 
 
 def read_string_names(text: str) -> list[str]:
@@ -402,6 +429,8 @@ def verify(data: dict, mihon_repo: Path | None = None, renderer_repo: Path | Non
                 )
         except subprocess.CalledProcessError:
             failures.append("cannot resolve renderer HEAD/tag/base ancestry")
+
+        check_undeclared_renderer_deltas(renderer, renderer_dir, failures)
 
         for entry in renderer["files"]:
             local = renderer_dir / entry["local"]

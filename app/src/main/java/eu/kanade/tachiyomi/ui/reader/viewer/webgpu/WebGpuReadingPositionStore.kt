@@ -31,36 +31,12 @@ class WebGpuReadingPositionStore(
         return false
     }
 
-    // KMK --> Single writer: every overload maps scalars onto PageAnchor and serializes
-    // the same v3 7-field record so save and loadAnchor stay interchangeable.
-    fun save(chapterId: Long, pageIndex: Int, offsetRatio: Float = 0f, zoom: Float = 1f) {
-        writeAnchor(
-            chapterId,
-            PageAnchor(
-                pageIndex = pageIndex.coerceIn(0, PageAnchor.MAX_PAGE_INDEX),
-                fraction = offsetRatio,
-                scale = zoom,
-            ),
-        )
-    }
-
+    // KMK --> Single writer: every live save path serializes the same v3 7-field record.
     fun savePaged(chapterId: Long, pageIndex: Int, zoom: Float, offsetX: Float = 0f) {
         writeAnchor(
             chapterId,
             PageAnchor(
                 pageIndex = pageIndex.coerceIn(0, PageAnchor.MAX_PAGE_INDEX),
-                offsetX = offsetX,
-                scale = zoom,
-            ),
-        )
-    }
-
-    fun saveDocument(chapterId: Long, pageIndex: Int, documentY: Float, zoom: Float, offsetX: Float) {
-        writeAnchor(
-            chapterId,
-            PageAnchor(
-                pageIndex = pageIndex.coerceIn(0, PageAnchor.MAX_PAGE_INDEX),
-                documentY = documentY,
                 offsetX = offsetX,
                 scale = zoom,
             ),
@@ -86,12 +62,6 @@ class WebGpuReadingPositionStore(
             ),
         )
     }
-
-    fun saveAnchor(chapterId: Long, anchor: PageAnchor, force: Boolean = false) {
-        writeAnchor(chapterId, anchor, force)
-    }
-
-    fun loadAnchor(chapterId: Long): PageAnchor? = load(chapterId)?.toAnchor()
 
     private fun writeAnchor(chapterId: Long, anchor: PageAnchor, force: Boolean = false) {
         try {
@@ -133,15 +103,6 @@ class WebGpuReadingPositionStore(
         } catch (_: Exception) {
             null
         }
-    }
-
-    fun clear(chapterId: Long) {
-        try {
-            if (chapterId == lastSavedChapterId) lastSavedChapterId = -1L
-            val storageKey = key(chapterId)
-            if (prefs.contains(storageKey) && entryCount > 0) entryCount--
-            prefs.edit().remove(storageKey).apply()
-        } catch (_: Exception) {}
     }
 
     private fun pruneIfNeeded(isNewEntry: Boolean) {
@@ -295,15 +256,5 @@ class WebGpuReadingPositionStore(
         val zoom: Float,
         val offsetX: Float = 0f,
         val fraction: Float = documentY.coerceIn(0f, 1f),
-    ) {
-        // KMK --> Bridge into the library anchor type used by saveAnchor/loadAnchor.
-        fun toAnchor(): PageAnchor = PageAnchor(
-            pageIndex = pageIndex,
-            documentY = documentY,
-            offsetX = offsetX,
-            scale = zoom,
-            fraction = fraction,
-        )
-        // KMK <--
-    }
+    )
 }

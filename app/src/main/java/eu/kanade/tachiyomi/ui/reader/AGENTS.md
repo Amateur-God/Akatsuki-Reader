@@ -34,7 +34,7 @@ small `// KMK -->` islands call the Hyoukan layer outside it.
 | `HyoukanWebGpuHooks.kt`, `HyoukanWebGpuRuntime.kt` | Feature installation and weakly-held, app-owned page/viewer state |
 | `HyoukanWebGpuDecodeObservability.kt`, `WebGpuDecodeTrace.kt`, `WebGpuPagePipeline.kt` | Multi-worker traces, stage text, outcomes and bounded stuck-page recovery |
 | `HyoukanWebGpuPresentation.kt`, `HyoukanWebGpuPerfHud.kt` | Filters, ArtCNN composition, e-ink, LUT, fast/final rendering and debug HUD |
-| `HyoukanWebGpuZoom.kt`, `WebGpuExif.kt` | Pure zoom geometry, EXIF/rotate-to-fit and pixel preparation |
+| `HyoukanWebGpuZoom.kt`, `WebGpuImageValidation.kt` | Pure zoom geometry, rotate-to-fit and byte/pixel validation |
 | `WebGpuSpreadHeightMatch.kt`, `HyoukanWebGpuSpreadState.kt` | Dual-page height matching with budget-gated original bytes |
 | `HyoukanWebGpuMemory.kt`, `WebGpuMemoryBudget.kt` | Live pressure sampling, byte-budget eviction, tile shed/recovery |
 | `HyoukanWebGpuRestore.kt`, `WebGpuReadingPositionStore.kt` | Generation-scoped paged/continuous restore and the versioned on-disk position format |

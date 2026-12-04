@@ -135,13 +135,6 @@ private fun WebGpuViewer.recoverFeatureStall(page: ViewerReaderPage, trace: Deco
     }
 }
 
-internal fun WebGpuViewer.logFeatureQueueDepth(reason: String) {
-    val active = snapshotActiveDecodes().joinToString(",") {
-        "ch=${it.chapterId}/i=${it.pageIndex}@${it.stage}"
-    }.ifEmpty { "idle" }
-    logcat(LogPriority.DEBUG) { "DecodeQueue $reason depth=${featureDecodeQueueDepth()} active=$active" }
-}
-
 internal fun WebGpuViewer.destroyFeatureDecodeObservability() {
     synchronized(decodeObservabilityStates) { decodeObservabilityStates.remove(this) }
 }

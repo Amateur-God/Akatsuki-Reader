@@ -137,18 +137,21 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
         SOURCES+=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webgpu/WebGpuDecodeBytePolicy.kt")
         SOURCES+=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webgpu/WebGpuImageValidation.kt")
     fi
-    # The tile-coverage rule is the answer "the tiles painted this page", which decided whether
-    # the paged viewer drew the page directly at all - the 2026-11-22 black screen. One pure file
-    # in the renderer submodule, no Android imports, compiled here directly for the same reason.
-    if [ "$NAME" = "TileCoverageHarness" ]; then
-        SOURCES+=("$REPO_ROOT/external/webgpuviewer-houri/library/src/main/java/ca/mpreg/webgpuviewer/renderer/TileCoverage.kt")
-    fi
-    # The cache switch and the direct path's mip choice are the two rules that replaced the
-    # PowerVR black-screen workaround with a real cache-free pipeline. Both are pure files in
-    # the renderer submodule.
+    # The cache switch is the live PowerVR rule retained from the fork. It is a pure renderer file.
     if [ "$NAME" = "TileCachePolicyHarness" ]; then
         SOURCES+=("$REPO_ROOT/external/webgpuviewer-houri/library/src/main/java/ca/mpreg/webgpuviewer/renderer/TileCachePolicy.kt")
-        SOURCES+=("$REPO_ROOT/external/webgpuviewer-houri/library/src/main/java/ca/mpreg/webgpuviewer/renderer/ImageMipPolicy.kt")
+    fi
+    # The shared scalar-filter base packs the same leading floats and zero padding as its four callers.
+    if [ "$NAME" = "FilterUniform16Harness" ]; then
+        SOURCES+=("$REPO_ROOT/external/webgpuviewer-houri/library/src/main/java/ca/mpreg/webgpuviewer/filter/FilterUniform16Packing.kt")
+    fi
+    # Continuous zoom 1 uses content width rather than destination width; test the real formula.
+    if [ "$NAME" = "ContinuousScaleHarness" ]; then
+        SOURCES+=("$REPO_ROOT/external/webgpuviewer-houri/library/src/main/java/ca/mpreg/webgpuviewer/renderer/ContinuousPageScale.kt")
+    fi
+    # Surface teardown is detach-first and once per lifecycle, with no idle render-loop drain.
+    if [ "$NAME" = "SurfaceTeardownHarness" ]; then
+        SOURCES+=("$REPO_ROOT/external/webgpuviewer-houri/library/src/main/java/ca/mpreg/webgpuviewer/renderer/SurfaceTeardownPolicy.kt")
     fi
     # The readback gate: a diagnostic must never be the operation that costs the session its
     # device. PowerVR's transfer engine does exactly that (2026-11-28 M8_4G dump).
@@ -248,11 +251,6 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
             ) ;;
         ImageValidationHarness)
             SOURCES+=("$WEBGPU_DIR/WebGpuImageValidation.kt") ;;
-        ExifRotationHarness)
-            # The rotation references the spread dimension clamp, so both files ride along.
-            SOURCES+=("$WEBGPU_DIR/WebGpuExif.kt" "$WEBGPU_DIR/WebGpuSpreadMath.kt") ;;
-        ChapterPreloadGuardHarness)
-            SOURCES+=("$WEBGPU_DIR/ChapterPreloadGuard.kt") ;;
         ColumnWidthHarness)
             SOURCES+=("$WEBGPU_DIR/WebGpuColumnWidth.kt") ;;
         SessionHealthHarness)
@@ -278,15 +276,6 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
             # discriminator between a dead device and an ordinary map/buffer failure decides
             # whether the reader recovers or keeps drawing black. Pure, linked from the library.
             SOURCES+=("$REPO_ROOT/external/webgpuviewer-houri/library/src/main/java/ca/mpreg/webgpuviewer/renderer/DeviceLossSignal.kt") ;;
-        DriverWorkaroundPolicyHarness)
-            # Which Dawn toggles a device is created with. The bundled Dawn is Vulkan-only, so the
-            # old "switch PowerVR to OpenGLES" rule could never produce an adapter - the workarounds
-            # are device toggles instead (suballocation off, uploads through a blit). Pure, linked
-            # from the library with the vendor matcher it reuses.
-            SOURCES+=(
-                "$REPO_ROOT/external/webgpuviewer-houri/library/src/main/java/ca/mpreg/webgpuviewer/renderer/DriverWorkaroundPolicy.kt"
-                "$REPO_ROOT/external/webgpuviewer-houri/library/src/main/java/ca/mpreg/webgpuviewer/renderer/TileCachePolicy.kt"
-            ) ;;
         UploadPaceHarness)
             # The upload throttle: a floor between uploads and a longer floor after a device loss,
             # which is what stops a fast scroll re-killing the driver. Pure, linked from the app.

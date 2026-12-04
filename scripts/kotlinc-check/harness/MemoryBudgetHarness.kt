@@ -26,11 +26,10 @@ import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.memoryPressureOf
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.pixelScaleFor
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.resolvePixelCeiling
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.scaledDecodedPagesBytes
-import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.scaledDecodedPixels
+import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.scaledDecodedPixelsFloor
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.scaledJxlPageBytes
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.scaledMaxPageBytes
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.scaledTileCacheBytes
-import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.uploadedImageBytes
 
 private const val MB = 1024L * 1024L
 private const val GB = 1024L * MB
@@ -180,7 +179,7 @@ fun main() {
     )
     check(
         "the pixel floor holds at CRITICAL on TINY",
-        scaledDecodedPixels(DeviceTier.TINY, MemoryPressure.CRITICAL) >= 2L * 1_000 * 1_000,
+        scaledDecodedPixelsFloor() >= 2L * 1_000 * 1_000,
     )
 
     // The JXL ceiling is below the page ceiling at every tier and every pressure - JXL costs
@@ -224,17 +223,6 @@ fun main() {
             }
         }
     }
-
-    // --- the mip chain, which is the measurement everything is sized from -----------------------
-    // The chain is 4/3 of the base; measuring the base alone undercounts by a third, which is what
-    // let a cache "fit" and then overflow.
-    check("a 1000x1000 RGBA page is 4MB base", uploadedImageBytes(1000, 1000) == 4_000_000L + 4_000_000L / 3L)
-    check("the measurement carries the mip chain", uploadedImageBytes(1000, 1000) > 4_000_000L)
-    check("the chain is exactly a third more", uploadedImageBytes(1000, 1000) - 4_000_000L == 1_333_333L)
-    check("an 800x61000 strip measures its true cost", uploadedImageBytes(800, 61_000) == 800L * 61_000L * 4L * 4L / 3L)
-    check("a zero-width page measures zero", uploadedImageBytes(0, 1000) == 0L)
-    check("a zero-height page measures zero", uploadedImageBytes(1000, 0) == 0L)
-    check("a negative dimension measures zero", uploadedImageBytes(-5, -5) == 0L)
 
     // --- the downsample's fit-axis floor (2026-11-30 M8_4G long-strip report) -----------------
     // The area cap alone shrinks a strip below the panel's fit width, so the display then

@@ -17,13 +17,12 @@ package eu.kanade.tachiyomi.ui.reader.viewer.webgpu
  *    before the tag existed, and therefore unattributable - reads as zero.
  * 2. **Strikes are consecutive.** A clean close clears the dial, or one unlucky session months ago
  *    counts toward disabling a device that has read fine ever since.
- * 3. **The count is capped at [DISABLE_STRIKES].** Past the cap it says nothing new, and an
- *    unbounded counter would overflow on a device that keeps failing.
+ * 3. **The diagnostic count is capped.** Past two strikes it says nothing new, and an unbounded
+ *    counter would overflow on a device that keeps failing. This is not a renderer-offer threshold.
  */
 internal object WebGpuHealthPolicy {
 
-    /** Strikes before the WebGPU viewer stops being offered. */
-    const val DISABLE_STRIKES: Int = 2
+    private const val MAX_RECORDED_STRIKES: Int = 2
 
     /**
      * Device losses inside one reader session beyond which the session itself counts as broken,
@@ -55,15 +54,12 @@ internal object WebGpuHealthPolicy {
      * An untagged count reads as zero too - see [shouldDiscard] for why that is the safe answer.
      */
     fun strikesForBuild(record: Record, build: String): Int =
-        if (record.build == build) record.strikes.coerceIn(0, DISABLE_STRIKES) else 0
-
-    fun isDisabled(record: Record, build: String): Boolean =
-        strikesForBuild(record, build) >= DISABLE_STRIKES
+        if (record.build == build) record.strikes.coerceIn(0, MAX_RECORDED_STRIKES) else 0
 
     /** One degraded session: the count moves by one, capped, and the record is re-tagged. */
     fun afterStrike(record: Record, build: String): Record =
         Record(
-            strikes = (strikesForBuild(record, build) + 1).coerceAtMost(DISABLE_STRIKES),
+            strikes = (strikesForBuild(record, build) + 1).coerceAtMost(MAX_RECORDED_STRIKES),
             build = build,
         )
 

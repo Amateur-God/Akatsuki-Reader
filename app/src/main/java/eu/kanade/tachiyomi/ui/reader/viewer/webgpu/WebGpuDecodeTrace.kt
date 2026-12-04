@@ -38,20 +38,6 @@ private const val DECODE_WATCHDOG_TICK_MS = 1_000L
 internal const val DECODE_OUTCOME_CAP = 96
 
 /**
- * Records how one page's decode ended, so a later recovery can say why it did not finish.
- *
- * Written from the decode worker and read from the sweep, so every access is under the viewer
- * lock. The map itself is access-ordered and capped.
- */
-internal fun WebGpuViewer.recordDecodeOutcome(page: ViewerReaderPage, outcome: String) {
-    recordFeatureDecodeOutcome(page, outcome)
-}
-
-/** What [page]'s last decode did, or null when this shell has never been decoded. */
-internal fun WebGpuViewer.lastDecodeOutcome(page: ViewerPage): String? =
-    lastFeatureDecodeOutcome(page)
-
-/**
  * One page's decode in progress, with the stage it is currently in.
  *
  * Every field is volatile because the decode worker writes them from the decode thread while the
@@ -191,23 +177,6 @@ internal fun WebGpuViewer.traceStage(
  */
 internal fun WebGpuViewer.startDecodeStallWatchdog() {
     startFeatureDecodeWatchdog()
-}
-
-/*
- * How often the watchdog re-checks while nothing is decoding.
- *
- * Ten times the active cadence: a stall cannot exist without an in-flight decode, so the only cost
- * of a slow answer here is that a newly started decode is noticed up to this late - still well
- * inside [DECODE_WATCHDOG_TICK_MS]'s own threshold, so no stall is ever reported later than before.
- */
-/**
- * Logs a one-line summary of how the decode queue is doing.
- *
- * Worth having independently of the watchdog: a queue that is deep but draining is fine, and a queue
- * that is not draining at all is the failure being chased, and the depth alone distinguishes them.
- */
-internal fun WebGpuViewer.logQueueDepth(reason: String) {
-    logFeatureQueueDepth(reason)
 }
 
 // KMK <--

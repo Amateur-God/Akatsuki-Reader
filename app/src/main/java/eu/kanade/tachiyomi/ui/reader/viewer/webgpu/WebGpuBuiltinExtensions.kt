@@ -18,7 +18,7 @@ import upscale.app.UpscaleReaderBridge
  * On-device upscaling as a [WebGpuExtension].
  *
  * Occupies the transform compartment because that is exactly what it is: the display bytes the
- * decoder receives, with the originals kept for translation, EXIF and spread matching. Order is low
+ * decoder receives, with the originals kept for translation and spread height matching. Order is low
  * so it runs before anything else sees the bytes.
  */
 internal object UpscaleExtension : WebGpuExtension {

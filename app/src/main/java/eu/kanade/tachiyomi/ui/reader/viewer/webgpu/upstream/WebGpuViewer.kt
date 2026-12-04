@@ -1618,8 +1618,6 @@ open class WebGpuViewer(
                     val displayBytes = transformFeatureBytes(page, sourceBytes)
                     trace.transformed = displayBytes !== sourceBytes
                     enterPipelineStage(page, trace, PageStage.METADATA)
-                    val metadata = readFeatureImageMetadata(sourceBytes, isDualPageMode())
-                    page.taggedSpreadPosition = metadata.spreadPosition
                     enterPipelineStage(page, trace, PageStage.DECODE)
                     buildPage(
                         page,
@@ -1627,7 +1625,6 @@ open class WebGpuViewer(
                         streaming = false,
                         sourceBytes = sourceBytes,
                         trace = trace,
-                        exifOrientation = metadata.exifOrientation,
                     ) { false }
                     done = true
                     finishFeatureDecode(page, trace, if (page.isDecoded) "decoded" else "retry-generation")
@@ -1778,14 +1775,13 @@ open class WebGpuViewer(
         // KMK --> Reviewed Hyoukan compatibility hook; see FEATURE_LEDGER.md.
         sourceBytes: ByteArray? = null,
         trace: DecodeTrace? = null,
-        exifOrientation: Int = 1,
         // KMK <--
         feed: () -> Boolean,
     ) {
         var kept = false
         try {
             // KMK --> Reviewed Hyoukan compatibility hook; see FEATURE_LEDGER.md.
-            decodeInto(page, dec, streaming, sourceBytes, trace, exifOrientation, feed) { kept = true }
+            decodeInto(page, dec, streaming, sourceBytes, trace, feed) { kept = true }
             // KMK <--
         } finally {
             if (!kept) dec.close()
@@ -1799,7 +1795,6 @@ open class WebGpuViewer(
         // KMK --> Reviewed Hyoukan compatibility hook; see FEATURE_LEDGER.md.
         sourceBytes: ByteArray?,
         trace: DecodeTrace?,
-        exifOrientation: Int,
         // KMK <--
         feed: () -> Boolean,
         keep: () -> Unit,
@@ -1924,25 +1919,25 @@ open class WebGpuViewer(
             }
             val animated = if (streaming) secondFrame != null else dec.hasNext
 
-            // KMK --> Pixel preparation stays between decode and GPU ownership: EXIF, rotate-to-fit
-            // and the live memory cap never mutate the decoder's frame or the source byte array.
+            // KMK --> The decoder has already applied EXIF orientation. Only the independent
+            // rotate-to-fit feature and the live memory cap prepare pixels before GPU ownership.
             var preparedPixels = firstFrame.image
             var preparedWidth = firstFrame.width
             var preparedHeight = firstFrame.height
             if (!animated) {
                 enterPipelineStage(page, trace, PageStage.PREPARE)
-                if (exifOrientation != 1) {
-                    val rotated = rotateRgbaForExif(preparedPixels, preparedWidth, preparedHeight, exifOrientation)
-                    preparedPixels = rotated.buffer
-                    preparedWidth = rotated.width
-                    preparedHeight = rotated.height
-                }
                 if (readerPreferences.dualPageRotateToFit().get() && preparedWidth > preparedHeight) {
-                    val turn = if (readerPreferences.dualPageRotateToFitInvert().get()) 8 else 6
-                    val rotated = rotateRgbaForExif(preparedPixels, preparedWidth, preparedHeight, turn)
-                    preparedPixels = rotated.buffer
-                    preparedWidth = rotated.width
-                    preparedHeight = rotated.height
+                    val clockwise = !readerPreferences.dualPageRotateToFitInvert().get()
+                    preparedPixels = ImageUtil.rotateQuarter(
+                        preparedPixels,
+                        preparedWidth,
+                        preparedHeight,
+                        bytesPerPixel = if (dec.isHdr) 8 else 4,
+                        clockwise = clockwise,
+                    )
+                    val oldWidth = preparedWidth
+                    preparedWidth = preparedHeight
+                    preparedHeight = oldWidth
                 }
                 val target = downsampleTargetForDisplay(
                     preparedWidth,

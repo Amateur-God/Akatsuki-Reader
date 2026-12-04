@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import importlib.util
+import io
 import json
 import subprocess
 import tempfile
 import unittest
+from contextlib import redirect_stderr
 from pathlib import Path
 from unittest import mock
 
@@ -107,6 +109,8 @@ class SyncTest(unittest.TestCase):
         def fake_git(repo: Path, *args: str) -> str:
             if args[:2] == ("rev-parse", "60^{commit}"):
                 return "old-renderer"
+            if args[:2] in (("diff", "--name-only"), ("ls-files", "--others")):
+                return ""
             raise AssertionError(args)
 
         def fake_bytes(repo: Path, revision: str, path: str) -> bytes:
@@ -122,6 +126,40 @@ class SyncTest(unittest.TestCase):
             self.assertEqual(sync.verify(data), 1)
             self.app_file.write_text("upstream app\n<<<<<<< HEAD\n")
             self.assertEqual(sync.verify(data), 1)
+
+    def test_verify_rejects_undeclared_renderer_delta_then_accepts_declaration(self) -> None:
+        data = self.data(
+            b"upstream app\n// hook\n",
+            b"upstream renderer\n// KMK -->\n// hook\n// KMK <--\n",
+        )
+
+        def fake_git(repo: Path, *args: str) -> str:
+            if args[:2] == ("rev-parse", "60^{commit}"):
+                return "old-renderer"
+            if args[:2] == ("diff", "--name-only"):
+                return "renderer.kt\nextension.kt"
+            if args[:2] == ("ls-files", "--others"):
+                return "undeclared.kt"
+            raise AssertionError(args)
+
+        def fake_bytes(repo: Path, revision: str, path: str) -> bytes:
+            if path == "upstream-renderer.kt":
+                return b"upstream renderer\n"
+            raise AssertionError((revision, path))
+
+        with mock.patch.object(sync, "git", side_effect=fake_git), \
+                mock.patch.object(sync, "git_bytes", side_effect=fake_bytes), \
+                mock.patch.object(sync.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)):
+            errors = io.StringIO()
+            with redirect_stderr(errors):
+                self.assertEqual(sync.verify(data), 1)
+            self.assertIn("undeclared renderer delta in renderer/undeclared.kt", errors.getvalue())
+            self.assertIn("renderer.files", errors.getvalue())
+            self.assertIn("renderer.extensionFiles", errors.getvalue())
+
+            (self.renderer / "undeclared.kt").write_text("fork-only\n")
+            data["renderer"]["extensionFiles"].append("undeclared.kt")
+            self.assertEqual(sync.verify(data), 0)
 
     def test_hook_boundary_rejects_unmarked_additions_and_accepts_reviewed_hooks(self) -> None:
         canonical = b"first\nbase\nlast\n"
@@ -290,6 +328,8 @@ class SyncTest(unittest.TestCase):
         def fake_git(repo: Path, *args: str) -> str:
             if args[:2] == ("rev-parse", "60^{commit}"):
                 return "old-renderer"
+            if args[:2] in (("diff", "--name-only"), ("ls-files", "--others")):
+                return ""
             raise AssertionError(args)
 
         def fake_bytes(repo: Path, revision: str, path: str) -> bytes:

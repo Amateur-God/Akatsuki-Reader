@@ -55,6 +55,22 @@ class WebGpuDiagnosticsDrawnTest {
     }
 
     @Test
+    fun `the report survives a renderer that cannot answer`() {
+        // The renderer library reads Android-only state for its ABI line, which a JVM unit test
+        // cannot serve. That subsection must not cost the report the facts it can still state:
+        // "a broken recorder must not break a dump".
+        WebGpuDiagnostics.beginSession("test")
+        WebGpuDiagnostics.recordLadder("REQUEUE")
+        WebGpuDiagnostics.recordBudget("test-budget")
+        val report = WebGpuDiagnostics.render()
+
+        report.contains("WebGPU diagnostics unavailable").shouldBeFalse()
+        report.contains("drawn=false").shouldBeTrue()
+        report.contains("  gpuTrace=\nunavailable\n  ladder=REQUEUE:1\n  budget[0]=test-budget")
+            .shouldBeTrue()
+    }
+
+    @Test
     fun `drawing alone does not make a session notable`() {
         // Drawing is the healthy case; only an anomaly should write to the in-app log.
         WebGpuDiagnostics.beginSession("test")

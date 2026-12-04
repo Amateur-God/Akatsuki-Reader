@@ -80,8 +80,18 @@ class NovelPluginHostTest {
 
     @Test
     fun `the interface is annotated Keep for shrunk builds`() {
-        NovelPluginHostApi::class.java.annotations
-            .any { it.annotationClass.simpleName == "Keep" }
+        // androidx.annotation.Keep has CLASS retention, so `Class.getAnnotations()` cannot see it -
+        // it survives only in the compiled class file, as a runtime-invisible annotation on the
+        // interface. The class file is therefore what this reads.
+        val classFile = requireNotNull(
+            NovelPluginHostApi::class.java.getResourceAsStream(
+                "/eu/kanade/tachiyomi/data/novel/NovelPluginHostApi.class",
+            ),
+        ) { "NovelPluginHostApi.class is not on the test classpath" }
+
+        val classBytes = classFile.use { it.readBytes() }
+        classBytes.toString(Charsets.ISO_8859_1)
+            .contains("Landroidx/annotation/Keep;")
             .shouldBeTrue()
     }
 

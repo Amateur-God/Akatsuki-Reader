@@ -1,5 +1,7 @@
 package eu.kanade.tachiyomi.ui.reader.viewer.webgpu
 
+import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.WebGpuViewer.PageKey
+import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.WebGpuViewer.SpreadPosition
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import org.junit.jupiter.api.Test
@@ -18,6 +20,12 @@ import org.junit.jupiter.api.parallel.ExecutionMode
  * The transition key is included because it is the one that can legitimately be null on both
  * sides: a strip at the very start or end of the book has no previous or next chapter, and both
  * of those states have to produce a distinct, stable key rather than one that equals everything.
+ *
+ * The keys are upstream v60's own nested classes, declared in the vendored copy of
+ * `WebGpuViewer.kt` under `viewer/webgpu/upstream/`. That directory is not a package - the file
+ * keeps Mihon's `...viewer.webgpu` package - so the nested classes are imported from there. They
+ * cannot be reached through the app's `PageKey` typealias either: Kotlin does not resolve a
+ * nested class through a type alias, so `PageKey.Reader` would not compile.
  */
 @Execution(ExecutionMode.CONCURRENT)
 class WebGpuPageKeyTest {

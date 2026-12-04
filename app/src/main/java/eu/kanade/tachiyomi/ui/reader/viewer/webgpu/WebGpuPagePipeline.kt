@@ -41,7 +41,7 @@ package eu.kanade.tachiyomi.ui.reader.viewer.webgpu
  *
  * [traceName] is the DecodeTrace stage this maps to. Where a stage replaces an existing
  * `traceStage` call the name is byte-identical to the old one; where the stage is new
- * (FETCH/LOAD belong to the load path, which has no trace; PREPARE names the EXIF/rotate/
+ * (FETCH/LOAD belong to the load path, which has no trace; PREPARE names the rotate-to-fit/
  * downsample block that previously traced as nothing until a downsample fired) the name is
  * new and purely additive.
  */

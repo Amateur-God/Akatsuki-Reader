@@ -50,19 +50,20 @@ closing a reader drops that buffer, not the HTTP download.
 ## Decode and adoption contract
 
 1. `startPageLoad` publishes FETCH/LOAD and watches loader status/progress. A chapter preload has one
-   winner (`ChapterPreloadGuard` policy remains available for callers); a late pages emission retries
+   winner; a late pages emission retries
    once, rather than starting a poll per frame.
 2. Whole-file decode reads original bytes once. `PageBytesValidator.inspect` rejects HTML, empty and
-   implausible bodies before native code. `readFeatureImageMetadata` reads EXIF orientation and split
-   tags from those original bytes.
+   implausible bodies before native code. `ImageDecoder` owns EXIF orientation and `PageName` tags;
+   there is no app-level metadata parse.
 3. `applyByteTransforms` runs enabled extensions in `order`, isolating failures and rethrowing
    cancellation. The original array is never mutated. `UpscaleReaderBridge` is the byte-upscale seam.
 4. `ImageDecoder` decodes the display bytes. Decode-while-downloading is retained for post-decode-only
    extensions; an active byte transformer bypasses streaming and uses the complete-file path.
    Streaming validation uses `DownloadStream.peek`, which never consumes input. Partial previews and
    whole-file fallback remain upstream behavior.
-5. Still images pass EXIF, dual-page rotate-to-fit and `downsampleTargetForDisplay` using
-   `WebGpuMemoryBudget.maxDecodedPixels`. `ImageUtil.resize`/`resizeF16` is the only resize path.
+5. Still images arrive with EXIF already applied by decoder v18. Dual-page rotate-to-fit uses
+   `ImageUtil.rotateQuarter`; `downsampleTargetForDisplay` uses `WebGpuMemoryBudget.maxDecodedPixels`.
+   `ImageUtil.resize`/`resizeF16` is the only resize path.
 6. PowerVR upload pacing is sampled before upload. Device generation is sampled before and after;
    `uploadIsOnCurrentDevice` rejects a rebuild-straddling result. A rejected result is cleaned and
    requeued, never adopted or shown as an error page.
@@ -133,8 +134,10 @@ actually measured. Prewarm is diagnostic only, not a substitute for invalidation
 `ImageViewerState` registers rebuild/loss listeners. Its tile renderer is **abandoned**, not cleaned
 through dead handles: worker jobs are cancelled, references dropped, and a fresh `TileRenderer` gets
 the previous filters, samplers, LUT and cache policy. `RenderProbe` tracks encoded page/image quads;
-`GpuTrace` is a bounded chronological ring. `onSurfaceDestroyed` drains through `detachSurface` before
-native window teardown. No health record gates provider selection; availability plus the high-quality
+`GpuTrace` is a bounded chronological ring. Both viewer finally blocks call `onSurfaceDestroyed`
+before HDR/native cleanup. `ImageViewerState.cleanup` shares the same detach-first path, once per
+lifecycle and reset by `init`; an idle render mutex adds no drain wait. No health record gates
+provider selection; availability plus the high-quality
 switch are the only offer gates.
 
 ## Memory and quality
@@ -164,6 +167,25 @@ Restore is generation-scoped and waits for the target's real decoded dimensions 
 A user scroll, chapter change, explicit seek or teardown wins. Continuous restore uses v60's
 `ContinuousPosition`; paged restore clamps zoom and horizontal pan to the live page. Saves are
 throttled, skipped while a restore is pending, and written on page selection and Activity stop.
+
+## Device creation and recovery
+
+Initial and recovered devices both use canonical v60 creation: a Compatibility adapter/device,
+optional `TimestampQuery`, adapter texture/immediate limits, and no `CoreFeaturesAndLimits` upgrade.
+Non-PowerVR adapters therefore lose the old fork's optional core upgrade; PowerVR behavior is
+unchanged because it already stayed in Compatibility mode. This does not remove Hyoukan recovery,
+device generations/caches, PowerVR tile-cache or probe policy, upload pacing, or diagnostics.
+
+## Decoder orientation ownership
+
+`ca.mpreg:imagedecoder` v18 applies EXIF orientation itself. Its native decode options set
+`apply_orientation = true`, swap reported width/height for axis-swapping orientations, and orient the
+output buffer before the app sees it; the Kotlin API has no opt-out. Do not parse EXIF in the app or
+rotate decoded pixels a second time. Whole-file and streaming decodes must both rely on the decoder.
+The old `FeatureImageMetadata`/`WebGpuExif` path was removed in Wave A because it double-rotated only
+the whole-file path. Dual-page rotate-to-fit is separate and uses upstream `ImageUtil.rotateQuarter`
+with 4 bytes/pixel for SDR and 8 for HDR output. Accepted upstream residual gap: decoder v18 leaves HEIF/AVIF
+orientation at 1, so those formats do not gain orientation support from this correction.
 
 ## Filters, ArtCNN and HUD
 
@@ -207,12 +229,12 @@ python3 -m py_compile scripts/webgpu-upstream/sync.py
 
 Relevant harnesses include `DecodePriority`, `DecodeQueue`, `DecodeBytePolicy`, `SourceRequery`,
 `LoadingPolicy`, `StuckLadder`, `SpreadMath`, `MemoryBudget`, `DeviceMemory`, `ImageValidation`,
-`ExifRotation`, `ChapterPreloadGuard`, `ColumnWidth`, `SessionHealth`, `WebGpuHealth`, `WebGpuOffer`,
-`UploadGeneration`, `UploadPace`, `DeviceLossSignal`, `DriverWorkaroundPolicy`, `GenerationCache`,
-`RenderProbePolicy`, `SwapchainRecovery`, `TileCachePolicy`, `TileCoverage`, `ArtCnnPolicy` and
+`ColumnWidth`, `SessionHealth`, `WebGpuHealth`, `WebGpuOffer`,
+`UploadGeneration`, `UploadPace`, `DeviceLossSignal`, `GenerationCache`,
+`RenderProbePolicy`, `SwapchainRecovery`, `TileCachePolicy`, `ArtCnnPolicy` and
 `Diagnostics`. Master reconciliation also adds `LibraryUpdate`, `CustomShortcutIconSource` and
-`NovelSwipe`. The pure JUnit suites additionally cover zoom geometry, page keys/window, extension
-ordering, filters, LUTs and position parsing. `check_app_overlay.py` is the separate strict import
+`NovelSwipe`. The pure JUnit suites additionally cover zoom geometry, page keys/page-list watch,
+extension ordering, filters, LUTs and position parsing. `check_app_overlay.py` is the separate strict import
 preflight: it indexes project declarations, rejects missing project-local imports, and follows their
 transitive source closure from the whole WebGPU package and its reader/loader/settings integration
 seeds. Its self-test rejects the audited `ReaderError`, `launchOrToast`, `mihon.icons.*` and stale
@@ -220,6 +242,20 @@ member-import failure classes. It does not type-check Android/Compose, external 
 signatures, and narrowly allowlists generated resources/SQLDelight/Metro names; it is not a Gradle
 substitute. A timed-out harness command is not a failed assertion: rerun it with a larger timeout
 and report the actual result separately.
+
+## App unit tests
+
+The app module's unit tests are flavored: `compileMtlDebugUnitTestKotlin` and
+`compileNomtlDebugUnitTestKotlin`. The unqualified `compileDebugUnitTestKotlin` resolves in the
+flavorless modules (domain, data) and never compiles the app's test sources, so a broken app test
+can survive a whole sweep. The bugsanitizer default sweep therefore runs `app:testMtlDebugUnitTest`
+and compiles `app:compileNomtlDebugUnitTestKotlin`.
+
+The vendored upstream viewer lives in `viewer/webgpu/upstream/`, but that directory is **not** a
+package: the files keep Mihon's `eu.kanade.tachiyomi.ui.reader.viewer.webgpu` package, so upstream's
+nested classes are imported as `...webgpu.WebGpuViewer.PageKey` and `...WebGpuViewer.SpreadPosition`.
+They cannot be reached through the app's `PageKey` typealias either - Kotlin does not resolve a
+nested class through a type alias - so `PageKey.Reader` does not compile.
 
 ## Symptom → first check
 

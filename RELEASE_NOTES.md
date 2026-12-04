@@ -24,7 +24,13 @@ files moved. See .github/scripts/release_notes.py.
 
 - **The WebGPU loading screen keeps its custom rotating icon, percentage, and current loading stage.** Its artwork is the new Frozen Book/crystal Hyoukan icon from the current app release rather than the old pineapple, tinted to remain visible on the reader background. Continuous pages can also reserve their decoded aspect ratio as soon as the image header is known, avoiding a jump when the page finishes.
 
+- **WebGPU device setup now follows upstream v60 on every adapter.** The reader uses the same Compatibility device configuration for initial creation and recovery instead of maintaining a separate optional core-feature upgrade; Hyoukan's recovery, PowerVR safeguards, and diagnostics remain in place.
+
 ### Fix
+
+- **The WebGPU reader now detaches and drains its surface before native window teardown.** The reader's own native-window release no longer overlaps an in-flight draw when leaving the reader or changing its lifecycle.
+
+- **Pages with EXIF orientation now render correctly instead of being rotated twice.** The image decoder already applies orientation, so the WebGPU reader no longer rotates fully downloaded pages a second time; streaming and whole-file decoding now agree.
 
 - **Corrupt cached WebGPU pages now get one genuine fresh-source retry.** The reader evicts the defective cached image (and its parent image for split pages) before requerying, instead of repeatedly decoding the same cached bytes. Oversized source bodies now stop at the live memory budget during reading, and JXL pages retain their stricter decode-size guard.
 

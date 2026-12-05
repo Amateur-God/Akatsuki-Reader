@@ -37,11 +37,11 @@ small `// KMK -->` islands call the Hyoukan layer outside it.
 | `HyoukanWebGpuZoom.kt`, `WebGpuImageValidation.kt` | Pure zoom geometry, rotate-to-fit and byte/pixel validation |
 | `WebGpuSpreadHeightMatch.kt`, `HyoukanWebGpuSpreadState.kt` | Dual-page height matching with budget-gated original bytes |
 | `HyoukanWebGpuMemory.kt`, `WebGpuMemoryBudget.kt` | Live pressure sampling, byte-budget eviction, tile shed/recovery |
-| `HyoukanWebGpuRestore.kt`, `WebGpuReadingPositionStore.kt` | Generation-scoped paged/continuous restore and the versioned on-disk position format |
+| `HyoukanWebGpuRestore.kt`, `WebGpuReadingPositionStore.kt`, `ReadingPositionSaveGate.kt` | Fine-page paged/continuous restore, measured-placeholder readiness and versioned persistence with forced final saves |
 | `HyoukanWebGpuDiagnostics.kt`, `WebGpuDiagnostics.kt` | Draw/present/recovery facts → bounded session verdict and in-app log |
 
-`WebGpuViewer` still implements the Activity-facing `Viewer` hooks. `onActivityStop()` saves the
-position and selects the idle memory cadence; `onActivityStart()` re-samples; `onMemoryPressure()`
+`WebGpuViewer` still implements the Activity-facing `Viewer` hooks. `onActivityStop()` force-saves the
+final position past the ordinary throttle and selects the idle memory cadence; `onActivityStart()` re-samples; `onMemoryPressure()`
 runs the same byte-budget path as the monitor. The hooks are defaults on other viewers.
 
 **`Viewer` gained three audience hooks (KMK).** The activity is the only thing that knows when it

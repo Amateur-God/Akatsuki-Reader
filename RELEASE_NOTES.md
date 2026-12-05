@@ -26,9 +26,13 @@ files moved. See .github/scripts/release_notes.py.
 
 - **The WebGPU loading screen keeps its custom rotating icon, percentage, and current loading stage.** Its artwork is the new Frozen Book/crystal Hyoukan icon from the current app release rather than the old pineapple, tinted to remain visible on the reader background. Continuous pages can also reserve their decoded aspect ratio as soon as the image header is known, avoiding a jump when the page finishes.
 
+- **WebGPU chapter resume now returns to the precise page and scroll position.** Fine-grained page anchors survive chapter boundaries and quick exits, continuous restore no longer waits for the full image decode, and final position writes cannot be lost to save throttling.
+
 - **WebGPU device setup now follows upstream v60 on every adapter.** The reader uses the same Compatibility device configuration for initial creation and recovery instead of maintaining a separate optional core-feature upgrade; Hyoukan's recovery, PowerVR safeguards, and diagnostics remain in place.
 
 ### Fix
+
+- **Syncing on app resume no longer crashes when a large backup exhausts the Java heap.** Backup creation and upload now report a sync error and leave the app usable instead of letting the OOM escape the background worker.
 
 - **Long-strip WebGPU pages no longer flicker out, restart loading, or throw the reader into the next chapter.** Large images now stay as whole source pages like upstream Mihon, neighbouring chapter loads preserve visible pages and in-flight work, and cache-free continuous frames use pipelines that match their render pass.
 
@@ -36,7 +40,9 @@ files moved. See .github/scripts/release_notes.py.
 
 - **Long-strip WebGPU scrolling no longer jumps across pages or chapters while pages are still loading.** Flinging now stops at the first unmeasured page instead of carrying the remaining scroll distance through every later placeholder.
 
-- **Long-strip WebGPU loading pages show the spinning book, percentage, and status text again.** The loading UI stays within the first viewport and at its intended size, including side-padded columns, instead of being centred far down the full strip or left invisible on a black page.
+- **Long-strip WebGPU loading pages show the spinning book, percentage, and status text again.** The loading UI stays within the first viewport and at its intended size, including side-padded columns. It now follows scrolling directly in the Compose window instead of uploading full-screen animated textures, keeping the animation visible and avoiding that recurring bitmap and GPU-upload cost.
+
+- **Disable zoom out now works in both WebGPU long-strip modes.** The existing setting releases the home-scale clamp for the no-gap webtoon reader as well as continuous-vertical mode, so a zoomed-out position can remain where the reader left it.
 
 - **WebGPU loading progress no longer freezes or stays blank when Hold until final is enabled.** Percentage, status, animation, and streaming previews continue updating while the final image loads.
 

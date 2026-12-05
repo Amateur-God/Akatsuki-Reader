@@ -8,7 +8,7 @@
         "upstream": "app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webgpu/ReaderChromePages.kt",
         "local": "app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webgpu/upstream/ReaderChromePages.kt",
         "baseSha256": "65057750b0a4a00f4ca50dbe2d07b52473a115c89dc0af6d688448018b0aaa4b",
-        "overlaySha256": "ce676e96f206abd247e70cecf8106ef491d44295f662b23d5ead4b1200eab8c3"
+        "overlaySha256": "3ac52cefecf84d93dd657b7e83ec25c662f76e0db6b0e6fa195b141a499d960d"
       },
       {
         "upstream": "app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webgpu/WebGpuLongStripSettings.kt",
@@ -38,13 +38,13 @@
         "upstream": "app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webgpu/WebGpuViewer.kt",
         "local": "app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webgpu/upstream/WebGpuViewer.kt",
         "baseSha256": "ffed60646da7ea14875ee74c196fbb86fdd3f7d1e50e44d96fadbf40bdab3f8e",
-        "overlaySha256": "12b9f9c243580d9037f646f87b0da5998108bfeb28f28480c92dfa6f51595d51"
+        "overlaySha256": "253da8d8f8fc5720c0fa2390d6cd0acfddd656a7f27aed1ac4add8cc57b46828"
       },
       {
         "upstream": "app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webgpu/WebGpuViewerContinuous.kt",
         "local": "app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webgpu/upstream/WebGpuViewerContinuous.kt",
         "baseSha256": "7e63494587b86ae91d46c416dcb4c2d2c798b848f6fed0edc21ee50e7ee75ffc",
-        "overlaySha256": "d8f5a965b7c20c708bad4ab6dc0c62cc932bcf8d413aa2cd038bbebc21a022fa"
+        "overlaySha256": "34ec488d09f6bd5eec410f3ea73bf04fe4f35e006466c2d0fb40cb6b2ddf0f0f"
       },
       {
         "upstream": "app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webgpu/WebGpuViewerSettings.kt",
@@ -181,10 +181,16 @@
         "overlaySha256": "55a86dbbbff3bef1279b6c9ee1e1dcae28e307f0c642dbd1f4a32669399f072f"
       },
       {
+        "upstream": "library/src/main/java/ca/mpreg/webgpuviewer/viewer/ComposePageHost.kt",
+        "local": "library/src/main/java/ca/mpreg/webgpuviewer/viewer/ComposePageHost.kt",
+        "baseSha256": "c1c749cd6b49a11fc511260e2f79bc0e7f33ee08420fb2ccdd309b31d4235e3c",
+        "overlaySha256": "0441377089f0763dc0f73118a4704507a95e52a920f45f7d5b2b6c00ba064302"
+      },
+      {
         "upstream": "library/src/main/java/ca/mpreg/webgpuviewer/viewer/ImagePage.kt",
         "local": "library/src/main/java/ca/mpreg/webgpuviewer/viewer/ImagePage.kt",
         "baseSha256": "6f0fdb93932e34b9806c9f73308061a7b0fb4d4331c51a9bf966c8730d5c790b",
-        "overlaySha256": "bf40589c9906a7ce6ad87fce447a5873fbe2caf0d12d2841856675f25d0ddcf0"
+        "overlaySha256": "70ad8dd0e024f374f356198965d7da6d77372187ac2caab58f67d32978523846"
       },
       {
         "upstream": "library/src/main/java/ca/mpreg/webgpuviewer/viewer/ImageViewer.kt",
@@ -202,7 +208,7 @@
         "upstream": "library/src/main/java/ca/mpreg/webgpuviewer/viewer/ImageViewerContinuousState.kt",
         "local": "library/src/main/java/ca/mpreg/webgpuviewer/viewer/ImageViewerContinuousState.kt",
         "baseSha256": "aa60b05a8c51c9cd944b9651cd925b3fa6718534dc003315cbc4f30d38c3427c",
-        "overlaySha256": "210b3b8c298bb37a3f8b21a469cb851510272698852dab4167e6d3a2810465bc"
+        "overlaySha256": "e4ad38c401d84b2bbac6f5164a4c6d0d090a03fa605f15d46f730b2cc1225128"
       },
       {
         "upstream": "library/src/main/java/ca/mpreg/webgpuviewer/viewer/ImageViewerState.kt",
@@ -240,6 +246,7 @@
       "library/src/main/java/ca/mpreg/webgpuviewer/viewer/HoldUntilFinalPolicy.kt",
       "library/src/test/kotlin/ca/mpreg/webgpuviewer/renderer/ImageMipPolicyTest.kt",
       "library/src/test/kotlin/ca/mpreg/webgpuviewer/renderer/TileCachePolicyTest.kt",
+      "library/src/test/kotlin/ca/mpreg/webgpuviewer/viewer/ComposeLiveContentTest.kt",
       "library/src/test/kotlin/ca/mpreg/webgpuviewer/viewer/ContinuousPageWalkTest.kt",
       "library/src/test/kotlin/ca/mpreg/webgpuviewer/viewer/ContinuousRenderPassPolicyTest.kt",
       "library/src/test/kotlin/ca/mpreg/webgpuviewer/viewer/HoldUntilFinalPolicyTest.kt"

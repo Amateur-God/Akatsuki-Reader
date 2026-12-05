@@ -53,11 +53,15 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
         setForegroundSafely()
 
         return try {
-            SyncManager(context).syncData()
-            Result.success()
-        } catch (e: Exception) {
-            logcat(LogPriority.ERROR, e)
-            notifier.showSyncError(e.message)
+            // KMK --> A backup may exhaust the heap before the sync service's own OOM guard.
+            runSyncWork(
+                work = { SyncManager(context).syncData() },
+                onFailure = { error ->
+                    logcat(LogPriority.ERROR, error)
+                    notifier.showSyncError(error.message)
+                },
+            )
+            // KMK <--
             Result.success() // try again next time
         } finally {
             // KMK -->

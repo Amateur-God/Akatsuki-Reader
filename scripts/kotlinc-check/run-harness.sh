@@ -95,6 +95,9 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
     if [ "$NAME" = "SyncDeltaHarness" ]; then
         SOURCES=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/data/sync/SyncDeltaLogic.kt")
     fi
+    if [ "$NAME" = "SyncWorkHarness" ]; then
+        SOURCES=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/data/sync/SyncWorkRunner.kt")
+    fi
     # LibraryUpdateScheduler is the Android-free half of LibraryUpdateJob: source groups are the unit
     # of parallelism, and the real scheduler is linked here so the Cloudflare regression stays pinned.
     if [ "$NAME" = "LibraryUpdateHarness" ]; then
@@ -147,6 +150,12 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
     fi
     if [ "$NAME" = "ContinuousRenderPassHarness" ]; then
         SOURCES+=("$REPO_ROOT/external/webgpuviewer-houri/library/src/main/java/ca/mpreg/webgpuviewer/viewer/ContinuousRenderPassPolicy.kt")
+    fi
+    # Fine-grained resume anchors, final-save coalescing and continuous zoom policy.
+    if [ "$NAME" = "WebGpuRestoreHarness" ]; then
+        SOURCES+=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webgpu/WebGpuRestorePolicy.kt")
+        SOURCES+=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webgpu/ReadingPositionSaveGate.kt")
+        SOURCES+=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webgpu/WebGpuContinuousPolicy.kt")
     fi
     # The shared scalar-filter base packs the same leading floats and zero padding as its four callers.
     if [ "$NAME" = "FilterUniform16Harness" ]; then
@@ -340,7 +349,7 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
     # dependency additions stay scoped to the harness that needs them instead of raising the cost
     # of every other one-second check.
     FEATURE_CP=""
-    if [ "$NAME" = "LibraryUpdateHarness" ]; then
+    if [ "$NAME" = "LibraryUpdateHarness" ] || [ "$NAME" = "SyncWorkHarness" ]; then
         FEATURE_CP=":$COROUTINES"
     fi
     if [ "$NAME" = "NovelPluginHarness" ]; then

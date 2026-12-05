@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.ui.reader.viewer.webgpu
 
 import ca.mpreg.webgpuviewer.viewer.ImageViewerContinuousState
 import ca.mpreg.webgpuviewer.viewer.ImageViewerContinuousState.ContinuousPosition
+import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.model.ViewerChapters
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -31,8 +32,26 @@ internal fun WebGpuViewer.onFeatureChaptersSet(chapters: ViewerChapters, freshOp
     if (!freshOpen) return
     val chapterId = chapters.currChapter.chapter.id ?: return
     val pages = chapters.currChapter.pages ?: return
-    val target = pages.getOrNull(chapters.currChapter.requestedPage.coerceIn(0, pages.lastIndex)) ?: return
     val stored = state.store.load(chapterId) ?: return
+    val targetIndex = restoreTargetIndex(
+        requestedPage = chapters.currChapter.requestedPage,
+        storedPage = stored.pageIndex,
+        pageCount = pages.size,
+    )
+    val target = pages.getOrNull(targetIndex) ?: return
+    val current = (currentPage as? ViewerReaderPage)?.page
+    if (
+        shouldMoveToRestoreTarget(
+            currentChapterId = current?.chapter?.chapter?.id,
+            currentPageIndex = current?.index,
+            targetChapterId = chapterId,
+            targetPageIndex = target.index,
+        )
+    ) {
+        // The fine-grained anchor selects the shell as well as the scroll offset. Otherwise the
+        // readiness wait would expect a page the fresh open never navigated to.
+        moveToPage(target)
+    }
     state.pendingChapterId = chapterId
     if (isContinuous) {
         restoreContinuousAfterDecode(chapterId, target.index, stored)
@@ -129,7 +148,13 @@ private suspend fun WebGpuViewer.awaitFeatureRestoreTarget(
         val targetReady = target != null &&
             target.page.chapter.chapter.id == chapterId &&
             target.page.index == targetIndex &&
-            (target.isDecoded || target.imagePage is ErrorPage)
+            restoreTargetReady(
+                continuous = isContinuous,
+                decoded = target.isDecoded,
+                error = target.imagePage is ErrorPage,
+                pageWidth = target.imagePage.width,
+                pageHeight = target.imagePage.height,
+            )
         if (surfaceReady && targetReady) return currentPage === anchorPage
         delay(100)
         waited++
@@ -137,24 +162,38 @@ private suspend fun WebGpuViewer.awaitFeatureRestoreTarget(
     return false
 }
 
-internal fun WebGpuViewer.saveFeaturePosition() {
-    val page = currentPage as? ViewerReaderPage ?: return
-    val chapterId = page.page.chapter.chapter.id ?: return
+internal fun WebGpuViewer.saveFeaturePosition(
+    readerPage: ReaderPage? = null,
+    force: Boolean = false,
+) {
+    val current = currentPage as? ViewerReaderPage ?: return
     val restore = restoreState(this)
-    if (restore.pendingChapterId == chapterId) return
     if (isContinuous) {
         val state = viewerState as? ImageViewerContinuousState ?: return
         val position = state.savePosition()
+        // Resolve the page the viewport actually occupies, not merely the last page the Activity
+        // selected. At a chapter edge those can belong to different chapters.
+        val positionedPage = position.pageIndexHint.let { hint ->
+            runCatching { state.getPage(hint) }.getOrNull()
+        }
+        val target = readerPage
+            ?: (this as? WebGpuViewerContinuous)?.readerPageFor(positionedPage)
+            ?: current.page
+        val chapterId = target.chapter.chapter.id ?: return
+        if (restore.pendingChapterId == chapterId) return
         restore.store.savePosition(
             chapterId,
-            page.page.index,
+            target.index,
             position.documentY,
             position.scale,
             position.offsetX,
             position.fractionWithinPage,
+            force,
         )
     } else {
-        restore.store.savePaged(chapterId, page.page.index, page.imagePage.scale, page.imagePage.x)
+        val chapterId = current.page.chapter.chapter.id ?: return
+        if (restore.pendingChapterId == chapterId) return
+        restore.store.savePaged(chapterId, current.page.index, current.imagePage.scale, current.imagePage.x, force)
     }
 }
 

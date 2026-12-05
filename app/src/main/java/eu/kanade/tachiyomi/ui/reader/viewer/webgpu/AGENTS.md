@@ -84,9 +84,13 @@ inverse-scaled against the host's width fit: centering it at five eighths of the
 strip* puts it thousands of pixels off screen, and drawing it without the inverse scale magnifies it.
 The width is the resolved content column, not always the full surface; live Compose placement and
 GPU capture both use `continuousPageScaleAtZoom1(contentWidth, page.width)` and derive their left
-edge from that same content width, so side-padded columns stay centered instead of snapping left. `LoadingPolicyHarness` and `ContinuousScaleHarness` cover that geometry alongside the
-icon/easing/progress policy. The
-placeholder's stage is observational only. `DecodeTrace` retains its bounded outcome map, per-worker
+edge from that same content width, so side-padded columns stay centered instead of snapping left.
+Continuous `ProgressPage` sets `ImagePage.Compose.usesLiveWindow`: `ComposePageHost` places it directly
+on every moving frame and skips bitmap capture/texture upload entirely. Ordinary Compose pages retain
+stillness handover and snapshots. `docTopOf` walks backward as well as forward so live loaders above
+the anchor keep their placement. `ComposeLiveContentHarness` and renderer `ComposeLiveContentTest`
+pin the live/captured split; `LoadingPolicyHarness` and `ContinuousScaleHarness` cover geometry and
+icon/easing/progress policy. The placeholder's stage is observational only. `DecodeTrace` retains its bounded outcome map, per-worker
 stage history and stall report. `WebGpuDiagnostics.recordDecode` aggregates.
 
 `holdUntilFinal` must not hold a repeated Loading stage: progress, stage text, animation and streaming
@@ -205,10 +209,15 @@ record: `v3|pageIndex|documentY|offsetX|zoom|fraction|timestamp`. v2 six/seven-f
 legacy records remain readable, with a 30-day TTL, bounded entries and finite-value sanitizers. The
 app-owned `PageAnchor` replaces the removed renderer class; do not reintroduce that library API.
 
-Restore is generation-scoped and waits for the target's real decoded dimensions and a sized surface.
-A user scroll, chapter change, explicit seek or teardown wins. Continuous restore uses v60's
-`ContinuousPosition`; paged restore clamps zoom and horizontal pan to the live page. Saves are
-throttled, skipped while a restore is pending, and written on page selection and Activity stop.
+Restore is generation-scoped. A continuous target is ready once its placeholder has measured geometry;
+it need not finish decoding, while paged zoom still waits for real decoded bounds or an error page. The
+stored fine-grained page index selects the shell as well as its scroll offset, with `requestedPage` as
+the fallback for missing/stale anchors. A user scroll, chapter change, explicit seek or teardown wins.
+Continuous restore uses v60's `ContinuousPosition`; paged restore clamps zoom and horizontal pan to the
+live page. Saves resolve the actual read-through page (including chapter edges), are coalesced by
+`ReadingPositionSaveGate`, and are skipped while a restore is pending. Explicit jumps, Activity stop
+and destroy force the final write through the throttle. `WebGpuRestoreHarness`,
+`WebGpuRestorePolicyTest` and `ReadingPositionSaveGateTest` cover these rules.
 
 ## Device creation and recovery
 
@@ -265,6 +274,7 @@ scripts/kotlinc-check/check_app_overlay.py         # strict project imports + de
 scripts/kotlinc-check/check-renderer.sh            # real renderer library + cached AndroidX WebGPU API
 scripts/kotlinc-check/check-renderer.sh --run-harness scripts/kotlinc-check/renderer-harness/ImageViewerStateConstructionHarness.kt
 scripts/kotlinc-check/check-renderer.sh --run-harness scripts/kotlinc-check/renderer-harness/ImageMipSelectionHarness.kt
+scripts/kotlinc-check/check-renderer.sh --run-harness scripts/kotlinc-check/renderer-harness/ComposeLiveContentHarness.kt
 scripts/kotlinc-check/run-harness.sh               # app-overlay preflight + all behavior harnesses
 python3 scripts/webgpu-upstream/sync.py verify --mihon-dir /path/to/mihon
 python3 scripts/webgpu-upstream/test_sync.py
@@ -272,7 +282,7 @@ python3 -m py_compile scripts/webgpu-upstream/sync.py
 ```
 
 Relevant harnesses include `DecodePriority`, `DecodeQueue`, `DecodeBytePolicy`, `SourceRequery`,
-`LoadingPolicy`, `HoldUntilFinal`, `ContinuousPageWalk`, `ContinuousAnchor`, `ContinuousScale`, `ContinuousRenderPass`, `RenderDemand`, `Residency`, `PageLiveness`, `PageSwap`, `StuckLadder`, `SpreadMath`, `MemoryBudget`, `DeviceMemory`, `ImageValidation`, `ImageMipPolicy`,
+`LoadingPolicy`, `HoldUntilFinal`, `ContinuousPageWalk`, `ContinuousAnchor`, `ContinuousScale`, `ContinuousRenderPass`, `WebGpuRestore`, `RenderDemand`, `Residency`, `PageLiveness`, `PageSwap`, `StuckLadder`, `SpreadMath`, `MemoryBudget`, `DeviceMemory`, `ImageValidation`, `ImageMipPolicy`,
 `ColumnWidth`, `SessionHealth`, `WebGpuHealth`, `WebGpuOffer`,
 `UploadGeneration`, `UploadPace`, `DeviceLossSignal`, `GenerationCache`,
 `RenderProbePolicy`, `SwapchainRecovery`, `TileCachePolicy`, `ArtCnnPolicy` and
@@ -307,7 +317,7 @@ nested class through a type alias - so `PageKey.Reader` does not compile.
 |---|---|
 | HTML/empty page error | `PageBytesValidator` verdict and the page's source response; do not debug native decoder first |
 | Same corrupt page returns after retry | `requerySuspectPage` budget and segment+parent eviction; `retryPage` alone can reuse bad cache bytes |
-| Loading page/icon regression | `LoadingPolicyHarness`, master `ic_houri`, percentage/stage and predicted Compose footprint |
+| Loading page/icon regression | `LoadingPolicyHarness`, `ComposeLiveContentHarness`: continuous loaders use the live window, never bitmap capture |
 | Loading UI frozen on its first frame with Hold until final | `HoldUntilFinalHarness`: Loading is live; only repeated Fast content may be held |
 | Cache-disabled/PowerVR viewer construction crash | `ImageViewerStateConstructionHarness`; `dirty`/`renderWake` must precede the tile renderer's synchronous invalidation |
 | A fling jumps pages/chapters while placeholders load | `ContinuousPageWalkHarness`; zero/invalid content height must stop the forward walk at that page's top with no carried delta |
@@ -323,7 +333,8 @@ nested class through a type alias - so `PageKey.Reader` does not compile.
 | Black screen with `frames>0` and `quads=0` | Page geometry, spread composition, tile coverage and `RenderProbe.lastPage/lastRect` |
 | Black screen with quads present | `RenderProbe.textureSample`, HDR format and compositor/filter chain |
 | Memory/device loss on large pages | `maxDecodedPixels`, mip-inclusive page bytes, decode pool size and live pressure, not just total RAM |
-| Restore lands mid-document or at zero | v3 field order, pending generation, real-height wait and user-scroll abort |
+| Restore lands mid-document or at zero | `WebGpuRestoreHarness`: fine page selects the shell, measured continuous placeholders are ready, final saves bypass throttling |
+| No-gap long strip cannot stay zoomed out | `resolveContinuousZoomLock`: `webtoonDisableZoomOut` releases the clamp in both continuous variants |
 | Translation appears then disappears | Compare selection, translated-image ownership, spread invalidation and eviction cleanup |
 | ArtCNN does nothing | Whether tiles are enabled, whether the filter is in `imageFilters`, and its backoff/log line |
 

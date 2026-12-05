@@ -1278,7 +1278,7 @@ open class WebGpuViewer(
 
     override fun destroy() {
         // KMK --> Reviewed Hyoukan compatibility hook; see FEATURE_LEDGER.md.
-        saveFeaturePosition()
+        saveFeaturePosition(force = true)
         // KMK <--
         // Before the interrupt: taken mid-decode, only the flag stops the worker parking.
         destroyed = true
@@ -1332,7 +1332,7 @@ open class WebGpuViewer(
     override fun getView(): View = androidView
 
     override fun onActivityStop() {
-        saveFeaturePosition()
+        saveFeaturePosition(force = true)
         setMemoryReaderActive(false)
     }
 
@@ -2518,8 +2518,8 @@ open class WebGpuViewer(
     }
 
     private fun moveToPage(newPage: ViewerPage) {
-        // KMK --> Reviewed Hyoukan compatibility hook; see FEATURE_LEDGER.md.
-        saveFeaturePosition()
+        // KMK --> Preserve the outgoing position even when a jump follows a recent page crossing.
+        saveFeaturePosition(force = true)
         invalidateFeatureRestore()
         // KMK <--
         val previousPage = currentPage

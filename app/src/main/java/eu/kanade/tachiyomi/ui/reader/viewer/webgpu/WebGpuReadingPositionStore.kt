@@ -7,32 +7,15 @@ class WebGpuReadingPositionStore(
 ) {
     private val prefs by lazy { context.getSharedPreferences("webgpu_positions", Context.MODE_PRIVATE) }
 
-    // Coalesces the per-page-crossing write storm: flings report many pages in
-    // quick succession, so allow at most one write per window for the same chapter.
-    // A different chapter always writes immediately so restores stay exact.
-    private var lastSaveAtMs = 0L
-    private var lastSavedChapterId = -1L
+    // Coalesces page crossings, while lifecycle stops and explicit jumps can force the final write.
+    private val saveGate = ReadingPositionSaveGate(SAVE_THROTTLE_MS)
 
     // Tracks entry count without deserializing the whole file per save. -1 means
     // unknown (read once, then maintained locally).
     private var entryCount = -1
 
-    private fun takeSaveSlot(chapterId: Long, now: Long, force: Boolean): Boolean {
-        if (force || chapterId != lastSavedChapterId) {
-            lastSavedChapterId = chapterId
-            lastSaveAtMs = now
-            return true
-        }
-        val elapsed = now - lastSaveAtMs
-        if (elapsed < 0 || elapsed >= SAVE_THROTTLE_MS) {
-            lastSaveAtMs = now
-            return true
-        }
-        return false
-    }
-
     // KMK --> Single writer: every live save path serializes the same v3 7-field record.
-    fun savePaged(chapterId: Long, pageIndex: Int, zoom: Float, offsetX: Float = 0f) {
+    fun savePaged(chapterId: Long, pageIndex: Int, zoom: Float, offsetX: Float = 0f, force: Boolean = false) {
         writeAnchor(
             chapterId,
             PageAnchor(
@@ -40,6 +23,7 @@ class WebGpuReadingPositionStore(
                 offsetX = offsetX,
                 scale = zoom,
             ),
+            force,
         )
     }
 
@@ -50,6 +34,7 @@ class WebGpuReadingPositionStore(
         scale: Float,
         offsetX: Float,
         fraction: Float,
+        force: Boolean = false,
     ) {
         writeAnchor(
             chapterId,
@@ -60,13 +45,14 @@ class WebGpuReadingPositionStore(
                 scale = scale,
                 fraction = fraction,
             ),
+            force,
         )
     }
 
     private fun writeAnchor(chapterId: Long, anchor: PageAnchor, force: Boolean = false) {
         try {
             val now = System.currentTimeMillis()
-            if (!takeSaveSlot(chapterId, now, force)) return
+            if (!saveGate.shouldSave(chapterId, now, force)) return
             val storageKey = key(chapterId)
             val isNewEntry = !prefs.contains(storageKey)
             // Sanitized field by field rather than through PageAnchor.sanitized(): that one clamps

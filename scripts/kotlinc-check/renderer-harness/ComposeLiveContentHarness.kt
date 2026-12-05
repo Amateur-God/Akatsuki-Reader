@@ -1,0 +1,93 @@
+import android.content.res.Resources
+import android.util.DisplayMetrics
+import android.util.Log
+import androidx.webgpu.GPUDevice
+import ca.mpreg.webgpuviewer.renderer.WebGpuRenderer
+import ca.mpreg.webgpuviewer.viewer.ImagePage
+import ca.mpreg.webgpuviewer.viewer.ImageViewerContinuousState
+import ca.mpreg.webgpuviewer.viewer.ImageViewerState
+import ca.mpreg.webgpuviewer.viewer.PagePlacement
+import ca.mpreg.webgpuviewer.viewer.composeWindowPlacement
+import ca.mpreg.webgpuviewer.viewer.shouldCaptureComposePage
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.mockkStatic
+import io.mockk.unmockkAll
+
+private fun mockAndroid() {
+    mockkStatic(Log::class)
+    every { Log.i(any<String>(), any<String>()) } returns 0
+    every { Log.w(any<String>(), any<String>()) } returns 0
+    every { Log.w(any<String>(), any<String>(), any<Throwable>()) } returns 0
+    every { Log.e(any<String>(), any<String>()) } returns 0
+    every { Log.e(any<String>(), any<String>(), any<Throwable>()) } returns 0
+    val metrics = mockk<DisplayMetrics>(relaxed = true).also {
+        it.densityDpi = 160
+        it.density = 1f
+    }
+    val resources = mockk<Resources>(relaxed = true)
+    every { resources.displayMetrics } returns metrics
+    mockkStatic(Resources::class)
+    every { Resources.getSystem() } returns resources
+}
+
+fun main() {
+    val status = try {
+        mockAndroid()
+        WebGpuRenderer.requestTileCache(false)
+        WebGpuRenderer.device = GPUDevice::class.java.getDeclaredConstructor().newInstance()
+        WebGpuRenderer.initError = IllegalStateException("Offline Compose policy harness")
+
+        val captured = ImagePage.Compose()
+        val live = object : ImagePage.Compose() {
+            override val usesLiveWindow: Boolean get() = true
+        }
+        val placement = PagePlacement(12f, 34f, 1f)
+
+        check(composeWindowPlacement(captured, placement, stillPasses = 0) == null)
+        println("ok: an ordinary moving Compose page still waits for stillness")
+        check(composeWindowPlacement(captured, placement, stillPasses = 3) == placement)
+        println("ok: an ordinary settled Compose page uses the live window")
+        check(composeWindowPlacement(live, placement, stillPasses = 0) == placement)
+        println("ok: live loading chrome follows the viewport while it is moving")
+        check(composeWindowPlacement(live, null, stillPasses = 20) == null)
+        println("ok: an off-screen live page has no window placement")
+        check(shouldCaptureComposePage(captured))
+        println("ok: ordinary Compose pages retain snapshot capture")
+        check(!shouldCaptureComposePage(live))
+        println("ok: live loading chrome never allocates or uploads a snapshot")
+
+        val above = ImagePage.Dummy(100, 200)
+        val current = ImagePage.Dummy(100, 200)
+        val below = ImagePage.Dummy(100, 200)
+        val continuous = ImageViewerContinuousState()
+        continuous.renderer.width = 300
+        continuous.renderer.height = 600
+        var fetches = 0
+        continuous.fetchPage = { index ->
+            fetches++
+            when (index) {
+                -1 -> above
+                0 -> current
+                1 -> below
+                else -> null
+            }
+        }
+        ImageViewerState::class.java.getDeclaredField("onScreenPages").apply {
+            isAccessible = true
+            set(continuous, listOf(above, current, below))
+        }
+        fetches = 0
+        check(continuous.screenPlacement(above) != null)
+        println("ok: a live page above the anchor has a real screen placement")
+        check(fetches <= 1) { "above-anchor placement walked the forward page chain $fetches times" }
+        println("ok: above-anchor placement reuses the visible list without extra page walks")
+        0
+    } catch (error: Throwable) {
+        error.printStackTrace()
+        1
+    } finally {
+        unmockkAll()
+    }
+    kotlin.system.exitProcess(status)
+}

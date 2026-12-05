@@ -139,6 +139,10 @@ class ProgressPage(
         isPlaceholder = true
     }
 
+    // KMK --> Continuous loaders stay live; no full-page animated texture captures.
+    override val usesLiveWindow: Boolean get() = viewer is WebGpuViewerContinuous
+    // KMK <--
+
     /**
      * 0 to 1. On the page, not in the composition, which is dropped when the page goes out of
      * reach. Written from the loader's collector; snapshot state takes writes from any thread.

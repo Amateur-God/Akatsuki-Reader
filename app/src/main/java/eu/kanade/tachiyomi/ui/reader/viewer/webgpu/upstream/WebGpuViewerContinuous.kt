@@ -86,21 +86,24 @@ class WebGpuViewerContinuous(activity: ReaderActivity, val useGap: Boolean = fal
      */
     private fun select(imagePage: ImagePage) {
         val page = readerPageFor(imagePage) ?: return
-        // KMK --> Reviewed Hyoukan compatibility hook; see FEATURE_LEDGER.md.
-        saveFeaturePosition()
+        // KMK --> Save the page whose bottom was read through, including chapter-edge identity.
+        saveFeaturePosition(readerPage = page)
         // KMK <--
         scope.launch { activity.onPageSelected(page) }
     }
 
-    private fun readerPageFor(imagePage: ImagePage): ReaderPage? {
+    // KMK --> Resume saves resolve the same read-through page, including a null/off-window anchor.
+    internal fun readerPageFor(imagePage: ImagePage?): ReaderPage? {
         // Off the page itself: a transition page is never currentPage (the scroll walk stops
         // before it), so it is the first thing a preload evicts.
         if (imagePage is TransitionPage) return imagePage.prevChapter?.pages?.lastOrNull()
+        if (imagePage == null) return null
 
         // Only an image page needs the lookup - nothing on it names its ReaderPage. Evicted
         // means scrolled well clear of, so there is no progress left to report.
         return (viewerPageFor(imagePage) as? ViewerReaderPage)?.page
     }
+    // KMK <--
 
     override fun destroy() {
         state.onViewport = null

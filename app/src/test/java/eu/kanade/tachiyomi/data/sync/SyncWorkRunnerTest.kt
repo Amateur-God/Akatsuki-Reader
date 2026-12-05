@@ -1,6 +1,9 @@
 package eu.kanade.tachiyomi.data.sync
 
 import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.parallel.Execution
@@ -43,6 +46,25 @@ class SyncWorkRunnerTest {
 
         runSyncWork(
             work = { throw expected },
+            onFailure = failures::add,
+        )
+
+        failures shouldBe listOf(expected)
+    }
+
+    @Test
+    fun `out of memory in a child coroutine does not escape the worker`() = runTest {
+        val expected = OutOfMemoryError("child backup allocation failed")
+        val failures = mutableListOf<Throwable>()
+
+        runSyncWork(
+            work = {
+                coroutineScope {
+                    launch(Dispatchers.Default) {
+                        throw expected
+                    }
+                }
+            },
             onFailure = failures::add,
         )
 

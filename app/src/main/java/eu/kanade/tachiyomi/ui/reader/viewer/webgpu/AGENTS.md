@@ -248,9 +248,21 @@ and selects no transition. Custom LUT parsing remains off the render thread and 
 `scale=2`, `halo=8`, RGBA16Float output and generation-aware pipelines. It is composed with upstream
 WGSL image filters rather than replacing them. A failure backs off and lets the chain fall back.
 
-Upstream user WGSL/sampler controls remain available through `WebGpuViewerSettings` and the local
-`ReaderSettingsViewModel` flows. `HyoukanPerfHud` is a debug-only Compose overlay showing frame time,
+Upstream user WGSL/sampler controls remain available through `WebGpuViewerSettings`, bound directly
+to `ReaderSettingsViewModel.preferences`. `HyoukanPerfHud` is a debug-only Compose overlay showing frame time,
 FPS, generation, presented/parked frames, pressure and `RenderProbe`; it is not a release-only no-op.
+
+## Settings ownership
+
+`ReadingModePage` owns every preference Hyoukan already had: reading mode, orientation, navigation,
+scale/crop, continuous layout, dual-page layout and transitions. The upstream `WebGpuViewerSettings`
+panel adds only v60 controls with no existing equivalent: crop-instead-of-zoom, the double-tap gesture
+disable, fast/final rendering and WGSL/sampler configuration. Do not append Mihon's whole settings
+panel after Hyoukan's, and do not restore property facades such as `val cropBorders get() = cropBorders()`
+to make that whole panel compile, including the `ReaderSettingsViewModel` snapshot proxies that only
+fed those duplicate rows. Dual-page mode has one storage path: `WebGpuSettingsBridge` derives
+`DualPageView` from `dualPageSplitPaged()` and `pageLayout()`; the ported `pref_dual_page_view` store was
+dead and is deliberately gone. `WebGpuSettingsPanelTest` pins these boundaries and the retained controls.
 
 ## Diagnostics and health
 

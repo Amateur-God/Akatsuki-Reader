@@ -424,8 +424,6 @@ private fun WebtoonWithGapsViewerSettings(screenModel: ReaderSettingsViewModel) 
 private fun WebGpuViewerSettings(screenModel: ReaderSettingsViewModel) {
     HeadingItem(MR.strings.webgpu_viewer)
 
-    val viewer by screenModel.viewerFlow.collectAsState()
-
     // KMK -->
     val webgpuPageOffset by screenModel.preferences.webgpuPageOffset().collectAsState()
     SliderItem(
@@ -491,7 +489,7 @@ private fun WebGpuViewerSettings(screenModel: ReaderSettingsViewModel) {
     // WebGpuViewer.isDualPageMode.
     val dualSplitEnabled by screenModel.preferences.dualPageSplitPaged().collectAsState()
     val pageLayoutMode by screenModel.preferences.pageLayout().collectAsState()
-    val isDual = (viewer as? WebGpuViewer)?.isContinuous == false &&
+    val isDual = webgpuResolved.type is ReadingMode.ViewerType.Pager &&
         (
             dualSplitEnabled ||
                 pageLayoutMode == PagerConfig.PageLayout.DOUBLE_PAGES ||
@@ -526,12 +524,10 @@ private fun WebGpuViewerSettings(screenModel: ReaderSettingsViewModel) {
                 )
             }
         }
-        UpstreamWebGpuViewerSettings(screenModel)
-        return
     }
 
     // KMK -->
-    if (webgpuResolved != ReadingMode.WEBTOON && webgpuResolved != ReadingMode.CONTINUOUS_VERTICAL) {
+    if (!isDual && webgpuResolved.type is ReadingMode.ViewerType.Pager) {
         val transitionAnimation by screenModel.preferences.transitionAnimation().collectAsState()
         SettingsChipRow(MR.strings.pref_transition_animation) {
             ReaderPreferences.TransitionAnimation.entries.map {
@@ -555,7 +551,10 @@ private fun WebGpuViewerSettings(screenModel: ReaderSettingsViewModel) {
         }
     }
     // KMK <--
-    UpstreamWebGpuViewerSettings(screenModel)
+    UpstreamWebGpuViewerSettings(
+        viewModel = screenModel,
+        showCropInsteadOfZoom = !isDual && webgpuResolved.type is ReadingMode.ViewerType.Pager,
+    )
 }
 // Mihon <--
 

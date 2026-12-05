@@ -283,29 +283,7 @@ class ReaderPreferences(
     fun webgpuEinkPreset() = preferenceStore.getBoolean("webgpu_eink_preset", false)
     // KMK <--
 
-    // Mihon --> Immutable settings snapshots and preferences introduced with the v60 reader.
-    // Property aliases let the near-verbatim upstream settings UI read this fork's existing
-    // function-based preference API without moving or renaming any stored key.
-    val continuousMinWidth get() = continuousMinWidth()
-    val continuousGap get() = continuousGap()
-    val webtoonDisableZoomOut get() = webtoonDisableZoomOut()
-    val navigationModePager get() = navigationModePager()
-    val pagerNavInverted get() = pagerNavInverted()
-    val imageScaleType get() = imageScaleType()
-    val zoomStart get() = zoomStart()
-    val cropBorders get() = cropBorders()
-    val landscapeZoom get() = landscapeZoom()
-    val navigateToPan get() = navigateToPan()
-    val cutoutMode get() = cutoutMode()
-    val cutoutModeDual get() = cutoutModeDual()
-    val transitionAnimation get() = transitionAnimation()
-    val transitionAnimationDual get() = transitionAnimationDual()
-
-    val dualPageView: Preference<DualPageView> = preferenceStore.getEnum(
-        "pref_dual_page_view",
-        DualPageView.NEVER,
-    )
-
+    // Mihon --> Preferences introduced with the v60 reader.
     val fastRenderingOnly: Preference<Boolean> = preferenceStore.getBoolean(
         "webgpu_fast_rendering_only",
         false,
@@ -628,13 +606,6 @@ class ReaderPreferences(
             MR.strings.scale_type_fit_height,
             MR.strings.scale_type_original_size,
             MR.strings.scale_type_smart_fit,
-        )
-
-        val ImageScaleTypeWebGpuViewer = listOf(
-            MR.strings.scale_type_fit_screen,
-            MR.strings.scale_type_fit_width,
-            MR.strings.scale_type_fit_height,
-            MR.strings.scale_type_original_size,
         )
 
         val ZoomStart = listOf(

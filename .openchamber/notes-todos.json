@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "notes": [],
+  "todos": [
+    {
+      "id": "feae9275-b7df-40c4-bf52-c25a4fbc3770",
+      "text": "Push the committed WebGPU v60 port when the programmer asks for it (commits are already made, nothing pushed). Renderer submodule commit 2b650c5f86aa38dd64205669f9aadab930f8e7fa (\"feat(renderer): port KMK WebGPU overlay onto upstream v60\", 40 files); superproject commit eca9a1810fe38a61bc4e86a5a4353a27fb245622 (\"feat(reader): rebase WebGPU extension layer onto Mihon v60\", 178 files, gitlink now points at 2b650c5). Push order and commands: (1) git -C external/webgpuviewer-houri push origin 2b650c5f86aa38dd64205669f9aadab930f8e7fa:refs/heads/webgpu-rewrite-from-upstream - the fork's origin/master (b057edfce) is the old fork tip and diverges, so do NOT push master or force-push; (2) git push -u origin webgpu-rewrite-from-upstream from the superproject. Remaining gap: no GPU smoke test on a real device.",
+      "completed": false,
+      "createdAt": 1796281066489
+    }
+  ]
+}

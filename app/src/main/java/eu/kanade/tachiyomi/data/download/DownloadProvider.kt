@@ -146,22 +146,23 @@ class DownloadProvider(
      * @param source the source of the chapter.
      */
     fun findChapterDirs(chapters: List<Chapter>, manga: Manga, source: Source): Pair<UniFile?, List<UniFile>> {
-        val mangaDir = findMangaDir(/* SY --> */ manga.ogTitle /* SY <-- */, source) ?: return null to emptyList()
+        val mangaDir = findMangaDir(/* SY --> */ manga.ogTitle /* SY <-- */, source)
         return mangaDir to chapters.mapNotNull { chapter ->
             // KMK -->
             if (source.isLocal()) {
-                val splitUrl = chapter.url.split('/', limit = 2)
-                if (splitUrl.size < 2) {
+                val dirNames = localChapterDirNames(chapter.url, preferredMangaDirFound = mangaDir != null)
+                if (dirNames == null) {
                     null
                 } else {
-                    val (mangaDirName, chapterDirName) = splitUrl
-                    mangaDir.findFile(chapterDirName)
-                        ?: storageManager.getLocalSourceDirectory()?.findFile(mangaDirName)?.findFile(chapterDirName)
+                    mangaDir?.findFile(dirNames.chapterDirName)
+                        ?: storageManager.getLocalSourceDirectory()
+                            ?.findFile(dirNames.mangaDirName)
+                            ?.findFile(dirNames.chapterDirName)
                 }
             } else {
                 // KMK <--
                 getValidChapterDirNames(chapter.name, chapter.scanlator, chapter.url).asSequence()
-                    .mapNotNull { mangaDir.findFile(it) }
+                    .mapNotNull { mangaDir?.findFile(it) }
                     .firstOrNull()
             }
         }

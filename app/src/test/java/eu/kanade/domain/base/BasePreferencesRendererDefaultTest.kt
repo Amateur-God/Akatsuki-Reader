@@ -72,6 +72,24 @@ class BasePreferencesRendererDefaultTest {
         preferences(InMemoryPreferenceStore()).webGpuTileCache().key() shouldBe
             "pref_webgpu_tile_cache_key"
     }
+
+    @Test
+    fun `paged-only WebGPU is off when nothing was chosen`() {
+        preferences(InMemoryPreferenceStore()).webGpuPagedOnly().get().shouldBeFalse()
+    }
+
+    @Test
+    fun `an explicit paged-only choice survives a new preferences instance`() {
+        val store = InMemoryPreferenceStore()
+        preferences(store).webGpuPagedOnly().set(true)
+        preferences(store).webGpuPagedOnly().get().shouldBeTrue()
+    }
+
+    @Test
+    fun `the paged-only key is stable for settings backups`() {
+        preferences(InMemoryPreferenceStore()).webGpuPagedOnly().key() shouldBe
+            "pref_webgpu_paged_only_key"
+    }
     // KMK <--
 }
 

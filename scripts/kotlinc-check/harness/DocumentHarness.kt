@@ -330,6 +330,7 @@ fun main() {
         NovelChapterPage.parseContinuous("""{"pf":null,"n":11}""") == null,
     )
     contains("continuous probe emits page fraction", NovelContinuous.PROBE, "pf: pf")
+    contains("continuous short segment counts as fully visible", NovelContinuous.PROBE, "var f = h <= viewport ? 1 :")
     contains("continuous probe emits page total", NovelContinuous.PROBE, "n: pages")
     contains("continuous page range excludes the viewport", NovelContinuous.PROBE, "h - viewport")
     contains("paged bridge publishes reflow totals", NovelPageLayout.PAGED_BRIDGE_SCRIPT, "onPaged")
@@ -547,6 +548,12 @@ fun main() {
     val script = NovelScrollBridge.BRIDGE_SCRIPT
     checkTrue("bridge guards against double install", script.contains("if (window.KmkReader) return"))
     checkTrue("bridge exposes fraction", script.contains("fraction"))
+    contains("a continuous document that fits the viewport counts as fully visible", script, "if (max <= 0) return 1;")
+    contains(
+        "a paged document with one screen counts as fully visible",
+        NovelPageLayout.PAGED_BRIDGE_SCRIPT,
+        "if (self.screens < 2) return 1;",
+    )
     // Turning no longer goes through the bridge — see NovelScrollBridge's own doc for the reported
     // failure that ended that — so what it carries now is exactly the measurements only the laid-out
     // document can answer. Scrolling among them would be the first step back to a tap that can

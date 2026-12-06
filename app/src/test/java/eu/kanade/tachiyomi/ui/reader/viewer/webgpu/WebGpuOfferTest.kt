@@ -10,8 +10,8 @@ import org.junit.jupiter.api.parallel.ExecutionMode
 /**
  * The provider's gate order - the single decision behind which viewer a reader gets.
  *
- * There are exactly two gates now, and their order matters: the user's switch outranks the
- * renderer probe, because probing initialises the GPU device. **There is deliberately no health
+ * The user's switches outrank the renderer probe, because probing initialises the GPU device.
+ * Paged-only is a mode gate, not a health decision. **There is deliberately no health
  * gate**: the WebGPU renderer is the reader's standard viewer, and a device's past sessions can
  * never demote it to the legacy pager. That is asserted in `WebGpuFallbackScenarioTest`.
  */
@@ -24,8 +24,14 @@ class WebGpuOfferTest {
 
     private fun offer(
         wantsHighQuality: Boolean = true,
+        pagedOnly: Boolean = false,
+        isContinuous: Boolean = false,
         available: Boolean = true,
-    ) = webGpuOfferFor(wantsHighQuality) {
+    ) = webGpuOfferFor(
+        wantsHighQuality = wantsHighQuality,
+        pagedOnly = pagedOnly,
+        isContinuous = isContinuous,
+    ) {
         probed = true
         available
     }
@@ -59,9 +65,28 @@ class WebGpuOfferTest {
 
     @Test
     fun `the offer has no health state to consult`() {
-        // The signature is the assertion: `webGpuOfferFor` takes the switch and the probe only.
+        // The signature is the assertion: no session-health input can demote the renderer.
         // A re-added strike count would have to change this file, `WebGpuOfferHarness` and the
         // provider, which is the point of pinning it.
         offer() shouldBe WebGpuOffer.OFFERED
+    }
+
+    @Test
+    fun `paged-only declines continuous modes without probing`() {
+        probed = false
+        offer(pagedOnly = true, isContinuous = true) shouldBe WebGpuOffer.SWITCH_OFF
+        probed.shouldBeFalse()
+    }
+
+    @Test
+    fun `paged-only still offers paged modes`() {
+        probed = false
+        offer(pagedOnly = true, isContinuous = false) shouldBe WebGpuOffer.OFFERED
+        probed.shouldBeTrue()
+    }
+
+    @Test
+    fun `paged-only off keeps continuous modes offered`() {
+        offer(pagedOnly = false, isContinuous = true) shouldBe WebGpuOffer.OFFERED
     }
 }

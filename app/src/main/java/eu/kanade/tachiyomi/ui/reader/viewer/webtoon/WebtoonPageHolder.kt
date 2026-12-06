@@ -18,6 +18,7 @@ import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderProgressIndicator
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderTranslation
+import eu.kanade.tachiyomi.ui.reader.viewer.mtlAllowedForMode
 import eu.kanade.tachiyomi.ui.webview.WebViewActivity
 import eu.kanade.tachiyomi.util.system.dpToPx
 import kotlinx.coroutines.Job
@@ -209,7 +210,7 @@ class WebtoonPageHolder(
         // Materialise the encoded page only when MTL or upscaling will consume it, and read it on
         // IO rather than this holder's MainScope. Reading copies the whole file, so with both off
         // this stays a single streamed read like upstream.
-        val needsOriginalBytes = mangaId != null && ReaderTranslation.needsOriginalBytes(current)
+        val needsOriginalBytes = mangaId != null && ReaderTranslation.needsOriginalBytes(current, isContinuous = true)
         var translationBytes: ByteArray? = null
         // KMK <--
 
@@ -257,8 +258,10 @@ class WebtoonPageHolder(
 
             // KMK -->
             val boundPage = page ?: return
-            ReaderTranslation.translate(scope, boundPage, translationBytes) { webpBytes ->
-                frame.setImage(Buffer().write(webpBytes), false, config)
+            if (mtlAllowedForMode(isContinuous = true)) {
+                ReaderTranslation.translate(scope, boundPage, translationBytes) { webpBytes ->
+                    frame.setImage(Buffer().write(webpBytes), false, config)
+                }
             }
             // KMK <--
         } catch (e: Throwable) {

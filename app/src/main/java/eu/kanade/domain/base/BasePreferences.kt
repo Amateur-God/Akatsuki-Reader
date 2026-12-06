@@ -42,12 +42,13 @@ class BasePreferences(
     fun alwaysDecodeLongStripWithSSIV() = preferenceStore.getBoolean("pref_always_decode_long_strip_with_ssiv", false)
 
     // Mihon -->
-    // KMK --> On by default. The reader is offered the renderer wherever WebGPU is available, and
-    // a device whose GPU device keeps failing falls back through WebGpuHealth - so the switch
-    // states a preference, and the health latch is the device's own verdict on it. A default of
-    // off meant the renderer was invisible to everyone who never found this row, which is not a
-    // choice a "high quality" build should be making for them.
+    // KMK --> On by default. The reader is offered wherever WebGPU is available; device history is
+    // diagnostic only and never demotes it. Off meant the renderer was invisible to everyone who
+    // never found this row, which is not a choice a "high quality" build should make for them.
     fun highQualityRenderer() = preferenceStore.getBoolean("pref_high_quality_renderer_key", true)
+
+    /** Off keeps WebGPU in every image mode; on declines it only for continuous modes. */
+    fun webGpuPagedOnly() = preferenceStore.getBoolean("pref_webgpu_paged_only_key", false)
 
     /**
      * The WebGPU reader's screen-space tile cache.

@@ -75,7 +75,7 @@ object NovelScrollBridge {
             },
             fraction: function () {
               var max = self.maxScroll();
-              if (max <= 0) return 0;
+              if (max <= 0) return 1;
               return Math.min(1, Math.max(0, self.top() / max));
             },
             setFraction: function (f) {

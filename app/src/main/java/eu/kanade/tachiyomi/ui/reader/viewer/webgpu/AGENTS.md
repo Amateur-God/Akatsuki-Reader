@@ -273,8 +273,12 @@ compares presented/parked deltas, captures live renderer/`RenderProbe` state and
 exported through `xLogE`; the unclean marker is consumed at the next provider offer.
 
 `WebGpuHealthPolicy` is build-scoped diagnostic bookkeeping only. It must not demote the next reader
-to a legacy viewer. `WebGpuOffer` still checks switch → actual availability, with `reinit` for a lost
-but previously initialized device.
+to a legacy viewer. `WebGpuOffer` checks the global switch → the paged-only/mode choice → actual
+availability, with `reinit` for a lost but previously initialized device. `webGpuPagedOnly` defaults
+off; when on, it declines only Webtoon/continuous-vertical before the availability probe, and the
+`ReaderActivity` collector rebuilds the viewer when either renderer preference changes. MTL is also
+paged-only: `scheduleTranslation` returns immediately for a continuous viewer, and legacy Webtoon
+holders skip MTL while retaining the separate upscaling path.
 
 ## Offline verification
 

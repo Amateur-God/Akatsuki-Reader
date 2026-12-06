@@ -45,6 +45,13 @@ remains for ABI + DB mapping.
 
 **UI:** `EHentaiDescriptionAdapter` for metadata display
 
+**External tag translations (KMK).** `EhTagTranslationParser` reads the EhTagTranslation database's
+namespace Markdown files, including escaped pipes; `EhTagTranslationStore` persists the merged map in
+private files and replaces one namespace atomically on reimport. `NamespaceTags` translates display
+text only when `eh_tag_translations_enabled` is on, while `DisplayTag.search` always keeps the original
+namespace/tag. This works on already-stored metadata as well as fresh gallery fetches. Settings import,
+enable and clear the mapping through `SettingsEhRoute`; `EhTagTranslationHarness` pins parsing.
+
 ## Recommendation system
 
 `RecommendationPagingSource` base class with implementations:

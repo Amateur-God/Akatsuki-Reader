@@ -44,6 +44,10 @@ class ExhPreferences(
 
     fun ehTagWatchingValue() = preferenceStore.getInt("eh_tag_watching_value", 0)
 
+    // KMK -->
+    fun ehTagTranslationsEnabled() = preferenceStore.getBoolean("eh_tag_translations_enabled", false)
+    // KMK <--
+
     // EH Cookies
     fun memberIdVal() = preferenceStore.getString(Preference.privateKey("eh_ipb_member_id"), "")
 

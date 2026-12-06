@@ -37,6 +37,8 @@ import eu.kanade.tachiyomi.util.system.toast
 import exh.eh.EHentaiUpdateWorker
 import exh.eh.EHentaiUpdateWorkerConstants
 import exh.eh.EHentaiUpdaterStats
+import exh.eh.EhTagTranslationSnapshot
+import exh.eh.EhTagTranslationStore
 import exh.metadata.metadata.EHentaiSearchMetadata
 import exh.source.EH_PACKAGE
 import exh.source.ExhPreferences
@@ -66,6 +68,7 @@ import tachiyomi.domain.manga.interactor.DeleteFavoriteEntries
 import tachiyomi.domain.manga.interactor.GetExhFavoriteMangaWithMetadata
 import tachiyomi.domain.manga.interactor.GetFlatMetadataById
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.kmk.KMR
 import tachiyomi.i18n.sy.SYMR
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState
@@ -119,6 +122,7 @@ data object SettingsEhRoute : NavKey, SearchableRoute {
     @Composable
     override fun getPreferences(): List<Preference> {
         val exhPreferences: ExhPreferences = remember { globalAppGraph.exhPreferences }
+        val ehTagTranslationStore = remember { globalAppGraph.ehTagTranslationStore }
         val sourcePreferences: SourcePreferences = remember { globalAppGraph.sourcePreferences }
         val getFlatMetadataById: GetFlatMetadataById = remember { globalAppGraph.getFlatMetadataById }
         val deleteFavoriteEntries: DeleteFavoriteEntries = remember { globalAppGraph.deleteFavoriteEntries }
@@ -147,6 +151,9 @@ data object SettingsEhRoute : NavKey, SearchableRoute {
                     useJapaneseTitle(exhPreferences),
                     useOriginalImages(exhPreferences),
                     watchedTags(exhPreferences),
+                    ehTagTranslationsEnabled(exhPreferences),
+                    importEhTagTranslations(ehTagTranslationStore),
+                    clearEhTagTranslations(ehTagTranslationStore),
                     tagFilterThreshold(exhPreferences),
                     tagWatchingThreshold(exhPreferences),
                     settingsLanguages(exhPreferences),
@@ -312,6 +319,75 @@ data object SettingsEhRoute : NavKey, SearchableRoute {
                         title = context.stringResource(SYMR.strings.watched_tags_exh),
                     ),
                 )
+            },
+        )
+    }
+
+    @Composable
+    fun ehTagTranslationsEnabled(exhPreferences: ExhPreferences): Preference.PreferenceItem.SwitchPreference {
+        return Preference.PreferenceItem.SwitchPreference(
+            preference = exhPreferences.ehTagTranslationsEnabled(),
+            title = stringResource(KMR.strings.pref_eh_tag_translations),
+            subtitle = stringResource(KMR.strings.pref_eh_tag_translations_summary),
+        )
+    }
+
+    @Composable
+    fun importEhTagTranslations(store: EhTagTranslationStore): Preference.PreferenceItem.TextPreference {
+        val context = LocalContext.current
+        val scope = rememberCoroutineScope()
+        var importing by remember { mutableStateOf(false) }
+        val snapshot by produceState(EhTagTranslationSnapshot(), store) {
+            store.ensureLoaded()
+            store.snapshot.collect { value = it }
+        }
+        val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri == null) return@rememberLauncherForActivityResult
+            scope.launchNonCancellable {
+                importing = true
+                try {
+                    val count = store.import(uri)
+                    withUIContext {
+                        context.toast(KMR.strings.eh_tag_translation_import_success, count)
+                    }
+                } catch (_: Exception) {
+                    withUIContext { context.toast(KMR.strings.eh_tag_translation_import_error) }
+                } finally {
+                    importing = false
+                }
+            }
+        }
+        return Preference.PreferenceItem.TextPreference(
+            title = stringResource(KMR.strings.pref_eh_tag_translation_import),
+            subtitle = if (importing) {
+                stringResource(KMR.strings.pref_eh_tag_translation_importing)
+            } else {
+                stringResource(KMR.strings.pref_eh_tag_translation_import_summary, snapshot.translations.size)
+            },
+            enabled = !importing,
+            onClick = {
+                picker.launch(arrayOf("text/markdown", "text/plain", "application/octet-stream"))
+            },
+        )
+    }
+
+    @Composable
+    fun clearEhTagTranslations(store: EhTagTranslationStore): Preference.PreferenceItem.TextPreference {
+        val context = LocalContext.current
+        val scope = rememberCoroutineScope()
+        val snapshot by produceState(EhTagTranslationSnapshot(), store) {
+            store.ensureLoaded()
+            store.snapshot.collect { value = it }
+        }
+        return Preference.PreferenceItem.TextPreference(
+            title = stringResource(KMR.strings.pref_eh_tag_translation_clear),
+            subtitle = stringResource(KMR.strings.pref_eh_tag_translation_clear_summary),
+            enabled = snapshot.translations.isNotEmpty(),
+            onClick = {
+                scope.launchNonCancellable {
+                    store.clear()
+                    withUIContext { context.toast(KMR.strings.eh_tag_translation_cleared) }
+                }
             },
         )
     }

@@ -129,11 +129,11 @@ object NovelContinuous {
               if (top(segs[i]) <= y + 1) cur = segs[i]; else break;
             }
             var t = top(cur), h = Math.max(1, cur.offsetHeight);
-            var f = Math.min(1, Math.max(0, (y - t) / h));
             var vh = window.innerHeight;
             // `f` stays the persisted position proxy; `pf` spans the scrollable screen range,
             // so even a partial final screen can report itself as the section's last page.
             var viewport = Math.max(1, vh);
+            var f = h <= viewport ? 1 : Math.min(1, Math.max(0, (y - t) / h));
             var pages = Math.max(1, Math.ceil(h / viewport));
             var pageRange = Math.max(0, h - viewport);
             var pf = pageRange <= 0 ? 0 : Math.min(1, Math.max(0, (y - t) / pageRange));

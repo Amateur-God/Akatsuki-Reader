@@ -2,7 +2,7 @@
 // app/.../viewer/webgpu/WebGpuOffer.kt).
 //
 // This is the decision behind "the WebGPU reader keeps falling back": which gate stopped the
-// renderer, and in what order. There are two gates: the user's switch, then the renderer probe.
+// renderer, and in what order: the user's switches, then the renderer probe.
 // **There is no health gate** - the record in WebGpuHealth is diagnostic only, so no history of
 // degraded sessions can demote the renderer to the legacy viewer. The probe must not run when the
 // switch has already declined, because reading `WebGpuRenderer.isAvailable` initialises the GPU
@@ -26,8 +26,14 @@ private var probed = false
 
 private fun offer(
     wantsHighQuality: Boolean = true,
+    pagedOnly: Boolean = false,
+    isContinuous: Boolean = false,
     available: Boolean = true,
-): WebGpuOffer = webGpuOfferFor(wantsHighQuality) {
+): WebGpuOffer = webGpuOfferFor(
+    wantsHighQuality = wantsHighQuality,
+    pagedOnly = pagedOnly,
+    isContinuous = isContinuous,
+) {
     probed = true
     available
 }
@@ -52,8 +58,24 @@ fun main() {
     check("an unavailable renderer declines", offer(available = false) == WebGpuOffer.RENDERER_UNAVAILABLE)
     check("the unavailable path probes the renderer", probed)
 
+    // --- paged-only preference -------------------------------------------------------------
+    probed = false
+    check(
+        "paged-only declines continuous modes",
+        offer(pagedOnly = true, isContinuous = true) == WebGpuOffer.SWITCH_OFF,
+    )
+    check("paged-only continuous decline does not probe the renderer", !probed)
+    check(
+        "paged-only still offers paged modes",
+        offer(pagedOnly = true, isContinuous = false) == WebGpuOffer.OFFERED,
+    )
+    check(
+        "paged-only off keeps continuous modes offered",
+        offer(pagedOnly = false, isContinuous = true) == WebGpuOffer.OFFERED,
+    )
+
     // --- no health gate --------------------------------------------------------------------
-    // The signature carries the assertion: `webGpuOfferFor` takes the switch and the probe only.
+    // The signature carries the assertion: no session-health input participates in the offer.
     // A re-added strike count has to change this line, the provider and the JUnit test.
     probed = false
     check("a healthy device offers the renderer", offer() == WebGpuOffer.OFFERED)

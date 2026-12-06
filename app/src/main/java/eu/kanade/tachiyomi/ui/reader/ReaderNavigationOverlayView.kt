@@ -27,20 +27,34 @@ class ReaderNavigationOverlayView(context: Context, attributeSet: AttributeSet) 
         this.navigation = navigation
         invalidate()
 
-        if (isVisible || (!showOnStart && firstLaunch) || navigation is DisabledNavigation) {
-            return
-        }
-
-        viewPropertyAnimator = animate()
-            .alpha(1f)
-            .setDuration(FADE_DURATION)
-            .withStartAction {
-                isVisible = true
+        when (
+            navigationOverlayAction(
+                isVisible = isVisible,
+                firstLaunch = firstLaunch,
+                showOnStart = showOnStart,
+                navigationEnabled = navigation !is DisabledNavigation,
+            )
+        ) {
+            NavigationOverlayAction.SHOW -> {
+                viewPropertyAnimator = animate()
+                    .alpha(1f)
+                    .setDuration(FADE_DURATION)
+                    .withStartAction {
+                        isVisible = true
+                    }
+                    .withEndAction {
+                        viewPropertyAnimator = null
+                    }
+                viewPropertyAnimator?.start()
             }
-            .withEndAction {
+            NavigationOverlayAction.HIDE -> {
+                viewPropertyAnimator?.cancel()
                 viewPropertyAnimator = null
+                alpha = 0f
+                isVisible = false
             }
-        viewPropertyAnimator?.start()
+            NavigationOverlayAction.NONE -> Unit
+        }
     }
 
     private val regionPaint = Paint()

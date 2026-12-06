@@ -222,6 +222,10 @@ Code in `eu.kanade.tachiyomi.data.backup.{create,restore}`:
   `LibraryPreferences`/`DownloadPreferences` category key sets + `SourcePreferences.PINNED_SOURCES_PREF_KEY`.
 - Key renames require a `mihon.core.migration.Migration` (`MigrateUtils.replacePreferences`);
   backup files match on raw key strings, so framework `SettingKey` values must stay stable.
+- Per-manga MTL/upscale toggles are the nullable `BackupManga` fields 619/620, not raw
+  `…_$mangaId` preferences: a fresh restore assigns new ids. `restorePerMangaSettings` rebinds
+  them to that id, and a missing legacy field must not clear an existing choice. Generic preference
+  backup/restore excludes both relocated key families so an old id cannot land on an unrelated entry.
 - Post-restore bookkeeping: `LibraryUpdateJob.startNow` is gated on `RestoreOptions.updateLibrary`
   (default **on**; UI row is `RestoreOptions.updateLibraryEntry`, rendered in its own section
   because it is a follow-up, not backup content — it never counts towards `canRestore()`).
@@ -233,6 +237,13 @@ Code in `eu.kanade.tachiyomi.data.backup.{create,restore}`:
   merged entries**: `restoreEntries` clears the buffer in its `finally`, so a merged chunk
   written with a partial buffer still pending used to silently drop the tail of the library
   (everything when `entries.size % 250 != 0`) and stop the progress bar short of 100%.
+
+## Local download deletion (KMK)
+
+`DownloadProvider.findChapterDirs` must resolve a local chapter's stored `manga/folder` URL even
+when the title-derived manga directory is absent. That directory is only the preferred lookup;
+falling back to the local-source root is what lets delete actually remove non-custom-root files.
+Do not restore an early return before the local fallback.
 
 ## Library imports (KMK)
 

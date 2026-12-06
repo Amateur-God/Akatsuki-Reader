@@ -28,6 +28,16 @@
   <string name="action_copy_to_clipboard_combined_page">Copy combined page to clipboard</string>
   <string name="pref_viewer_nav_smaller_tap_zone">Smaller tap zones</string>
   <string name="error_opening_folder">Failed to open folder</string>
+  <string name="pref_eh_tag_translations">Translate E-Hentai tags</string>
+  <string name="pref_eh_tag_translations_summary">Show imported EhTagTranslation names on gallery tag chips. Searches keep the original tags.</string>
+  <string name="pref_eh_tag_translation_import">Import EhTagTranslation file</string>
+  <string name="pref_eh_tag_translation_import_summary">%1$d tags imported. Choose a namespace .md file from the EhTagTranslation database.</string>
+  <string name="pref_eh_tag_translation_importing">Importing tag translations…</string>
+  <string name="pref_eh_tag_translation_clear">Clear imported tag translations</string>
+  <string name="pref_eh_tag_translation_clear_summary">Remove all imported tag names and show the original tags.</string>
+  <string name="eh_tag_translation_import_success">%1$d tags imported</string>
+  <string name="eh_tag_translation_import_error">Could not import that file. Choose an EhTagTranslation namespace Markdown file.</string>
+  <string name="eh_tag_translation_cleared">Imported tag translations cleared</string>
   <string name="pref_pinch_to_zoom">Pinch to zoom</string>
   <string name="pref_paged_disable_zoom_in">Disable zoom in</string>
   <string name="pref_landscape_zoom_type">Wide images zoom mode</string>
@@ -578,6 +588,8 @@
   <string name="pref_upscale_info_per_manga">Upscaling is per-manga: toggle Upscale Manga on a manga details page, or set category defaults above. The mode, model, and backend identity are part of the page cache key.</string>
   <string name="pref_upscale_info_disabled">Enable upscaling to reveal the per-manga toggle on manga details.</string>
   <string name="pref_high_quality_renderer_unavailable">Temporarily unavailable on this device: the renderer failed twice in a row. Switch it off and on again to retry.</string>
+  <string name="pref_webgpu_paged_only">WebGPU for paged modes only</string>
+  <string name="pref_webgpu_paged_only_summary">Use the classic reader for long-strip and continuous-vertical modes. Paged reading still uses WebGPU when the high-quality renderer is enabled.</string>
   <string name="pref_webgpu_tile_cache">WebGPU tile cache</string>
   <string name="pref_webgpu_tile_cache_summary">Draws pages through a screen-sharpened tile cache. Turn this off if the reader shows black or flickering pages on your GPU; pages are still uploaded in tiles, just not cached in screen space. PowerVR devices always use the cache-free path.</string>
   <string name="pref_webgpu_page_offset">WebGPU page offset</string>

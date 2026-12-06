@@ -57,6 +57,7 @@ import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
 import eu.kanade.tachiyomi.ui.reader.viewer.Viewer
 import eu.kanade.tachiyomi.ui.reader.viewer.novel.NovelHighlights
+import eu.kanade.tachiyomi.ui.reader.viewer.shouldAutoResolveReaderType
 import eu.kanade.tachiyomi.util.chapter.filterDownloaded
 import eu.kanade.tachiyomi.util.chapter.removeDuplicates
 import exh.metadata.metadata.RaisedSearchMetadata
@@ -81,6 +82,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import logcat.LogPriority
+import mihon.app.di.globalAppGraph
 import tachiyomi.core.common.preference.toggle
 import tachiyomi.core.common.storage.UniFileTempFileManager
 import tachiyomi.core.common.util.lang.launchIO
@@ -1476,9 +1478,17 @@ class ReaderViewModel(
         // SY -->
         return when {
             resolveDefault && readingMode == ReadingMode.DEFAULT && readerPreferences.useAutoWebtoon().get() -> {
-                manga.defaultReaderType(manga.mangaType(sourceName = sourceManager.get(manga.source)?.name))
-                    ?: categoryReadingMode()
-                    ?: default
+                val autoReaderType = manga.defaultReaderType(
+                    manga.mangaType(sourceName = sourceManager.get(manga.source)?.name),
+                )
+                val continuousCandidate = autoReaderType == ReadingMode.WEBTOON.flagValue ||
+                    autoReaderType == ReadingMode.CONTINUOUS_VERTICAL.flagValue
+                val allowAuto = shouldAutoResolveReaderType(
+                    autoWebtoonEnabled = true,
+                    mtlEnabled = globalAppGraph.mtlController.isEnabledForManga(manga.id),
+                    candidateIsContinuous = continuousCandidate,
+                )
+                (if (allowAuto) autoReaderType else null) ?: categoryReadingMode() ?: default
             }
             resolveDefault && readingMode == ReadingMode.DEFAULT -> categoryReadingMode() ?: default
             else -> manga.readingMode.toInt()

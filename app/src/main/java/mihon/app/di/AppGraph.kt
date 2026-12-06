@@ -513,6 +513,7 @@ interface AppGraph : ViewModelGraph {
     val chapterRepository: ChapterRepository
     val deleteCachedRecommendations: DeleteCachedRecommendations
     val eHentaiUpdateHelper: EHentaiUpdateHelper
+    val ehTagTranslationStore: exh.eh.EhTagTranslationStore
     val extensionStoreRepository: ExtensionStoreRepository
     val getApplicationRelease: GetApplicationRelease
     val getCachedRecommendations: GetCachedRecommendations

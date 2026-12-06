@@ -34,9 +34,9 @@ object ReaderTranslation : PageTranslator {
      * can apply. Reading the page costs a full decode-size copy, so on the default path
      * (both features off) it is pure waste multiplied by every page scrolled past.
      */
-    suspend fun needsOriginalBytes(page: ReaderPage): Boolean {
+    suspend fun needsOriginalBytes(page: ReaderPage, isContinuous: Boolean = false): Boolean {
         val mangaId = page.chapter.chapter.manga_id ?: 0L
-        if (globalAppGraph.mtlController.isEnabledForManga(mangaId)) return true
+        if (mtlAllowedForMode(isContinuous) && globalAppGraph.mtlController.isEnabledForManga(mangaId)) return true
         return UpscaleReaderBridge.isUpscaleActive(mangaId)
     }
 

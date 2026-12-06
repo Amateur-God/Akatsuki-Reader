@@ -118,6 +118,7 @@ import eu.kanade.tachiyomi.ui.reader.setting.ReaderSettingsViewModel
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderProgressIndicator
 import eu.kanade.tachiyomi.ui.reader.viewer.isTextChapter
+import eu.kanade.tachiyomi.ui.reader.viewer.mtlAllowedForMode
 import eu.kanade.tachiyomi.ui.reader.viewer.novel.NovelHighlights
 import eu.kanade.tachiyomi.ui.reader.viewer.novel.NovelSearchViewModel
 import eu.kanade.tachiyomi.ui.reader.viewer.novel.NovelStatusLine
@@ -150,6 +151,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.launch
@@ -366,12 +368,14 @@ class ReaderActivity : BaseActivity() {
             .onEach(::setChapters)
             .launchIn(lifecycleScope)
 
-        preferences.highQualityRenderer().changes()
-            .drop(1)
+        merge(
+            preferences.highQualityRenderer().changes().drop(1),
+            preferences.webGpuPagedOnly().changes().drop(1),
+        )
             .onEach { _ ->
-                // KMK --> Renderer switch must rebuild even when the mode is unchanged.
+                // KMK --> Renderer switches must rebuild even when the mode is unchanged.
                 // There is no health latch to clear any more: the WebGPU renderer is the
-                // reader's standard viewer, so the switch only decides which viewer this
+                // reader's standard viewer, so the switches only decide which viewer this
                 // session uses.
                 updateViewer(force = true)
                 // KMK <--
@@ -454,8 +458,12 @@ class ReaderActivity : BaseActivity() {
                     )
                 }
 
-                // KMK --> The MTL overlay is compiled out on the no-MTL variant.
-                if (!BuildConfig.IS_NOMTL) {
+                // KMK --> The MTL overlay is compiled out on the no-MTL variant and hidden where MTL
+                // does not run: continuous readers display the untouched source pages.
+                if (
+                    !BuildConfig.IS_NOMTL &&
+                    mtlAllowedForMode(ReadingMode.isWebtoonType(viewModel.getMangaReadingMode()))
+                ) {
                     MtlTranslationOverlay(
                         mangaId = state.manga?.id,
                         chapterId = state.currentChapter?.chapter?.id,

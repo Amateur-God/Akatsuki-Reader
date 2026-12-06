@@ -261,7 +261,8 @@ body { height: 100% !important; overflow: hidden !important; column-fill: auto !
             };
           };
           self.fraction = function () {
-            if (!self.ready || self.screens < 2) return 0;
+            if (!self.ready) return 0;
+            if (self.screens < 2) return 1;
             return screenIndex(rawPos()) / (self.screens - 1);
           };
           self.setFraction = function (f) {

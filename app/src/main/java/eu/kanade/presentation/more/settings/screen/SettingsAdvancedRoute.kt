@@ -414,6 +414,11 @@ data object SettingsAdvancedRoute : NavKey, SearchableRoute {
                 ),
                 // KMK -->
                 Preference.PreferenceItem.SwitchPreference(
+                    preference = basePreferences.webGpuPagedOnly(),
+                    title = stringResource(KMR.strings.pref_webgpu_paged_only),
+                    subtitle = stringResource(KMR.strings.pref_webgpu_paged_only_summary),
+                ),
+                Preference.PreferenceItem.SwitchPreference(
                     preference = basePreferences.webGpuTileCache(),
                     title = stringResource(KMR.strings.pref_webgpu_tile_cache),
                     subtitle = stringResource(KMR.strings.pref_webgpu_tile_cache_summary),

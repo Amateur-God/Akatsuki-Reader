@@ -57,6 +57,8 @@ import tachiyomi.source.local.image.LocalCoverManager
 import tachiyomi.source.local.io.Archive
 import tachiyomi.source.local.io.Format
 import tachiyomi.source.local.io.LocalSourceFileSystem
+import tachiyomi.source.local.metadata.LocalChapterSortKey
+import tachiyomi.source.local.metadata.compareLocalChapterSortKeys
 import tachiyomi.source.local.metadata.fillMetadata
 import uy.kohesive.injekt.injectLazy
 import java.io.FileNotFoundException
@@ -549,6 +551,8 @@ class LocalSource(
                         .toFloat()
                 }
 
+                var metadataAuthor: String? = null
+
                 // The metadata open is the one disk touch in this walk that can race another
                 // writer. A file deleted between the listing above and the open here is
                 // reported by the storage provider either as a FileNotFoundException or
@@ -561,6 +565,9 @@ class LocalSource(
                     if (format is Format.Epub) {
                         format.file.epubReader(context).use { epub ->
                             epub.fillMetadata(manga, chapter)
+                            metadataAuthor = epub.metadata.authors
+                                .joinToString(", ")
+                                .takeIf { it.isNotBlank() }
                         }
                     } else if (format is Format.Fb2 || format is Format.PlainText) {
                         // KMK --> A prose book has no ComicInfo sidecar, and opening a .txt as an
@@ -576,25 +583,23 @@ class LocalSource(
                 } catch (_: IllegalArgumentException) {
                     return@mapNotNull null
                 }
-                fileName to chapter
+                LocalChapterSortKey(
+                    chapterNumber = chapter.chapter_number,
+                    fileName = fileName,
+                    author = metadataAuthor,
+                    title = chapter.name,
+                ) to chapter
             }
-            // KMK --> The parsed volume number — recognised out of the file name above and kept
-            // untouched by the syncer afterward — is the reading order for a numbered series. This
-            // list used to be sorted by chapter *name*, which the EPUB pass above has already
-            // replaced with each book's own dc:title: an alphabetical order of titles, which set a
-            // series' volumes down out of sequence ("Prisoner of Azkaban" before "Chamber of
-            // Secrets", "Half-Blood Prince" before "Goblet of Fire") with the missing-chapter
-            // markers to prove it. Files whose name carries no number all share the 0 floor, where
-            // the file-name order — the comparison this replaces — decides among them as before.
+            // KMK --> The parsed volume number is the reading order for a numbered series. For
+            // unnumbered EPUBs, the metadata pass supplies author and title ordering instead of
+            // pretending the file name is the only identity the book carries.
             // KMK <--
-            .sortedWith(
-                compareByDescending<Pair<String, SChapter>> { (_, chapter) ->
-                    chapter.chapter_number.coerceAtLeast(0f)
-                }.thenComparator { (name1, _), (name2, _) ->
-                    name2.compareToCaseInsensitiveNaturalOrder(name1)
-                },
-            )
-            .map(Pair<String, SChapter>::second)
+            .sortedWith { first, second ->
+                compareLocalChapterSortKeys(first.first, second.first) { name1, name2 ->
+                    name1.compareToCaseInsensitiveNaturalOrder(name2)
+                }
+            }
+            .map(Pair<LocalChapterSortKey, SChapter>::second)
 
         // Copy the cover from the first chapter found if not available
         if (manga.thumbnail_url.isNullOrBlank()) {

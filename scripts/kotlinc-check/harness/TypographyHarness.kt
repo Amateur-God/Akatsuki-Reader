@@ -80,6 +80,12 @@ fun main() {
     contains("justified", css, "text-align: justify")
     contains("hyphenation", css, "hyphens: auto")
     contains("paragraph spacing", css, "1.2em")
+    contains(
+        "table cells do not inherit prose paragraph spacing",
+        css,
+        "table p, table div, table blockquote, table li, table dd, table section, table article",
+    )
+    check("table margin reset is emitted after the prose rule", css.indexOf("table p, table div") > css.indexOf("margin-bottom: var(--kmk-para)"), true)
     contains("line spacing", css, "--kmk-line: 2")
     contains("font spacing", css, "0.05em")
     contains("margins order T R B L", css, "8% 12% 20% 10%")

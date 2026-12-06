@@ -134,6 +134,11 @@ producer used; calibre's pair outranks a confirmed EPUB 3 collection.
 
 All of it is asserted off-device by `scripts/kotlinc-check/harness/OpfMetadataHarness.kt`.
 
+The local source's chapter comparator (`LocalChapterSort.kt`) keeps recognised volume numbers first.
+For unnumbered EPUBs it uses `dc:creator` author order, then `dc:title`, and only then the filename;
+non-EPUB or untagged entries keep their original filename fallback. This avoids re-sorting a series by
+the filename after the OPF pass has already supplied its identity.
+
 ## Encryption (SY)
 
 - Two key aliases: `cbzPw` (CBZ archive) and `sqlPw` (SQL database)

@@ -138,6 +138,13 @@ object NovelTypographyCss {
                 // own stylesheet: a site's `.orv_line { margin-top: … }` is exactly this rule.
                 appendLine("  margin-bottom: var(--kmk-para) !important;")
                 appendLine("}")
+                // Table rows size to their cells, not to the prose rhythm. Applying the paragraph
+                // pair inside every cell makes a table of one-line values into equal-height tall
+                // rows; the text ladder above still controls cell font size and line height.
+                appendLine("table p, table div, table blockquote, table li, table dd, table section, table article {")
+                appendLine("  margin-top: 0 !important;")
+                appendLine("  margin-bottom: 0 !important;")
+                appendLine("}")
             }
             // Paragraph indent is the publisher's; spacing is ours. Keeping both is what stops the
             // page looking like a wall of unindented lines - so `on` emits the indent and `off` has to

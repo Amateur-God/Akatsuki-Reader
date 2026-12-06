@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import ca.mpreg.webgpuviewer.renderer.Image
 import ca.mpreg.webgpuviewer.renderer.Image.Companion.invoke
 import ca.mpreg.webgpuviewer.viewer.ImagePage
+import eu.kanade.tachiyomi.ui.reader.viewer.mtlAllowedForMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -21,6 +22,7 @@ private val translationSemaphore = Semaphore(2)
  * eviction from replacing the upstream page behind its back.
  */
 internal fun WebGpuViewer.scheduleTranslation(page: ViewerReaderPage, sourceBytes: ByteArray) {
+    if (!mtlAllowedForMode(isContinuous)) return
     val manager = HyoukanWebGpuRuntime.translationManager(this) ?: return
     if (sourceBytes.size !in 1..32 * 1024 * 1024) return
     if (!manager.isEnabled() || manager.isGated()) return

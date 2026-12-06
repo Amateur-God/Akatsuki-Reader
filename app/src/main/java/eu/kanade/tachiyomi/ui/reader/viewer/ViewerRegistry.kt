@@ -139,10 +139,11 @@ object ViewerRegistry {
 }
 
 /**
- * Offers the WebGPU viewer. There are exactly two gates:
+ * Offers the WebGPU viewer. There are three gates:
  *
  * 1. the user's high-quality switch is off;
- * 2. WebGPU cannot run on this device at all - it failed to initialise, or a lost device could
+ * 2. paged-only is on and the requested mode is continuous;
+ * 3. WebGPU cannot run on this device at all - it failed to initialise, or a lost device could
  *    not be rebuilt (the reason `WebGpuRenderer.unavailableReason` names).
  *
  * **There is no health gate and no per-device fallback.** The WebGPU renderer is the reader's
@@ -150,9 +151,9 @@ object ViewerRegistry {
  * device. A previous session's dead device is rebuilt right here before the decision, because this
  * is the one place that can do it before a viewer exists.
  *
- * Reason 2 is logged on the `ViewerRegistry` line **and**, for a user with only a phone, to the
+ * Reason 3 is logged on the `ViewerRegistry` line **and**, for a user with only a phone, to the
  * in-app log - a reader that cannot open the renderer is indistinguishable from a bug, so the
- * sentence says why. Reason 1 is silent on purpose: it is the switch doing its job.
+ * sentence says why. Reasons 1 and 2 are silent on purpose: they are the switches doing their job.
  */
 private object WebGpuProvider : ViewerProvider {
     override val order: Int = 0
@@ -161,10 +162,11 @@ private object WebGpuProvider : ViewerProvider {
     override fun create(mode: ReadingMode, activity: ReaderActivity, seedColor: Int?): Viewer? {
         // KMK --> The renderer is offered wherever WebGPU itself is available; a device is no
         // longer refused for its RAM, and it is no longer refused for a bad history. The user's
-        // high-quality toggle is the only preference gate.
+        // high-quality and paged-only toggles are the only preference gates.
         // KMK <--
         val basePreferences = globalAppGraph.basePreferences
         val wantsHighQuality = basePreferences.highQualityRenderer().get()
+        val pagedOnly = basePreferences.webGpuPagedOnly().get()
         // KMK --> Diagnostic only: a session that gave up on its GPU device (or died natively
         // before it could close) leaves a marker; consuming it here writes the previous session's
         // unclean end to the in-app log. It deliberately does not change the decision below.
@@ -173,7 +175,11 @@ private object WebGpuProvider : ViewerProvider {
         // KMK --> The probe is a lambda because it initialises the GPU device, and it also rebuilds
         // a dead device: without this, a device that was lost while the previous reader was closing
         // would decline this reader for the rest of the process instead of starting fresh.
-        val offer = webGpuOfferFor(wantsHighQuality) {
+        val offer = webGpuOfferFor(
+            wantsHighQuality = wantsHighQuality,
+            pagedOnly = pagedOnly,
+            isContinuous = mode.type is ReadingMode.ViewerType.Webtoon,
+        ) {
             if (runCatching { ca.mpreg.webgpuviewer.renderer.WebGpuRenderer.isAvailable }.getOrDefault(false)) {
                 true
             } else {

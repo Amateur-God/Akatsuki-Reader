@@ -15,7 +15,7 @@ package eu.kanade.tachiyomi.ui.reader.viewer.webgpu
  * gone. Degraded sessions are still written to the in-app log for diagnosis, but they cannot
  * decide what viewer a reader gets.
  *
- * The order is load-bearing: the switch is the user's choice and outranks everything, and the
+ * The order is load-bearing: the user's global and paged-only choices outrank everything, and the
  * renderer probe is last because **running it initialises the GPU device** - asking "is WebGPU
  * available?" on a reader that was never going to use it is exactly the kind of hidden cost this
  * ordering avoids.
@@ -24,7 +24,7 @@ internal enum class WebGpuOffer {
     /** The renderer can be used; `WebGpuProvider` builds the viewer. */
     OFFERED,
 
-    /** The user's high-quality switch is off. Not a failure - the switch doing its job. */
+    /** A user switch declined this mode: high-quality off, or paged-only on a continuous mode. */
     SWITCH_OFF,
 
     /**
@@ -44,9 +44,11 @@ internal enum class WebGpuOffer {
  */
 internal inline fun webGpuOfferFor(
     wantsHighQuality: Boolean,
+    pagedOnly: Boolean = false,
+    isContinuous: Boolean = false,
     rendererAvailable: () -> Boolean,
 ): WebGpuOffer = when {
-    !wantsHighQuality -> WebGpuOffer.SWITCH_OFF
+    !wantsHighQuality || (pagedOnly && isContinuous) -> WebGpuOffer.SWITCH_OFF
     !rendererAvailable() -> WebGpuOffer.RENDERER_UNAVAILABLE
     else -> WebGpuOffer.OFFERED
 }

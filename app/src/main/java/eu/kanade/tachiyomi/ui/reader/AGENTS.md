@@ -244,7 +244,10 @@ simply omitted when null.
 
 **`!important` everywhere on purpose.** An EPUB stylesheet sets `font-size` on `body` or a class; on
 specificity grounds those win over a host rule and the user's font size silently does nothing. This is
-the single most common complaint about EPUB readers.
+the single most common complaint about EPUB readers. The paragraph-margin pair is the one exception
+inside tables: `NovelTypographyCss` emits a later zero-margin rule for prose elements in table cells,
+so every one-line row does not inherit the same tall paragraph block. Font size and line height still
+apply there, and active custom CSS keeps ownership of table margins. `TypographyHarness` covers it.
 
 **The base URL is per document, and it is the highest-consequence detail in the folder.** For an EPUB
 it comes from `TextPage.baseHref` through `TextBaseUrlSource`, which maps the spine item to the
@@ -387,7 +390,10 @@ something different on every device and at every font size; `NovelProgress.Posit
 (`documentIndex:characterOffset:characterLength`) is stable across all of them. Chapters are weighted
 by character length so a book with 200 one-paragraph interstitial files does not read as 2% done.
 Persisted per chapter in a `__PRIVATE_` preference, not a column: it is a property of how a document
-happens to lay out today, not of the chapter, and losing it costs one lost position.
+happens to lay out today, not of the chapter, and losing it costs one lost position. A document that
+fits entirely in one viewport reports fraction **1**, not 0, in the continuous probe and both scroll
+bridges: it is already fully visible, and the final short section must not leave whole-book progress at
+`(lastIndex / documentCount)` forever. `DocumentHarness` pins all three script answers.
 
 **The top progress indicator is whole-entry and read-only.** `NovelWebViewer.bookProgressPercent`
 feeds `NovelBookProgressIndicator` in `ReaderAppBars`, outside the animated controls so it remains
@@ -660,6 +666,15 @@ the MPReg decoder. **Do not delete it as unused code** — nothing in Kotlin cal
 library's bytecode does, and the R8 keep rule exists for the same reason. If SSIV is ever replaced
 with a build whose tile decoder uses `BitmapRegionDecoder`, the bridge goes with it.
 
+## Navigation overlay (KMK)
+
+`ReaderNavigationOverlayView` delegates visibility to the Android-free `NavigationOverlayPolicy`:
+`showOnStart=false` hides a visible overlay and keeps it hidden on later navigator updates; disabled
+navigation hides it too. WebGPU consumes its one-time tutorial force on the first request, so that
+force cannot override the persistent switch on a later update. `NavigationOverlayHarness` and
+`NavigationOverlayPolicyTest` pin the regression where a later `setNavigation(false)` showed the
+overlay again.
+
 ## Zoom gating — which setting owns which gesture
 
 The legacy viewers have two zoom opt-outs (pinch-to-zoom, double-tap zoom) plus "disable zoom
@@ -710,6 +725,11 @@ spellings are read out of the OPF is in `core/archive/AGENTS.md`.
 
 `ChapterCompleteSoundPlayer.kt` + `ChapterCompleteSoundPackManager.kt` (chapter-finish audio),
 `WebhookReadingTimeTracker.kt` (reading-time webhook events). New KMK strings → `KMR` + `i18n-kmk/`.
+
+**MTL is paged-only.** `ReaderTranslationPolicy` is the single mode gate: legacy Webtoon holders and
+WebGPU's `scheduleTranslation` skip continuous readers, the overlay hides, and automatic reader-type
+selection does not choose a continuous candidate for an MTL-enabled entry. Upscaling is independent
+and must keep working in continuous mode. An explicitly stored per-manga reading mode is not rewritten.
 
 ## Conventions
 

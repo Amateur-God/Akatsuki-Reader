@@ -25,4 +25,11 @@ class NovelPageLayoutTest {
         NovelPageLayout.parseScreens("-2") shouldBe null
         NovelPageLayout.parseScreens("1.5") shouldBe null
     }
+
+    @Test
+    fun `single-screen documents report a fully visible fraction`() {
+        NovelPageLayout.PAGED_BRIDGE_SCRIPT.contains("if (self.screens < 2) return 1;") shouldBe true
+        NovelScrollBridge.BRIDGE_SCRIPT.contains("if (max <= 0) return 1;") shouldBe true
+        NovelContinuous.PROBE.contains("var f = h <= viewport ? 1 :") shouldBe true
+    }
 }

@@ -7,6 +7,18 @@
       "text": "Push the committed WebGPU v60 port when the programmer asks for it (commits are already made, nothing pushed). Renderer submodule commit 2b650c5f86aa38dd64205669f9aadab930f8e7fa (\"feat(renderer): port KMK WebGPU overlay onto upstream v60\", 40 files); superproject commit eca9a1810fe38a61bc4e86a5a4353a27fb245622 (\"feat(reader): rebase WebGPU extension layer onto Mihon v60\", 178 files, gitlink now points at 2b650c5). Push order and commands: (1) git -C external/webgpuviewer-houri push origin 2b650c5f86aa38dd64205669f9aadab930f8e7fa:refs/heads/webgpu-rewrite-from-upstream - the fork's origin/master (b057edfce) is the old fork tip and diverges, so do NOT push master or force-push; (2) git push -u origin webgpu-rewrite-from-upstream from the superproject. Remaining gap: no GPU smoke test on a real device.",
       "completed": false,
       "createdAt": 1796281066489
+    },
+    {
+      "id": "2e1e55a7-5dad-4e6d-8470-9d88c2f64004",
+      "text": "Issue #129 (scheduled backup failure): needs the full exception/stack trace and current backup settings. The report contains only filePath=/data/user/0/app.houri/cache/automatic_backup; current BackupCreateJob never constructs BackupRestorer and no source references that filename, so no responsible code change can be identified yet.",
+      "completed": false,
+      "createdAt": 1796527668905
+    },
+    {
+      "id": "9370e2ae-74c0-4b6a-9dd4-0ba0e9d93093",
+      "text": "Issue #130 (port mihonapp/mihon#48): the link is an upstream Bato extension-support request closed as not planned, not a PR or patch. Needs the intended Bato implementation/reference and confirmation that a new built-in or delegated source is wanted before implementation.",
+      "completed": false,
+      "createdAt": 1796527668937
     }
   ]
 }

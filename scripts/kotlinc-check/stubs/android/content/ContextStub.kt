@@ -15,6 +15,8 @@ open class Context {
     /** Enough of AssetManager for the upscaling bootstrap's manifest reader. */
     val assets: AssetManager = AssetManager()
 
+    val contentResolver: ContentResolver = ContentResolver()
+
     /** Enough of PackageManager for the upscaling device probe (Vulkan feature check). */
     fun getPackageManager(): PackageManager = PackageManager()
 
@@ -73,5 +75,10 @@ class WindowManager {
 /** Offline stub for check.sh. */
 class Display {
     fun getMetrics(outMetrics: android.util.DisplayMetrics) { }
+}
+
+/** Offline stub for check.sh. */
+class ContentResolver {
+    fun openInputStream(uri: android.net.Uri): java.io.InputStream? = null
 }
 

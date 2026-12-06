@@ -107,6 +107,30 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
     if [ "$NAME" = "CustomShortcutIconSourceHarness" ]; then
         SOURCES=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/data/personalization/CustomShortcutIconSource.kt")
     fi
+    # Navigation overlay visibility is the view's real Android-free decision policy.
+    if [ "$NAME" = "NavigationOverlayHarness" ]; then
+        SOURCES=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/ui/reader/NavigationOverlayPolicy.kt")
+    fi
+    # MTL's paged-only gate and automatic reader-mode interaction are pure reader policy.
+    if [ "$NAME" = "ReaderTranslationPolicyHarness" ]; then
+        SOURCES=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/ReaderTranslationPolicy.kt")
+    fi
+    # Local EPUB chapter ordering is pure metadata policy; production supplies natural comparison.
+    if [ "$NAME" = "LocalChapterSortHarness" ]; then
+        SOURCES=("$REPO_ROOT/source-local/src/commonMain/kotlin/tachiyomi/source/local/metadata/LocalChapterSort.kt")
+    fi
+    # Per-manga backup flags are rebound to the restored database id through one pure seam.
+    if [ "$NAME" = "PerMangaSettingsHarness" ]; then
+        SOURCES=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/data/backup/restore/restorers/PerMangaSettingsRestorer.kt")
+    fi
+    # Local download deletion resolves the path stored in the chapter, not only a title-derived one.
+    if [ "$NAME" = "LocalChapterDirHarness" ]; then
+        SOURCES=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/data/download/LocalChapterDirNames.kt")
+    fi
+    # EhTagTranslation Markdown parsing is pure and feeds the display-only tag translation store.
+    if [ "$NAME" = "EhTagTranslationHarness" ]; then
+        SOURCES=("$REPO_ROOT/app/src/main/java/exh/eh/EhTagTranslationParser.kt")
+    fi
 
     # The OPF metadata harness drives the real pull parser — kxml2, the library Android ships
     # behind `Xml.newPullParser` — so `EpubXmlReader`/`EpubOpfParser`/`EpubTocParser` can run on a

@@ -16,6 +16,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
@@ -25,12 +27,17 @@ import eu.kanade.presentation.components.ChipBorder
 import eu.kanade.presentation.components.SuggestionChip
 import eu.kanade.presentation.components.SuggestionChipDefaults
 import eu.kanade.presentation.theme.TachiyomiPreviewTheme
+import exh.eh.EhTagTranslationSnapshot
+import exh.eh.tagTranslationKey
 import exh.metadata.metadata.EHentaiSearchMetadata
 import exh.metadata.metadata.RaisedSearchMetadata
 import exh.metadata.metadata.base.RaisedTag
 import exh.source.EXH_SOURCE_ID
 import exh.source.eHentaiSourceIds
 import exh.util.SourceTagsUtil
+import mihon.app.di.globalAppGraph
+import tachiyomi.presentation.core.util.collectAsState
+import java.util.Locale
 import androidx.compose.material3.SuggestionChipDefaults as SuggestionChipDefaultsM3
 
 @Immutable
@@ -39,6 +46,7 @@ data class DisplayTag(
     val text: String,
     val search: String,
     val border: Int?,
+    val ehTag: Boolean = false,
 )
 
 @Immutable
@@ -70,6 +78,7 @@ value class SearchMetadataChips(
                                 } else {
                                     null
                                 },
+                                ehTag = sourceId in eHentaiSourceIds,
                             )
                         }
                         .groupBy { it.namespace.orEmpty() },
@@ -100,13 +109,26 @@ fun NamespaceTags(
     pureDarkMode: Boolean = false,
     // KMK <--
 ) {
+    val translationStore = remember { globalAppGraph.ehTagTranslationStore }
+    val translationsEnabled by globalAppGraph.exhPreferences.ehTagTranslationsEnabled().collectAsState()
+    val translationSnapshot by produceState(EhTagTranslationSnapshot(), translationStore) {
+        translationStore.ensureLoaded()
+        translationStore.snapshot.collect { value = it }
+    }
+
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         tags.tags.forEach { (namespace, tags) ->
+            val translateGroup = translationsEnabled && tags.any { it.ehTag }
+            val displayNamespace = if (translateGroup) {
+                translationSnapshot.namespaceLabels[namespace.trim().lowercase(Locale.ROOT)] ?: namespace
+            } else {
+                namespace
+            }
             Row(Modifier.padding(start = 16.dp)) {
                 if (namespace.isNotEmpty()) {
                     TagsChip(
                         modifier = Modifier.padding(top = 4.dp),
-                        text = namespace,
+                        text = displayNamespace,
                         onClick = null,
                         // KMK -->
                         pureDarkMode = pureDarkMode,
@@ -117,11 +139,16 @@ fun NamespaceTags(
                     modifier = Modifier.padding(start = 8.dp, end = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    tags.forEach { (_, text, search, border) ->
+                    tags.forEach { (_, text, search, border, _) ->
+                        val displayText = if (translateGroup) {
+                            translationSnapshot.translations[tagTranslationKey(namespace, text)] ?: text
+                        } else {
+                            text
+                        }
                         val borderDp = border?.dp
                         TagsChip(
                             modifier = Modifier.padding(vertical = 4.dp),
-                            text = text,
+                            text = displayText,
                             onClick = { onClick(search) },
                             border = borderDp?.let {
                                 SuggestionChipDefaults.suggestionChipBorder(

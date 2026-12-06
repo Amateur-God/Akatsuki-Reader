@@ -60,6 +60,7 @@ import eu.kanade.tachiyomi.ui.reader.model.DownloadStream
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.model.ViewerChapters
+import eu.kanade.tachiyomi.ui.reader.navigationOverlayRequest
 import eu.kanade.tachiyomi.ui.reader.setting.GeneralSettings
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences.TransitionAnimation
@@ -393,10 +394,12 @@ open class WebGpuViewer(
         }
 
     private fun updateNavigationOverlay() {
-        activity.binding.navigationOverlay.setNavigation(
-            navigation,
-            general.navigationOverlayOnStart || forceNavigationOverlay,
+        val request = navigationOverlayRequest(
+            showOnStart = general.navigationOverlayOnStart,
+            force = forceNavigationOverlay,
         )
+        forceNavigationOverlay = request.remainingForce
+        activity.binding.navigationOverlay.setNavigation(navigation, request.show)
     }
     // KMK <--
 

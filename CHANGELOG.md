@@ -37,6 +37,22 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 - Fix app not reading `tachiyomix.extensionLib` extension metadata ([@AntsyLich](https://github.com/AntsyLich)) ([#3545](https://github.com/mihonapp/mihon/pull/3545), [#3559](https://github.com/mihonapp/mihon/pull/3559))
 - Fix reader navigator slider steps not updating after changing chapter ([@AntsyLich](https://github.com/AntsyLich)) ([#3549](https://github.com/mihonapp/mihon/pull/3549))
 
+## [v2.0.2] - 2026-12-06
+### New
+- **WebGPU can now be limited to paged reading.** A new Advanced setting keeps WebGPU for left-to-right, right-to-left, and vertical paged modes while using the classic reader for long-strip modes.
+- **E-Hentai tags can use imported translations.** Import EhTagTranslation namespace Markdown files under E-Hentai settings to display translated tag and namespace names without changing search terms.
+### Improve
+- **Unnumbered local EPUBs now sort by book metadata.** Authors order the chapter list, embedded titles break ties, and volume numbers still take priority when present.
+### Fix
+- **Tap-zone overlays now respect the visibility setting.** Turning it off hides an open overlay immediately, later navigation changes no longer bring it back, and the one-time gesture tutorial cannot rearm itself.
+- **MTL now runs only in paged readers.** Continuous readers no longer translate pages or show MTL progress, and automatic long-strip selection no longer overrides the paged fallback for MTL-enabled entries.
+- **Backups preserve per-entry translation and upscaling choices.** These toggles are restored against newly assigned library IDs instead of being lost on a fresh restore.
+- **Local download deletion now finds chapters by their stored paths.** Removing downloads no longer leaves files behind when the title-derived manga directory is absent.
+- **EPUB progress reaches 100% on short final sections.** A document that fits on one screen now counts as fully visible in both continuous and paged modes.
+- **EPUB table rows size to their contents.** Reader paragraph spacing no longer inflates every table cell into a tall, uniform row.
+- **WebGPU reader settings no longer show duplicate controls.** Reading mode, orientation, navigation, scaling, cropping, continuous layout, dual-page layout, and transition options each appear once. Dual-page controls now use only Hyoukan's existing setting, while the new v60 shader, sampler, and rendering options remain available.
+
+
 ## [v2.0.1] - 2026-12-05
 ### New
 - **The EPUB reader can show whole-book progress at the top of the screen.** The read-only bar includes a percentage and stays visible while reading or using the reader controls. Turn it on or off with **Show whole-book progress** in the book-reading settings; it is on by default.

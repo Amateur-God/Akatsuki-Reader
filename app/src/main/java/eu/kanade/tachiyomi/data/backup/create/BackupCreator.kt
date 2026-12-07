@@ -37,6 +37,7 @@ import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.repository.MangaRepository
 import tachiyomi.i18n.MR
 import java.io.FileOutputStream
+import java.io.IOException
 import java.text.SimpleDateFormat
 import java.time.Instant
 import java.util.Date
@@ -135,12 +136,18 @@ class BackupCreator(
 
             file.openOutputStream()
                 .also {
-                    // Force overwrite old file
-                    (it as? FileOutputStream)?.channel?.truncate(0)
+                    // Force overwrite old file, including providers that opened in append mode.
+                    (it as? FileOutputStream)?.channel?.apply {
+                        truncate(0L)
+                        position(0L)
+                    }
                 }
                 .sink().gzip().buffer().use {
                     it.write(byteArray)
                 }
+            if (file.length() == 0L) {
+                throw IOException("Backup output is empty; no backup was created")
+            }
             val fileUri = file.uri
 
             // Make sure it's a valid backup file
@@ -153,7 +160,34 @@ class BackupCreator(
             return fileUri.toString()
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e)
-            file?.delete()
+            val outputFile = file
+            if (outputFile != null) {
+                val removed = try {
+                    outputFile.delete()
+                } catch (cleanupError: Exception) {
+                    logcat(LogPriority.ERROR, cleanupError) { "Failed to remove incomplete backup output" }
+                    false
+                }
+                if (!removed) {
+                    val outputStillExists = try {
+                        outputFile.exists()
+                    } catch (cleanupError: Exception) {
+                        logcat(LogPriority.ERROR, cleanupError) { "Failed to verify incomplete backup removal" }
+                        true
+                    }
+                    if (outputStillExists) {
+                        val outputLocation = try {
+                            outputFile.uri.toString()
+                        } catch (_: Exception) {
+                            "<unknown output location>"
+                        }
+                        throw IOException(
+                            "Backup creation failed and incomplete output could not be removed: $outputLocation",
+                            e,
+                        )
+                    }
+                }
+            }
             throw e
         }
     }

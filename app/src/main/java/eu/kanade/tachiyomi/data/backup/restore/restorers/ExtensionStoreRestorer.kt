@@ -28,6 +28,9 @@ class ExtensionStoreRestorer(
             contactDiscord = backupStore.contactDiscord,
             isLegacy = backupStore.isLegacy ?: true,
             extensionListUrl = backupStore.extensionListUrl,
+            // KMK -->
+            iconUrl = backupStore.iconUrl,
+            // KMK <--
         )
     }
 }

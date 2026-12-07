@@ -187,10 +187,23 @@ $MEASURE_CHAPTER_PAGE
             if (waits.length) Promise.all(waits).then(report, report);
           }
           window.addEventListener('resize', report);
-          if (document.readyState === 'complete') {
+          window.addEventListener('DOMContentLoaded', settle, { once: true });
+          window.addEventListener('load', settle, { once: true });
+          // A warm/freshly-reused engine can reach `complete` before the section marker is
+          // inserted. `settle()` alone would then find nothing and no lifecycle event would remain
+          // to report the section. Watch only for that first insertion, then let layout/font/image
+          // settling publish the measured totals; disconnect immediately so DOM growth is not
+          // re-measured on every append/prepend.
+          if (!document.querySelector('.kmk-seg') && typeof MutationObserver !== 'undefined') {
+            var segmentObserver = new MutationObserver(function () {
+              if (!document.querySelector('.kmk-seg')) return;
+              segmentObserver.disconnect();
+              settle();
+            });
+            segmentObserver.observe(document.documentElement, { childList: true, subtree: true });
+          }
+          if (document.readyState !== 'loading') {
             settle();
-          } else {
-            window.addEventListener('load', settle, { once: true });
           }
         })()
     """

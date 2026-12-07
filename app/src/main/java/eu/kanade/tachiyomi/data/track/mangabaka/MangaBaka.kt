@@ -268,7 +268,7 @@ class MangaBaka(id: Long) : BaseTracker(id, "MangaBaka"), DeletableTracker {
         // relations rendered under this manga.
         val prefix = MangaBakaApi.BASE_URL
         if (!url.startsWith("$prefix/", ignoreCase = true)) return null
-        return url.removePrefix(prefix).trim('/').substringBefore('/').toLongOrNull()
+        return url.drop(prefix.length).trim('/').substringBefore('/').toLongOrNull()
     }
     // KMK <--
 

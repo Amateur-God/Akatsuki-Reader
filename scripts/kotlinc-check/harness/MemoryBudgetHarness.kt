@@ -14,7 +14,13 @@
 
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.DECODE_WORKERS
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.DeviceTier
+import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.MAX_CRITICAL_BACKOFF_MS
+import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.MemoryBudgetAction
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.MemoryPressure
+import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.RECOVERY_STABLE_MS
+import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.RECOVER_COOLDOWN_MS
+import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.criticalBackoffMs
+import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.memoryBudgetAction
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.budgetScaleFor
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.decodeParallelismFor
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.deviceTierFor
@@ -30,6 +36,7 @@ import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.scaledDecodedPixelsFloor
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.scaledJxlPageBytes
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.scaledMaxPageBytes
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.scaledTileCacheBytes
+import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.shouldActOnLowMemory
 
 private const val MB = 1024L * 1024L
 private const val GB = 1024L * MB
@@ -253,6 +260,130 @@ fun main() {
         downsampleTargetForDisplay(400, 9000, 1_000_000L, 800) == null,
     )
     check("a degenerate page is refused", downsampleTargetForDisplay(0, 100, 10L, 800) == null)
+
+    // --- the low-memory response is an edge, not a level (issue #132) ------------------------
+    // The response evicts the tile cache, which is what makes the page under the reader's fingers
+    // blur and re-tile. A device that sits at one pressure for the whole session must therefore
+    // not have the response re-run on every poll.
+    check("the first reading is answered", shouldActOnLowMemory(null, MemoryPressure.TIGHT))
+    check(
+        "a level already answered is not answered again",
+        !shouldActOnLowMemory(MemoryPressure.TIGHT, MemoryPressure.TIGHT),
+    )
+    check(
+        "a worse reading is answered",
+        shouldActOnLowMemory(MemoryPressure.TIGHT, MemoryPressure.CRITICAL),
+    )
+    check(
+        "a better reading is not answered",
+        !shouldActOnLowMemory(MemoryPressure.CRITICAL, MemoryPressure.TIGHT),
+    )
+    check(
+        "a recovered device is answered again",
+        shouldActOnLowMemory(null, MemoryPressure.TIGHT),
+    )
+    var steadyPressure: MemoryPressure? = null
+    var steadyActions = 0
+    repeat(120) {
+        if (shouldActOnLowMemory(steadyPressure, MemoryPressure.TIGHT)) {
+            steadyActions++
+            steadyPressure = MemoryPressure.TIGHT
+        }
+    }
+    check("two minutes at steady TIGHT shed tiles only once", steadyActions == 1)
+    var changingPressure: MemoryPressure? = null
+    var changingActions = 0
+    listOf(
+        MemoryPressure.TIGHT,
+        MemoryPressure.TIGHT,
+        MemoryPressure.CRITICAL,
+        MemoryPressure.CRITICAL,
+    ).forEach { pressure ->
+        if (shouldActOnLowMemory(changingPressure, pressure)) {
+            changingActions++
+            changingPressure = pressure
+        }
+    }
+    check("only a genuine pressure escalation adds a second shed", changingActions == 2)
+    check("critical polling starts with a real backoff", criticalBackoffMs(0L) == 2_000L)
+    check("critical polling cannot back off negatively", criticalBackoffMs(-1L) == 2_000L)
+    check("critical polling stays flat during the first two seconds", criticalBackoffMs(2_000L) == 2_000L)
+    check("critical polling then backs off progressively", criticalBackoffMs(8_000L) == 5_000L)
+    check("critical polling reaches its ceiling", criticalBackoffMs(Long.MAX_VALUE) == MAX_CRITICAL_BACKOFF_MS)
+    check(
+        "recovery completes on a later stable ROOMY sample",
+        memoryBudgetAction(
+            actedAtPressure = MemoryPressure.TIGHT,
+            current = MemoryPressure.ROOMY,
+            currentUnchangedForMs = RECOVERY_STABLE_MS,
+            sinceShrinkMs = RECOVER_COOLDOWN_MS + 1,
+            shouldShrink = false,
+            explicitTrim = false,
+        ) == MemoryBudgetAction.RECOVER,
+    )
+    check(
+        "low-RAM recovery rearms without restoring a forbidden larger budget",
+        memoryBudgetAction(
+            actedAtPressure = MemoryPressure.TIGHT,
+            current = MemoryPressure.ROOMY,
+            currentUnchangedForMs = RECOVERY_STABLE_MS,
+            sinceShrinkMs = RECOVER_COOLDOWN_MS + 1,
+            shouldShrink = true,
+            explicitTrim = false,
+        ) == MemoryBudgetAction.REARM,
+    )
+    check(
+        "an explicit platform trim bypasses the polling edge",
+        memoryBudgetAction(
+            actedAtPressure = MemoryPressure.TIGHT,
+            current = MemoryPressure.TIGHT,
+            currentUnchangedForMs = 60_000L,
+            sinceShrinkMs = RECOVER_COOLDOWN_MS + 1,
+            shouldShrink = true,
+            explicitTrim = true,
+        ) == MemoryBudgetAction.SHED,
+    )
+    check(
+        "an explicit ROOMY trim also sheds",
+        memoryBudgetAction(
+            actedAtPressure = MemoryPressure.TIGHT,
+            current = MemoryPressure.ROOMY,
+            currentUnchangedForMs = 0L,
+            sinceShrinkMs = RECOVER_COOLDOWN_MS + 1,
+            shouldShrink = false,
+            explicitTrim = true,
+        ) == MemoryBudgetAction.SHED,
+    )
+    check(
+        "a stable ordinary budget recovers after an explicit ROOMY trim",
+        memoryBudgetAction(
+            actedAtPressure = MemoryPressure.ROOMY,
+            current = MemoryPressure.ROOMY,
+            currentUnchangedForMs = RECOVERY_STABLE_MS,
+            sinceShrinkMs = RECOVER_COOLDOWN_MS + 1,
+            shouldShrink = false,
+            explicitTrim = false,
+        ) == MemoryBudgetAction.RECOVER,
+    )
+    check(
+        "low-RAM rearm does not shed again on the next ROOMY poll",
+        memoryBudgetAction(
+            actedAtPressure = MemoryPressure.ROOMY,
+            current = MemoryPressure.ROOMY,
+            currentUnchangedForMs = 2_000L,
+            sinceShrinkMs = RECOVER_COOLDOWN_MS + 1,
+            shouldShrink = true,
+            explicitTrim = false,
+        ) == MemoryBudgetAction.NONE,
+    )
+
+    val monitor = java.io.File(
+        "app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webgpu/HyoukanWebGpuMemory.kt",
+    ).readText()
+    check("the live monitor uses the complete action policy", "memoryBudgetAction(" in monitor)
+    check("the live monitor distinguishes explicit trim", "explicitTrim = reason == \"trim\"" in monitor)
+    check("full recovery clears the edge", "state.actedAtPressure = null" in monitor)
+    check("low-RAM rearm records ROOMY instead of shedding again", "state.actedAtPressure = budget.pressure" in monitor)
 
     if (failures == 0) {
         println("ALL PASS")

@@ -90,8 +90,13 @@ on every moving frame and skips bitmap capture/texture upload entirely. Ordinary
 stillness handover and snapshots. `docTopOf` walks backward as well as forward so live loaders above
 the anchor keep their placement. `ComposeLiveContentHarness` and renderer `ComposeLiveContentTest`
 pin the live/captured split; `LoadingPolicyHarness` and `ContinuousScaleHarness` cover geometry and
-icon/easing/progress policy. The placeholder's stage is observational only. `DecodeTrace` retains its bounded outcome map, per-worker
-stage history and stall report. `WebGpuDiagnostics.recordDecode` aggregates.
+icon/easing/progress policy. An Auto continuous placeholder starts at 0x0 and is excluded from the
+first render walk: `ImagePage.Compose.resize` must invalidate when that first measurement arrives,
+or live-window chrome has neither a snapshot nor a later frame that can discover it. Repeating an
+unchanged measurement deliberately does not invalidate. `ComposeLiveContentHarness` executes this
+exact 0x0 → measured → on-screen sequence. The placeholder's stage is observational only.
+`DecodeTrace` retains its bounded outcome map, per-worker stage history and stall report.
+`WebGpuDiagnostics.recordDecode` aggregates.
 
 `holdUntilFinal` must not hold a repeated Loading stage: progress, stage text, animation and streaming
 previews are live content, and suppressing their later frames leaves the first loading frame frozen or
@@ -121,6 +126,16 @@ chapter-local signed distance and last travel direction. `WebGpuViewer` uses the
 pool sized by `decodeParallelismFor`, not an unbounded executor. Every renderer `fetchPage` is also
 decode demand: a tall viewport or zoom can expose shells beyond the previous preload window, and those
 must not remain IDLE. Identical queue re-offers are no-ops; genuine priority changes still reorder.
+
+Continuous `fetchPage` uses `RelativePageWalk`: a bounded, anchor-identity-scoped sparse chain of
+non-null `ViewerPage`s. Every cached hit must also pass the live `pageCache` identity check, and
+`resolveAndUse` holds that same lock through preload and spread composition, so eviction cannot
+split validation from use. Evicted/destroyed shells are pruned and rebuilt rather than rendered. The renderer's `maxScrollY`
+(0..24) plus visible-page walk (0..24) used to restart at the anchor for every index, costing 600
+linked-page steps per frame. The shared chain costs 24 on the first such frame and no further
+navigation steps on an unchanged second frame; null neighbours stay retryable and paged spread
+navigation remains canonical. `ContinuousPageFetchHarness` and `RelativePageWalkTest` pin the
+counts, eviction recovery, large-jump retention and anchor invalidation.
 
 Normal residency is Mihon's pinned-transition-aware cache. Other on-screen pages and LOADING/DECODING
 pages are protected alongside current/keep/pinned pages, including when a neighbour-walk gap forces the
@@ -193,7 +208,16 @@ publishes immutable snapshots. `DeviceTier`/`MemoryPressure` are shared with `co
 - `maxDecodedPixels` controls decode-time downsampling with a display-width floor. The mip chain is
   included in memory estimates.
 - `tileCacheBytes` goes through `ImageViewerState.setCacheByteBudget`; `onLowMemory` sheds tile atlas
-  and fullscreen filter pool, and recovery is stable/cooldown-gated before `restoreMemoryBudget`.
+  and fullscreen filter pool. `memoryBudgetAction` owns the complete decision: a first/worse sample
+  or explicit platform trim sheds, while a steady TIGHT/CRITICAL poll does not. Recovery compares
+  against the level last acted on, so a later stable ROOMY sample can complete it; an explicit
+  ROOMY trim also recovers after that stable window. Low-RAM/TINY tiers REARM without restoring a
+  budget they must keep shrunk and record ROOMY as the marker, preventing an immediate second
+  ROOMY shed. `resolveTileCacheBudget` prevents
+  the next nominal publication from regrowing the live budget before `restoreMemoryBudget`.
+  `criticalBackoffMs` starts at 2s, then grows to the 16s ceiling (the old reversed clamps made the
+  ceiling unreachable). `MemoryBudgetHarness` covers 120 steady polls, stable recovery, low-RAM
+  re-arm, explicit trim and the backoff curve; `TileCachePolicyHarness` covers budget restoration.
 - `fastRenderingOnly`/the existing fast-render preference disables tile generation. `holdUntilFinal`
   remains v60's separate fast/final presentation policy.
 - `TileCachePolicy` follows the preference on PowerVR exactly as upstream does. With the cache off,
@@ -298,7 +322,7 @@ python3 -m py_compile scripts/webgpu-upstream/sync.py
 ```
 
 Relevant harnesses include `DecodePriority`, `DecodeQueue`, `DecodeBytePolicy`, `SourceRequery`,
-`LoadingPolicy`, `HoldUntilFinal`, `ContinuousPageWalk`, `ContinuousAnchor`, `ContinuousScale`, `ContinuousRenderPass`, `WebGpuRestore`, `RenderDemand`, `Residency`, `PageLiveness`, `PageSwap`, `StuckLadder`, `SpreadMath`, `MemoryBudget`, `DeviceMemory`, `ImageValidation`, `ImageMipPolicy`,
+`LoadingPolicy`, `HoldUntilFinal`, `ContinuousPageFetch`, `ContinuousPageWalk`, `ContinuousAnchor`, `ContinuousScale`, `ContinuousRenderPass`, `WebGpuRestore`, `RenderDemand`, `Residency`, `PageLiveness`, `PageSwap`, `StuckLadder`, `SpreadMath`, `MemoryBudget`, `DeviceMemory`, `ImageValidation`, `ImageMipPolicy`,
 `ColumnWidth`, `SessionHealth`, `WebGpuHealth`, `WebGpuOffer`,
 `UploadGeneration`, `UploadPace`, `DeviceLossSignal`, `GenerationCache`,
 `RenderProbePolicy`, `SwapchainRecovery`, `TileCachePolicy`, `ArtCnnPolicy` and
@@ -334,12 +358,15 @@ nested class through a type alias - so `PageKey.Reader` does not compile.
 | HTML/empty page error | `PageBytesValidator` verdict and the page's source response; do not debug native decoder first |
 | Same corrupt page returns after retry | `requerySuspectPage` budget and segment+parent eviction; `retryPage` alone can reuse bad cache bytes |
 | Loading page/icon regression | `LoadingPolicyHarness`, `ComposeLiveContentHarness`: continuous loaders use the live window, never bitmap capture |
+| Black loading screen until the decoded page pops in | `ComposeLiveContentHarness`: an Auto 0x0 loader must invalidate on its first measurement or the live window is never discovered |
 | Loading UI frozen on its first frame with Hold until final | `HoldUntilFinalHarness`: Loading is live; only repeated Fast content may be held |
 | Cache-disabled/PowerVR viewer construction crash | `ImageViewerStateConstructionHarness`; `dirty`/`renderWake` must precede the tile renderer's synchronous invalidation |
 | A fling jumps pages/chapters while placeholders load | `ContinuousPageWalkHarness`; zero/invalid content height must stop the forward walk at that page's top with no carried delta |
 | Decode-size correction jumps toward the page/chapter end | `ContinuousAnchorHarness`; decode growth preserves absolute offset, viewport resize preserves fraction |
 | A tall/zoomed-out viewport leaves later placeholders unloaded | `RenderDemandHarness`; renderer fetch must queue shells beyond the old preload window |
 | Repeated same-page placeholders | `DecodeTrace` stage, `recordEviction` churn, `ResidencyHarness`, cache resets and queue priority |
+| Tiles blur/reload every polling interval | `MemoryBudgetHarness`: steady pressure must not repeat `onLowMemory`; check `actedAtPressure` and recovery re-arming |
+| Continuous scrolling latency on every device | `ContinuousPageFetchHarness`: the two ordinary render walks cost 24 first-frame navigation steps, not 600, and zero additional steps when unchanged; evicted shells must fail the identity check |
 | Continuous frames rejected for a Stencil8 attachment mismatch | `ContinuousRenderPassHarness`; cache-off passes and every page/fade pipeline must agree |
 | PowerVR screentone moiré | `ImageMipPolicyHarness` and the real `ImageMipSelectionHarness`; nearest mip selection and the tile-cache preference, not decoder downsampling |
 | Loader never reaches native decode | `PageLivenessHarness`; load/watch timestamps and the 30-second recovery deadline |
@@ -350,7 +377,7 @@ nested class through a type alias - so `PageKey.Reader` does not compile.
 | Black screen with quads present | `RenderProbe.textureSample`, HDR format and compositor/filter chain |
 | Memory/device loss on large pages | `maxDecodedPixels`, mip-inclusive page bytes, decode pool size and live pressure, not just total RAM |
 | Restore lands mid-document or at zero | `WebGpuRestoreHarness`: fine page selects the shell, measured continuous placeholders are ready, final saves bypass throttling |
-| No-gap long strip cannot stay zoomed out | `resolveContinuousZoomLock`: `webtoonDisableZoomOut` releases the clamp in both continuous variants |
+| Disable zoom out is ignored in continuous mode | `WebGpuRestoreHarness` zoom policy checks: enabling `webtoonDisableZoomOut` sets the fitted-width floor and pulls an already-zoomed-out strip home; disabling it allows the 0.1 floor |
 | Translation appears then disappears | Compare selection, translated-image ownership, spread invalidation and eviction cleanup |
 | ArtCNN does nothing | Whether tiles are enabled, whether the filter is in `imageFilters`, and its backoff/log line |
 

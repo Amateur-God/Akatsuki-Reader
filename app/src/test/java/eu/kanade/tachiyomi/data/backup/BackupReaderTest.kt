@@ -95,6 +95,27 @@ class BackupReaderTest {
     }
 
     @Test
+    fun `an entry inside the ceiling preserves custom cover bytes`() {
+        val customCover = byteArrayOf(0, 1, 2, 3, 0, -1, 127, -128, 42)
+        val manga = BackupManga(
+            source = 1L,
+            url = "/manga/1",
+            title = "Covered",
+            customCover = customCover,
+        )
+        val bytes = parser.encodeToByteArray(BackupManga.serializer(), manga)
+        val buffer = Buffer().apply {
+            entryTag()
+            writeVarint(bytes.size.toLong())
+            write(bytes)
+        }
+        val reader = BackupReader(buffer, parser)
+
+        reader.nextEntry() shouldBe true
+        reader.readEntry().customCover?.toList() shouldBe customCover.toList()
+    }
+
+    @Test
     fun `a negative-looking varint is rejected rather than wrapped`() {
         // Ten bytes of continuation bits is the classic way to smuggle a negative long into a
         // length. Either the varint decoder or the ceiling must stop it; neither may produce a

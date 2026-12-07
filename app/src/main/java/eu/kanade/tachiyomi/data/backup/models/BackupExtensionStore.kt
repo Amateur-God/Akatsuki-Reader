@@ -14,6 +14,9 @@ class BackupExtensionStore(
     @ProtoNumber(6) var contactDiscord: String? = null,
     @ProtoNumber(7) var isLegacy: Boolean? = null,
     @ProtoNumber(8) var extensionListUrl: String? = null,
+    // KMK -->
+    @ProtoNumber(9) var iconUrl: String? = null,
+    // KMK <--
 )
 
 val backupExtensionStoreMapper = { store: ExtensionStore ->
@@ -26,5 +29,8 @@ val backupExtensionStoreMapper = { store: ExtensionStore ->
         contactDiscord = store.contact.discord,
         isLegacy = store.isLegacy,
         extensionListUrl = store.extensionListUrl,
+        // KMK -->
+        iconUrl = store.iconUrl,
+        // KMK <--
     )
 }

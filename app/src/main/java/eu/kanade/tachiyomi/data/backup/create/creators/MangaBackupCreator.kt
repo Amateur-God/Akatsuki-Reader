@@ -18,10 +18,8 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-import logcat.LogPriority
 import mihon.app.di.globalAppGraph
 import mihon.core.concurrency.AppDispatchersHolder
-import tachiyomi.core.common.util.system.logcat
 import tachiyomi.data.DatabaseHandler
 import tachiyomi.data.MemoColumnAdapter
 import tachiyomi.data.chapter.ChapterMapper
@@ -98,15 +96,8 @@ class MangaBackupCreator(
         // these bytes to the id it gets (see MangaRestorer.restoreCustomCover).
         if (options.customCovers) {
             val coverFile = coverCache.getCustomCoverFile(manga.id)
-            if (coverFile.isFile) {
-                val bytes = runCatching { coverFile.readBytes() }.getOrNull()
-                if (bytes == null || bytes.isEmpty()) {
-                    logcat(LogPriority.WARN) {
-                        "Failed to read the custom cover of manga ${manga.id}; it will not be in the backup"
-                    }
-                } else {
-                    mangaObject.customCover = bytes
-                }
+            readCustomCoverForBackup(coverFile, manga.id)?.let { bytes ->
+                mangaObject.customCover = bytes
             }
         }
         // KMK <--

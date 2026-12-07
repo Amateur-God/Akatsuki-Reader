@@ -1,4 +1,7 @@
+import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.CONTINUOUS_ZOOM_OUT_FLOOR
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.ReadingPositionSaveGate
+import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.resolveContinuousMinScale
+import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.resolveContinuousRestingScale
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.resolveContinuousZoomLock
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.restoreTargetIndex
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.restoreTargetReady
@@ -45,8 +48,28 @@ fun main() {
     check("interval writes", gate.shouldSave(2, 1_602, force = false))
     check("clock rollback writes", gate.shouldSave(2, 900, force = false))
 
-    check("preference releases no-gap clamp", !resolveContinuousZoomLock(zoomOutDisabled = true))
-    check("default retains no-gap clamp", resolveContinuousZoomLock(zoomOutDisabled = false))
+    check("disable zoom out locks the strip to its fitted width", resolveContinuousZoomLock(zoomOutDisabled = true))
+    check("the default lets the strip be pulled out", !resolveContinuousZoomLock(zoomOutDisabled = false))
+    check(
+        "a locked strip settles at the width it is fitted at",
+        resolveContinuousMinScale(zoomOutDisabled = true, homeScale = 1f) == 0f,
+    )
+    check(
+        "an unlocked strip settles at the zoom-out floor",
+        resolveContinuousMinScale(zoomOutDisabled = false, homeScale = 1f) == CONTINUOUS_ZOOM_OUT_FLOOR,
+    )
+    check(
+        "the zoom-out floor never rises above the width the strip is fitted at",
+        resolveContinuousMinScale(zoomOutDisabled = false, homeScale = 0.05f) == 0.05f,
+    )
+    check(
+        "a locked strip below its width is pulled back",
+        resolveContinuousRestingScale(zoomOutDisabled = true, homeScale = 1f, scale = 0.4f) == 1f,
+    )
+    check(
+        "an unlocked strip keeps the zoom it was left at",
+        resolveContinuousRestingScale(zoomOutDisabled = false, homeScale = 1f, scale = 0.4f) == 0.4f,
+    )
 
     if (failures > 0) {
         println("FAILURES: $failures")

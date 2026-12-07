@@ -1,0 +1,3 @@
+-- KMK -->
+ALTER TABLE extension_store ADD COLUMN icon_url TEXT;
+-- KMK <--

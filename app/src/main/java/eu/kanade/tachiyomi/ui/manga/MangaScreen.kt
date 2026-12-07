@@ -454,7 +454,7 @@ private fun MangaDetailContent(
                 entry.url.takeIf { it.startsWith("http") }?.let { context.openInBrowser(it) }
                 // KMK --> stubs that aren't in the library go straight to a global
                 // search for the title instead of opening an add-to-library stub screen.
-            } else if (entry.title.lowercase() !in successState.sequelPrequelLibraryTitles) {
+            } else if (sequelPrequelEntryKey(entry.relation.name, entry.url) !in successState.sequelPrequelInLibraryKeys) {
                 backStack.add(GlobalSearchRoute(entry.title))
                 // KMK <--
             } else {

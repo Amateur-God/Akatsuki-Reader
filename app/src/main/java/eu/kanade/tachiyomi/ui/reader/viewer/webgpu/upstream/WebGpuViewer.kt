@@ -60,7 +60,9 @@ import eu.kanade.tachiyomi.ui.reader.model.DownloadStream
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.model.ViewerChapters
+// KMK --> Existing reader navigation-overlay bridge.
 import eu.kanade.tachiyomi.ui.reader.navigationOverlayRequest
+// KMK <--
 import eu.kanade.tachiyomi.ui.reader.setting.GeneralSettings
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences.TransitionAnimation
@@ -992,6 +994,10 @@ open class WebGpuViewer(
         return spread
     }
 
+    // KMK --> Continuous render walks share their relative navigation work.
+    private val continuousPageWalk = RelativePageWalk<ViewerPage>(lock)
+    // KMK <--
+
     init {
         // KMK --> Built-ins are idempotent; post-decode features see every upstream decode path.
         installFeatureExtensions()
@@ -1004,13 +1010,30 @@ open class WebGpuViewer(
             fetchPage = fetch@{ index ->
                 val current = currentPage ?: return@fetch null
 
+                // KMK --> A continuous frame asks for 0..N in several passes. Resolve its relative
+                // navigation through the measured page-walk policy instead of restarting at the
+                // anchor for every index; paged spread navigation stays canonical below.
+                if (isContinuous) {
+                    val anchor = getSpreadAnchor(current)
+                    return@fetch continuousPageWalk.resolveAndUse(
+                        index = index,
+                        anchor = anchor,
+                        step = ::nextPage,
+                        isValid = ::pageInCache,
+                    ) { page ->
+                        preloadPage(page, prioritize = true)
+                        buildSpreadPage(page)
+                    }
+                }
+                // KMK <--
+
                 // For index 0, return the current spread
                 if (index == 0) {
                     // KMK --> A render fetch is demand, including when no page boundary was crossed.
                     val anchor = getSpreadAnchor(current)
                     preloadPage(anchor, prioritize = true)
-                    // KMK <--
                     return@fetch buildSpreadPage(anchor)
+                    // KMK <--
                 }
 
                 // Navigate by spreads from current

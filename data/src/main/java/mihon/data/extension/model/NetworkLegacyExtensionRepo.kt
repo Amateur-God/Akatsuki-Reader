@@ -18,6 +18,9 @@ data class NetworkLegacyExtensionRepo(
         val shortName: String?,
         val website: String,
         val signingKeyFingerprint: String,
+        // KMK -->
+        val icon: String? = null,
+        // KMK <--
     )
 
     override fun toExtensionStore(indexUrl: String): ExtensionStore {
@@ -32,6 +35,9 @@ data class NetworkLegacyExtensionRepo(
             ),
             isLegacy = true,
             extensionListUrl = null,
+            // KMK -->
+            iconUrl = resolveExtensionStoreIconUrl(meta.icon, indexUrl),
+            // KMK <--
         )
     }
 }

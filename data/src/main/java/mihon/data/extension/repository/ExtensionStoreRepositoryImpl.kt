@@ -38,6 +38,9 @@ class ExtensionStoreRepositoryImpl(
                 contactDiscord = null,
                 isLegacy = false,
                 extensionListUrl = null,
+                // KMK -->
+                iconUrl = null,
+                // KMK <--
             )
         }
     }
@@ -78,6 +81,9 @@ class ExtensionStoreRepositoryImpl(
                 contactDiscord = store.contact.discord,
                 isLegacy = store.isLegacy,
                 extensionListUrl = store.extensionListUrl,
+                // KMK -->
+                iconUrl = store.iconUrl,
+                // KMK <--
             )
         }
     }
@@ -141,6 +147,9 @@ class ExtensionStoreRepositoryImpl(
         contactDiscord: String?,
         isLegacy: Boolean,
         extensionListUrl: String?,
+        // KMK -->
+        iconUrl: String?,
+        // KMK <--
     ): ExtensionStore = ExtensionStore(
         indexUrl = indexUrl,
         name = name,
@@ -152,5 +161,8 @@ class ExtensionStoreRepositoryImpl(
         ),
         isLegacy = isLegacy,
         extensionListUrl = extensionListUrl,
+        // KMK -->
+        iconUrl = iconUrl,
+        // KMK <--
     )
 }

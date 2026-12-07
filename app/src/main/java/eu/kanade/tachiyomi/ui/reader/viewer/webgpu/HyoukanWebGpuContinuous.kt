@@ -15,9 +15,8 @@ internal fun WebGpuViewer.applyContinuousFeatureSettings() {
     )
     state.pageGap = if (host.useGap) webgpuLongStrip.page.continuousGap / 100f else 0f
     state.homeScale = webgpuLongStrip.page.continuousMinWidth / 100f
-    val lockToStrip = resolveContinuousZoomLock(longStrip.zoomOutDisabled)
-    state.minScale = if (lockToStrip) 0f else 0.1f
-    if (lockToStrip && state.scale < state.homeScale) state.scale = state.homeScale
+    state.minScale = resolveContinuousMinScale(longStrip.zoomOutDisabled, state.homeScale)
+    state.scale = resolveContinuousRestingScale(longStrip.zoomOutDisabled, state.homeScale, state.scale)
 }
 
 internal fun WebGpuViewer.continuousPreloadAhead(): Int =

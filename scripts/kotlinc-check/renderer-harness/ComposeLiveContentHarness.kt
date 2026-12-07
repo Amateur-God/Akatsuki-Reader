@@ -1,6 +1,7 @@
 import android.content.res.Resources
 import android.util.DisplayMetrics
 import android.util.Log
+import androidx.compose.ui.unit.IntSize
 import androidx.webgpu.GPUDevice
 import ca.mpreg.webgpuviewer.renderer.WebGpuRenderer
 import ca.mpreg.webgpuviewer.viewer.ImagePage
@@ -82,6 +83,37 @@ fun main() {
         println("ok: a live page above the anchor has a real screen placement")
         check(fetches <= 1) { "above-anchor placement walked the forward page chain $fetches times" }
         println("ok: above-anchor placement reuses the visible list without extra page walks")
+
+        // Issue #141: an Auto continuous loader starts at 0x0, so the first render walk excludes
+        // it from onScreenPages. Measuring it must invalidate that walk; otherwise the live-window
+        // path has neither a snapshot nor a later frame that can discover the now-visible loader.
+        val unsizedLive = object : ImagePage.Compose() {
+            override val usesLiveWindow: Boolean get() = true
+        }
+        val loadingState = ImageViewerContinuousState()
+        loadingState.renderer.width = 300
+        loadingState.renderer.height = 600
+        loadingState.fetchPage = { index -> unsizedLive.takeIf { index == 0 } }
+        val capture = ImageViewerContinuousState::class.java.getDeclaredMethod("captureRenderState").apply {
+            isAccessible = true
+        }
+        capture.invoke(loadingState)
+        check(!unsizedLive.isOnScreen)
+        println("ok: the repro starts with an unmeasured loader outside the render walk")
+        val dirty = ImageViewerState::class.java.getDeclaredField("dirty").apply {
+            isAccessible = true
+        }.get(loadingState) as java.util.concurrent.atomic.AtomicBoolean
+        dirty.set(false)
+        unsizedLive.resize(IntSize(300, 600))
+        check(dirty.get()) { "measuring a continuous live loader did not invalidate its render walk" }
+        println("ok: measuring a live loader invalidates the walk that excluded it")
+        capture.invoke(loadingState)
+        check(unsizedLive.isOnScreen) { "the measured loader is still absent from the render walk" }
+        println("ok: the next walk discovers the measured loading page")
+        dirty.set(false)
+        unsizedLive.resize(IntSize(300, 600))
+        check(!dirty.get()) { "an unchanged Compose measurement caused redundant frame work" }
+        println("ok: an unchanged measurement does not invalidate another frame")
         0
     } catch (error: Throwable) {
         error.printStackTrace()

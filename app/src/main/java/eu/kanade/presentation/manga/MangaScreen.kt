@@ -920,7 +920,7 @@ private fun MangaScreenSmallImpl(
                                 entries = state.sequelPrequelEntries,
                                 enabled = showSequelPrequel,
                                 onEntryClick = onSequelPrequelClick,
-                                inLibraryTitles = state.sequelPrequelLibraryTitles,
+                                inLibraryKeys = state.sequelPrequelInLibraryKeys,
                             )
                         }
                     }
@@ -1454,7 +1454,7 @@ private fun MangaScreenLargeImpl(
                                 entries = state.sequelPrequelEntries,
                                 enabled = showSequelPrequel,
                                 onEntryClick = onSequelPrequelClick,
-                                inLibraryTitles = state.sequelPrequelLibraryTitles,
+                                inLibraryKeys = state.sequelPrequelInLibraryKeys,
                             )
                         }
                         // KMK <--

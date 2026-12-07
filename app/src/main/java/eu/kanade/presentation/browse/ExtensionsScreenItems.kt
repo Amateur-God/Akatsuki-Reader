@@ -34,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.browse.components.BaseBrowseItem
 import eu.kanade.presentation.browse.components.ExtensionIcon
+import eu.kanade.presentation.browse.components.ExtensionStoreIcon
 import eu.kanade.presentation.browse.components.label
 import eu.kanade.presentation.manga.components.DotSeparatorNoSpaceText
 import eu.kanade.tachiyomi.extension.model.Extension
@@ -169,7 +170,22 @@ internal fun ExtensionItemContent(
                 }
 
                 // KMK -->
-                Text(text = extension.storeName?.let { "@$it" } ?: "(?)")
+                val store = when (extension) {
+                    is Extension.Available -> extension.store
+                    is Extension.Installed -> extension.store
+                    is Extension.Untrusted -> null
+                }
+                if (store != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ExtensionStoreIcon(
+                            store = store,
+                            modifier = Modifier.padding(end = 4.dp).size(14.dp),
+                        )
+                        Text(text = extension.storeName?.let { "@$it" } ?: "(?)")
+                    }
+                } else {
+                    Text(text = extension.storeName?.let { "@$it" } ?: "(?)")
+                }
                 // KMK <--
 
                 val warnings = listOfNotNull(

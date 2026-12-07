@@ -26,11 +26,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
+import eu.kanade.presentation.browse.components.ExtensionStoreIcon
 import eu.kanade.presentation.theme.TachiyomiPreviewTheme
 import eu.kanade.tachiyomi.R
 import kotlinx.collections.immutable.persistentListOf
@@ -108,14 +110,21 @@ private fun ExtensionStoresListItem(
                 .padding(start = MaterialTheme.padding.medium),
         ) {
             val resId = repoResId(store.signingKey)
-            Image(
-                painter = painterResource(id = resId),
-                contentDescription = null,
-                alpha = if (isDisabled) 0.4f else 1f,
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(MaterialTheme.shapes.extraSmall)
-                    .align(Alignment.CenterVertically),
+            val imageModifier = Modifier
+                .size(48.dp)
+                .clip(MaterialTheme.shapes.extraSmall)
+                .align(Alignment.CenterVertically)
+                .alpha(if (isDisabled) 0.4f else 1f)
+            ExtensionStoreIcon(
+                store = store,
+                modifier = imageModifier,
+                fallback = {
+                    Image(
+                        painter = painterResource(id = resId),
+                        contentDescription = null,
+                        modifier = imageModifier,
+                    )
+                },
             )
             Column {
                 // KMK <--

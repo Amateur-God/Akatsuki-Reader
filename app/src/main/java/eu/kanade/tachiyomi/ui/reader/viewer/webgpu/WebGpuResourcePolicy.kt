@@ -59,6 +59,70 @@ internal fun isPressureImproving(previous: MemoryPressure, next: MemoryPressure)
     next.ordinal < previous.ordinal
 
 /**
+ * Whether a pressure reading is worth a *low-memory response* - dropping resident pages and
+ * evicting the tile cache.
+ *
+ * The response is destructive: evicting the tile cache is what makes the page under the reader's
+ * fingers go blurry and re-tile, which is what issue #132 reported. So this answers "is this a new
+ * signal?" rather than "is the device short of memory right now?".
+ *
+ * A device can sit at one pressure level for the whole session - a 32-bit process whose Java heap
+ * sits above the tight threshold is TIGHT from its first sample to its last - and re-running the
+ * response on every sample is what turned that steady state into a page that re-tiles every other
+ * second. The sizes the budget publishes are the continuous control; this is the edge.
+ *
+ * - No response yet: act. This is the first reading of the session.
+ * - Worse than the level last acted at: act. The device got shorter on memory.
+ * - The same level: do not act. It has already been answered.
+ *
+ * Recovery clears the marker - the caller restores the budget when it does - so a device that
+ * climbed back to ROOMY and then fell again is answered again.
+ */
+internal fun shouldActOnLowMemory(
+    actedAtPressure: MemoryPressure?,
+    current: MemoryPressure,
+): Boolean = actedAtPressure == null || current.ordinal > actedAtPressure.ordinal
+
+internal enum class MemoryBudgetAction {
+    NONE,
+    SHED,
+    RECOVER,
+    REARM,
+}
+
+/** The monitor's complete destructive/recovery decision for one fresh pressure sample. */
+internal fun memoryBudgetAction(
+    actedAtPressure: MemoryPressure?,
+    current: MemoryPressure,
+    currentUnchangedForMs: Long,
+    sinceShrinkMs: Long,
+    shouldShrink: Boolean,
+    explicitTrim: Boolean,
+): MemoryBudgetAction {
+    if (explicitTrim || (shouldShrink && shouldActOnLowMemory(actedAtPressure, current))) {
+        return MemoryBudgetAction.SHED
+    }
+
+    // Compare recovery with the level actually acted on, not just the previous poll. The first
+    // improved sample starts the stability window; a later sample at that same level completes it.
+    // An explicit trim at ROOMY has no lower level to improve to, so its stable, ordinary-budget
+    // state is itself the recovery signal.
+    val improvedStable = actedAtPressure != null &&
+        isMeaningfulPressureChange(actedAtPressure, current, currentUnchangedForMs)
+    val roomyAfterExplicitTrim = !shouldShrink && currentUnchangedForMs >= RECOVERY_STABLE_MS
+    val stable = actedAtPressure != null && (improvedStable || roomyAfterExplicitTrim)
+    if (stable && current <= RECOVER_PRESSURE && sinceShrinkMs > RECOVER_COOLDOWN_MS) {
+        // Low-RAM/TINY tiers must remain shrunk even at ROOMY. They still re-arm the next genuine
+        // squeeze, but must not restore the larger budget only to shed it again on the next poll.
+        return if (shouldShrink) MemoryBudgetAction.REARM else MemoryBudgetAction.RECOVER
+    }
+    return MemoryBudgetAction.NONE
+}
+
+internal const val RECOVER_COOLDOWN_MS = 12_000L
+internal val RECOVER_PRESSURE = MemoryPressure.ROOMY
+
+/**
  * How long a candidate pressure must hold before a *recovery* is allowed to act on it.
  *
  * Longer than one sample by design: a device that climbs back to ROOMY for a single 2s tick and
@@ -102,9 +166,9 @@ internal const val CRITICAL_SAMPLE_INTERVAL_MS = 1_000L
  * device that genuinely recovers is noticed within one window rather than at the next chapter.
  */
 internal fun criticalBackoffMs(continuousCriticalMs: Long): Long =
-    (CRITICAL_SAMPLE_INTERVAL_MS * 2).coerceAtMost(
-        CRITICAL_SAMPLE_INTERVAL_MS + continuousCriticalMs / 2,
-    ).coerceAtMost(MAX_CRITICAL_BACKOFF_MS)
+    (CRITICAL_SAMPLE_INTERVAL_MS + continuousCriticalMs / 2)
+        .coerceAtLeast(CRITICAL_SAMPLE_INTERVAL_MS * 2)
+        .coerceAtMost(MAX_CRITICAL_BACKOFF_MS)
 
 /** Ceiling for [criticalBackoffMs]. */
 internal const val MAX_CRITICAL_BACKOFF_MS = 16_000L

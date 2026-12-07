@@ -8,6 +8,9 @@ data class ExtensionStore(
     val contact: Contact,
     val isLegacy: Boolean,
     val extensionListUrl: String?,
+    // KMK -->
+    val iconUrl: String? = null,
+    // KMK <--
 ) {
     data class Contact(
         val website: String,

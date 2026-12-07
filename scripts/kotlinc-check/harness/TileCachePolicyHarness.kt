@@ -2,6 +2,7 @@
 // PowerVR follows the host preference exactly like every other adapter.
 
 import ca.mpreg.webgpuviewer.renderer.TileCachePolicy
+import ca.mpreg.webgpuviewer.renderer.resolveTileCacheBudget
 
 private var failures = 0
 
@@ -39,6 +40,34 @@ fun main() {
     check("Adreno keeps the cache when the switch is on", TileCachePolicy.isEnabled(true, ADRENO))
     check("an unknown adapter follows the switch", TileCachePolicy.isEnabled(true, "unknown"))
     check("a non-PowerVR description is not mistaken for one", !TileCachePolicy.isPowerVr(MALI))
+
+    // --- low-memory budget publication (issue #132) ------------------------------------------
+    val nominal = 16L * 1024 * 1024
+    val shrunk = nominal / 2
+    check(
+        "republishing the nominal budget cannot undo a low-memory shrink",
+        resolveTileCacheBudget(nominal, nominal, shrunk) == shrunk,
+    )
+    check(
+        "an unset host budget also preserves the active shrink",
+        resolveTileCacheBudget(0L, nominal, shrunk) == shrunk,
+    )
+    check(
+        "a genuinely lower host budget still shrinks",
+        resolveTileCacheBudget(shrunk / 2, nominal, shrunk) == shrunk / 2,
+    )
+    check(
+        "a second low-memory response can shrink further",
+        resolveTileCacheBudget(shrunk / 2, nominal, shrunk) == shrunk / 2,
+    )
+    check(
+        "clearing the saved low-memory marker permits restoration",
+        resolveTileCacheBudget(nominal, null, shrunk) == nominal,
+    )
+    check(
+        "ordinary budgets are clamped at zero",
+        resolveTileCacheBudget(-1L, null, 10L) == 0L,
+    )
 
     if (failures > 0) {
         println("FAILURES: $failures")

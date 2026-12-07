@@ -1233,6 +1233,7 @@ class MangaViewModel(
         trackPreferences = trackPreferences,
         trackerManager = trackerManager,
         mangaRepository = mangaRepository,
+        getTracks = getTracks,
         getSequelPrequel = getSequelPrequel,
         getDuplicateLibraryManga = getDuplicateLibraryManga,
         networkToLocalManga = networkToLocalManga,
@@ -1717,8 +1718,8 @@ class MangaViewModel(
              */
             val relatedMangaCollection: List<RelatedManga>? = null,
             val sequelPrequelEntries: List<SequelPrequelEntry>? = null,
-            // KMK --> lowercase library titles for the sequel/prequel "In library" badge
-            val sequelPrequelLibraryTitles: Set<String> = emptySet(),
+            // KMK --> actual series identity for the sequel/prequel "In library" badge
+            val sequelPrequelInLibraryKeys: Set<String> = emptySet(),
             val seedColor: Color? = manga.asMangaCover().vibrantCoverColor?.let { Color(it) },
             // KMK --> Manga-details metadata translation state (spec 2026-09-23).
             val mangaInfoUiState: MangaInfoUiState = MangaInfoUiState.Unresolved,

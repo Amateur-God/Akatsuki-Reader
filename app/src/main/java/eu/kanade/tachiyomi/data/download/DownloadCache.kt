@@ -172,11 +172,24 @@ class DownloadCache(
     fun getTotalDownloadCount(): Int {
         renewCache()
 
-        return rootDownloadsDir.sourceDirs.values.sumOf { sourceDir ->
-            sourceDir.mangaDirs.values.sumOf { mangaDir ->
-                mangaDir.chapterDirs.size
+        // KMK --> Several source ids can share one physical source directory (built-in + delegated
+        // Komga both use `Komga (ALL)`). Per-id queries need a view for every id, but this global
+        // total counts each physical chapter directory once, not once per owning id.
+        val locations = rootDownloadsDir.sourceDirs.values.flatMap { sourceDir ->
+            val sourceRoot = sourceDir.dir?.uri?.toString().orEmpty()
+                .ifBlank { System.identityHashCode(sourceDir).toString() }
+            sourceDir.mangaDirs.flatMap { (mangaName, mangaDir) ->
+                mangaDir.chapterDirs.map { chapterName ->
+                    DownloadSourceDirAssignment.ChapterLocation(
+                        sourceRoot = sourceRoot,
+                        mangaName = mangaName,
+                        chapterName = chapterName,
+                    )
+                }
             }
         }
+        return DownloadSourceDirAssignment.totalChapterCount(locations)
+        // KMK <--
     }
 
     /**
@@ -464,19 +477,29 @@ class DownloadCache(
             }
             // SY <--
 
-            val sourceMap = sources.associate { provider.getSourceDirName(it).lowercase() to it.id }
+            // KMK --> A directory name can belong to several sources (the built-in Komga and
+            // a delegated Komga extension both stringify to "Komga (ALL)"), so the map is
+            // multi-valued and every owning id gets the directory — a single-valued map would
+            // drop all but one id and lose that id's downloaded icons after a restart (#126).
+            val sourceMap = DownloadSourceDirAssignment.sourceIdsByDirName(
+                sources.map { provider.getSourceDirName(it) to it.id },
+            )
+            // KMK <--
 
             rootDownloadsDirMutex.withLock {
                 val updatedRootDir = RootDirectory(storageManager.getDownloadsDirectory())
 
-                updatedRootDir.sourceDirs = updatedRootDir.dir?.listFiles().orEmpty()
+                val diskSourceDirs = updatedRootDir.dir?.listFiles().orEmpty()
                     .filter { it.isDirectory && !it.name.isNullOrBlank() }
-                    .mapNotNull { dir ->
-                        val dirName = dir.name ?: return@mapNotNull null
-                        val sourceId = sourceMap[dirName.lowercase()]
-                        sourceId?.let { it to SourceDirectory(dir) }
-                    }
+                    .associateBy { it.name!! }
+
+                // KMK --> assignDiskDirs maps each on-disk directory to every source id that
+                // claims its name; the old single-id lookup kept only one of them (#126).
+                updatedRootDir.sourceDirs = DownloadSourceDirAssignment
+                    .assignDiskDirs(diskSourceDirs.keys.toList(), sourceMap)
+                    .map { (sourceId, dirName) -> sourceId to SourceDirectory(diskSourceDirs.getValue(dirName)) }
                     .toMap()
+                // KMK <--
 
                 updatedRootDir.sourceDirs.values.map { sourceDir ->
                     async {

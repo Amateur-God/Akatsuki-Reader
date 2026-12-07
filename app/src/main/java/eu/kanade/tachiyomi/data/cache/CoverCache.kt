@@ -92,7 +92,9 @@ class CoverCache(private val context: Context) {
      */
     @Throws(IOException::class)
     fun setCustomCoverToCache(mangaId: Long, inputStream: InputStream) {
-        getCustomCoverFile(mangaId).outputStream().use {
+        val outputFile = getCustomCoverFile(mangaId)
+        outputFile.parentFile?.mkdirs()
+        outputFile.outputStream().use {
             inputStream.copyTo(it)
         }
     }

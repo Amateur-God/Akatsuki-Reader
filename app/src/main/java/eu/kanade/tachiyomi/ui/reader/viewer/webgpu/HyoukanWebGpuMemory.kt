@@ -16,6 +16,17 @@ private class HyoukanMemoryState(val budget: WebGpuMemoryBudget) {
     var pressureLast: MemoryPressure? = null
     var pressureSinceMs = 0L
     var lastShrinkAt = 0L
+
+    /**
+     * The pressure level the reader last *acted on* with a low-memory response.
+     *
+     * The response evicts the tile cache, which is what makes the page under the reader's fingers
+     * blur and re-tile (issue #132). A device can sit at one pressure level for a whole session,
+     * so the response has to be an edge - a new or worse signal - rather than a level that is
+     * re-answered on every poll. Cleared on full recovery; low-RAM re-arm instead records ROOMY so
+     * only a later squeeze acts again.
+     */
+    var actedAtPressure: MemoryPressure? = null
 }
 
 private val memoryStates = WeakHashMap<WebGpuViewer, HyoukanMemoryState>()
@@ -84,26 +95,36 @@ internal fun WebGpuViewer.applyMemoryBudget(reason: String) {
     if (previous != budget.pressure) state.pressureSinceMs = SystemClock.elapsedRealtime()
     state.pressureLast = budget.pressure
 
-    if (state.budget.shouldShrinkDecodedPages()) {
-        state.lastShrinkAt = SystemClock.elapsedRealtime()
-        shrinkDecodedPagesForMemory(budget.decodedPagesBytes)
-        runCatching { viewerState.onLowMemory() }
-        if (previous != budget.pressure) logMemoryBudget("$reason -> ${budget.describe()}")
-        return
+    val action = memoryBudgetAction(
+        actedAtPressure = state.actedAtPressure,
+        current = budget.pressure,
+        currentUnchangedForMs = SystemClock.elapsedRealtime() - state.pressureSinceMs,
+        sinceShrinkMs = SystemClock.elapsedRealtime() - state.lastShrinkAt,
+        shouldShrink = state.budget.shouldShrinkDecodedPages(),
+        explicitTrim = reason == "trim",
+    )
+    when (action) {
+        MemoryBudgetAction.SHED -> {
+            state.actedAtPressure = budget.pressure
+            state.lastShrinkAt = SystemClock.elapsedRealtime()
+            shrinkDecodedPagesForMemory(budget.decodedPagesBytes)
+            runCatching { viewerState.onLowMemory() }
+        }
+        MemoryBudgetAction.RECOVER -> runCatching { viewerState.restoreMemoryBudget() }
+        MemoryBudgetAction.REARM -> Unit
+        MemoryBudgetAction.NONE -> Unit
     }
-
-    val sinceShrink = SystemClock.elapsedRealtime() - state.lastShrinkAt
-    val improving = previous != null && isPressureImproving(previous, budget.pressure)
-    val stableFor = SystemClock.elapsedRealtime() - state.pressureSinceMs
-    val stable = isMeaningfulPressureChange(previous ?: budget.pressure, budget.pressure, stableFor)
-    if (improving && stable && budget.pressure <= RECOVER_PRESSURE && sinceShrink > RECOVER_COOLDOWN_MS) {
-        runCatching { viewerState.restoreMemoryBudget() }
-        if (previous != budget.pressure) logMemoryBudget("$reason recovered -> ${budget.describe()}")
+    when (action) {
+        MemoryBudgetAction.RECOVER -> state.actedAtPressure = null
+        // A low-RAM REARM must stay quiet at ROOMY. Keeping ROOMY as the marker makes only a new
+        // TIGHT/CRITICAL squeeze destructive; clearing it would shed again on the very next poll.
+        MemoryBudgetAction.REARM -> state.actedAtPressure = budget.pressure
+        else -> Unit
+    }
+    if (action != MemoryBudgetAction.NONE || state.budget.shouldShrinkDecodedPages()) {
+        if (previous != budget.pressure) logMemoryBudget("$reason -> ${budget.describe()}")
     }
 }
-
-private const val RECOVER_COOLDOWN_MS = 12_000L
-private val RECOVER_PRESSURE = MemoryPressure.ROOMY
 
 internal fun WebGpuViewer.setMemoryReaderActive(active: Boolean) {
     memoryState(this).active = active

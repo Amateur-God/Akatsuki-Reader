@@ -17,6 +17,9 @@ data class NetworkExtensionStore(
     @ProtoNumber(2) val badgeLabel: String,
     @ProtoNumber(3) val signingKey: String,
     @ProtoNumber(4) val contact: Contact,
+    // KMK -->
+    @ProtoNumber(5) val iconUrl: String? = null,
+    // KMK <--
     @ProtoNumber(101) val extensionList: ExtensionList?,
     @ProtoNumber(102) val extensionListUrl: String?,
 ) : BaseNetworkExtensionStore {
@@ -89,6 +92,9 @@ data class NetworkExtensionStore(
             ),
             isLegacy = false,
             extensionListUrl = extensionListUrl,
+            // KMK -->
+            iconUrl = iconUrl,
+            // KMK <--
         )
     }
 }

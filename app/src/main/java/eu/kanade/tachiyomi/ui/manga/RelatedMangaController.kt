@@ -23,6 +23,7 @@ import tachiyomi.domain.manga.model.SEQUEL_PREQUEL_STUB_MEMO_KEY
 import tachiyomi.domain.manga.model.SequelPrequelEntry
 import tachiyomi.domain.manga.repository.MangaRepository
 import tachiyomi.domain.source.model.StubSource
+import tachiyomi.domain.track.interactor.GetTracks
 import tachiyomi.domain.track.model.Track
 
 /**
@@ -37,6 +38,7 @@ internal class RelatedMangaController(
     private val trackPreferences: TrackPreferences,
     private val trackerManager: TrackerManager,
     private val mangaRepository: MangaRepository,
+    private val getTracks: GetTracks,
     private val getSequelPrequel: GetSequelPrequel,
     private val getDuplicateLibraryManga: GetDuplicateLibraryManga,
     private val networkToLocalManga: NetworkToLocalManga,
@@ -114,38 +116,99 @@ internal class RelatedMangaController(
             val preferredTrackerId = trackPreferences.getPreferredTrackerForManga(state.manga.id)
             when (val result = getSequelPrequel.await(state.manga.id, preferredTrackerId, enabled = true)) {
                 is GetSequelPrequel.Result.Success -> {
-                    // KMK --> scan the library once so stub entries matching a
-                    // library title render an "In library" badge. Stubs stay
-                    // non-favorite (insertNetworkManga preserves favorite=false)
-                    // so they never count towards library/achievement stats.
-                    // Titles come from the two-column projection, not the whole
-                    // libraryView aggregate: this runs per details screen.
-                    val libraryTitles = try {
-                        mangaRepository.getFavoriteTitles()
-                            .map(String::lowercase)
-                            .toSet()
-                    } catch (_: Exception) {
-                        emptySet()
+                    // KMK --> Match actual series identity (source + url, or tracker + remote id),
+                    // never a title coincidence. Favorite stubs stay non-favorite, so they never
+                    // count towards library/achievement stats. KMK <--
+                    val sourceId = provideSuccessState()?.source?.id
+                    val librarySnapshot = loadSequelPrequelLibrarySnapshot()
+                    val inLibraryKeys = result.entries.mapNotNull { entry ->
+                        matchingSequelPrequelMangaId(
+                            url = entry.url,
+                            trackerId = entry.trackerId,
+                            trackerRemoteId = trackerRemoteId(entry),
+                            sourceId = sourceId,
+                            snapshot = librarySnapshot,
+                        )?.let { sequelPrequelEntryKey(entry.relation.name, entry.url) }
+                    }.toSet()
+                    updateState {
+                        it.copy(
+                            sequelPrequelEntries = result.entries,
+                            sequelPrequelInLibraryKeys = inLibraryKeys,
+                        )
                     }
-                    // KMK <--
-                    updateState { it.copy(sequelPrequelEntries = result.entries, sequelPrequelLibraryTitles = libraryTitles) }
                 }
                 GetSequelPrequel.Result.Hidden, GetSequelPrequel.Result.Disabled ->
-                    updateState { it.copy(sequelPrequelEntries = emptyList()) }
+                    updateState { it.copy(sequelPrequelEntries = emptyList(), sequelPrequelInLibraryKeys = emptySet()) }
             }
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e)
-            updateState { it.copy(sequelPrequelEntries = emptyList()) }
+            updateState { it.copy(sequelPrequelEntries = emptyList(), sequelPrequelInLibraryKeys = emptySet()) }
+        }
+    }
+
+    private suspend fun loadSequelPrequelLibrarySnapshot(): SequelPrequelLibrarySnapshot {
+        val favorites = try {
+            mangaRepository.getFavorites()
+        } catch (_: Exception) {
+            emptyList()
+        }
+        val favoriteIds = favorites.mapTo(HashSet()) { it.id }
+        val tracks = try {
+            getTracks.await()
+        } catch (_: Exception) {
+            emptyList()
+        }
+
+        return SequelPrequelLibrarySnapshot(
+            sourceReferences = favorites.map { manga ->
+                SequelPrequelSourceReference(
+                    sourceId = manga.source,
+                    url = manga.url,
+                    mangaId = manga.id,
+                )
+            },
+            trackedReferences = tracks.filter { it.mangaId in favoriteIds }.map { track ->
+                SequelPrequelTrackedReference(
+                    trackerId = track.trackerId,
+                    remoteId = track.remoteId,
+                    mangaId = track.mangaId,
+                    remoteUrl = track.remoteUrl,
+                )
+            },
+        )
+    }
+
+    private suspend fun matchingMangaId(entry: SequelPrequelEntry): Long? {
+        return matchingSequelPrequelMangaId(
+            url = entry.url,
+            trackerId = entry.trackerId,
+            trackerRemoteId = trackerRemoteId(entry),
+            sourceId = provideSuccessState()?.source?.id,
+            snapshot = loadSequelPrequelLibrarySnapshot(),
+        )
+    }
+
+    private fun trackerRemoteId(entry: SequelPrequelEntry): Long? {
+        val trackerId = entry.trackerId ?: return null
+        val service = try {
+            trackerManager.get(trackerId) as? BaseTracker
+        } catch (_: Exception) {
+            null
+        } ?: return null
+        return try {
+            service.parseRelatedEntryId(entry.url)
+        } catch (_: Exception) {
+            null
         }
     }
 
     suspend fun resolveSequelPrequel(entry: SequelPrequelEntry): Long? {
         val state = provideSuccessState() ?: return null
         // KMK --> library first: land on the existing library entry without
-        // creating a stub or hitting any network. One indexed title lookup
-        // instead of materializing every library entry with its chapter counts.
+        // creating a stub or hitting any network, but only when actual series
+        // identity matches. Another series with the same title is not a match.
         try {
-            mangaRepository.getMangaIdByTitle(entry.title)?.let { return it }
+            matchingMangaId(entry)?.let { return it }
         } catch (_: Exception) {
         }
         // KMK --> tracker stub: metadata comes from the tracker that reported

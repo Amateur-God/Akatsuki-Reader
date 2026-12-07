@@ -32,6 +32,7 @@ import eu.kanade.presentation.browse.components.EmptyResultItem
 import eu.kanade.presentation.browse.components.GlobalSearchLoadingResultItem
 import eu.kanade.presentation.browse.components.MangaItem
 import eu.kanade.tachiyomi.ui.manga.RelatedManga
+import eu.kanade.tachiyomi.ui.manga.sequelPrequelEntryKey
 import exh.util.isLewd
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.SequelPrequelEntry
@@ -132,8 +133,8 @@ fun SequelPrequelRow(
     entries: List<SequelPrequelEntry>?,
     enabled: Boolean,
     onEntryClick: (SequelPrequelEntry) -> Unit,
-    // KMK --> lowercase library titles; matches render an "In library" badge
-    inLibraryTitles: Set<String> = emptySet(),
+    // KMK --> series-identity keys; matches render an "In library" badge
+    inLibraryKeys: Set<String> = emptySet(),
     // KMK <--
 ) {
     // KMK --> animate in when the async fetch lands instead of hard-popping;
@@ -157,7 +158,7 @@ fun SequelPrequelRow(
                 items(shownEntries, key = { "sequel-prequel-${it.relation}-${it.url}" }) { entry ->
                     SequelPrequelCard(
                         entry = entry,
-                        inLibrary = entry.title.lowercase() in inLibraryTitles,
+                        inLibrary = sequelPrequelEntryKey(entry.relation.name, entry.url) in inLibraryKeys,
                         onClick = { onEntryClick(entry) },
                     )
                 }

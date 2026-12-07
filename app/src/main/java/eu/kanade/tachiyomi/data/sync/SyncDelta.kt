@@ -29,5 +29,7 @@ private fun BackupCategory.syncIdentity() = listOf(uid, name, order, flags, vers
 internal fun extensionStoresDiffer(local: List<BackupExtensionStore>, remote: List<BackupExtensionStore>): Boolean =
     local.map { it.syncIdentity() }.toSet() != remote.map { it.syncIdentity() }.toSet()
 
+// KMK -->
 private fun BackupExtensionStore.syncIdentity() =
-    listOf(indexUrl, name, badgeLabel, signingKey, contactWebsite, contactDiscord, isLegacy, extensionListUrl)
+    listOf(indexUrl, name, badgeLabel, signingKey, contactWebsite, contactDiscord, isLegacy, extensionListUrl, iconUrl)
+// KMK <--

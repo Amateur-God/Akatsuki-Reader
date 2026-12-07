@@ -153,6 +153,10 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
     if [ "$NAME" = "DecodeQueueHarness" ]; then
         SOURCES+=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webgpu/PriorityDecodeQueue.kt")
     fi
+    # Continuous render demand must not restart its linked-page navigation for every relative index.
+    if [ "$NAME" = "ContinuousPageFetchHarness" ]; then
+        SOURCES+=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webgpu/RelativePageWalk.kt")
+    fi
     # Corrupt cached pages get one source requery, and split pages must evict both cache keys.
     if [ "$NAME" = "SourceRequeryHarness" ]; then
         SOURCES+=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/SourceRequeryPolicy.kt")
@@ -227,6 +231,18 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
              -name 'TocEntry.kt' -o -name 'TextSearchHit.kt' \
         2>/dev/null | sort -u
     )
+    if [ "$NAME" = "DownloadSourceDirAssignmentHarness" ]; then
+        SOURCES=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/data/download/DownloadSourceDirAssignment.kt")
+    fi
+    if [ "$NAME" = "DownloadChapterDirSelectionHarness" ]; then
+        SOURCES+=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/data/download/DownloadChapterDirSelection.kt")
+    fi
+    if [ "$NAME" = "NovelTouchDispatchHarness" ]; then
+        SOURCES+=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/novel/NovelTouchDispatch.kt")
+    fi
+    if [ "$NAME" = "SequelPrequelLibraryMatchingHarness" ]; then
+        SOURCES+=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/ui/manga/SequelPrequelLibraryMatching.kt")
+    fi
     SOURCES+=("$MAIN")
 
     # The MTL spine harness compiles the mtl.* spine and needs kotlinx-coroutines on both
@@ -394,6 +410,9 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
     fi
     if [ "$NAME" = "LogFilePolicyHarness" ]; then
         SOURCES+=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/crash/CrashLogFilePolicy.kt")
+    fi
+    if [ "$NAME" = "CustomCoverBackupHarness" ]; then
+        SOURCES+=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/data/backup/create/creators/CustomCoverBackup.kt")
     fi
     if [ "$NAME" = "ImportCoverHarness" ]; then
         SOURCES+=("$REPO_ROOT/app/src/main/java/mihon/feature/libraryimport/domain/ImportCoverEnrichment.kt")

@@ -827,9 +827,16 @@ internal class NovelWebViewer(
             hardenSettings()
         }
         webViewClient = ArchiveWebViewClient()
-        setOnTouchListener { _, event ->
-            gestureDetector.onTouchEvent(event)
-            false
+        setOnTouchListener { view, event ->
+            // KMK --> Keep the detector's full event stream *and* the view's native handling.
+            // Returning false relied on the WebView independently claiming ACTION_DOWN; returning
+            // true without forwarding would suppress scrolling. NovelTouchDispatch does both.
+            NovelTouchDispatch.dispatch(
+                event = event,
+                gestureDetectorOnTouchEvent = gestureDetector::onTouchEvent,
+                viewOnTouchEvent = view::onTouchEvent,
+            )
+            // KMK <--
         }
         // Every scroll of the document — finger, fling, seek or an append's compensation — is the
         // moment to ask where the reader now is: the probe updates the page counter, the saved
@@ -1439,6 +1446,9 @@ internal class NovelWebViewer(
         scrollFraction = 0f
         continuousChapterPage = null
         pagedPageCount = null
+        // A scroll/probe on the document just replaced must not throttle the new document's first
+        // page-geometry read; its settled report and `scheduleContinuousProbe` share this gate.
+        lastProbeAt = 0L
         stuckForward = 0
         stuckBackward = 0
         lastObservedScrollY = 0

@@ -134,8 +134,11 @@ split validation from use. Evicted/destroyed shells are pruned and rebuilt rathe
 (0..24) plus visible-page walk (0..24) used to restart at the anchor for every index, costing 600
 linked-page steps per frame. The shared chain costs 24 on the first such frame and no further
 navigation steps on an unchanged second frame; null neighbours stay retryable and paged spread
-navigation remains canonical. `ContinuousPageFetchHarness` and `RelativePageWalkTest` pin the
-counts, eviction recovery, large-jump retention and anchor invalidation.
+navigation remains canonical. Identity validation is scoped to the anchor, requested hit and
+traversed pages rather than sweeping the whole cache for every request: one unchanged render-pair
+dropped from 1,300 validations to 98, without weakening eviction recovery. `ContinuousPageFetchHarness`
+and `RelativePageWalkTest` pin the counts, eviction recovery, large-jump retention and anchor
+invalidation.
 
 Normal residency is Mihon's pinned-transition-aware cache. Other on-screen pages and LOADING/DECODING
 pages are protected alongside current/keep/pinned pages, including when a neighbour-walk gap forces the
@@ -387,7 +390,7 @@ nested class through a type alias - so `PageKey.Reader` does not compile.
 | A tall/zoomed-out viewport leaves later placeholders unloaded | `RenderDemandHarness`; renderer fetch must queue shells beyond the old preload window |
 | Repeated same-page placeholders | `DecodeTrace` stage, `recordEviction` churn, `ResidencyHarness`, cache resets and queue priority |
 | Tiles blur/reload every polling interval | `MemoryBudgetHarness`: steady pressure must not repeat `onLowMemory`; check `actedAtPressure` and recovery re-arming |
-| Continuous scrolling latency on every device | `ContinuousPageFetchHarness`: the two ordinary render walks cost 24 first-frame navigation steps, not 600, and zero additional steps when unchanged; evicted shells must fail the identity check |
+| Continuous scrolling latency on every device | `ContinuousPageFetchHarness`: the two ordinary render walks cost 24 first-frame navigation steps, not 600, and zero additional steps when unchanged; cache validation must stay scoped (98, not 1,300, on that unchanged pair), and evicted shells must fail the identity check |
 | Continuous frames rejected for a Stencil8 attachment mismatch | `ContinuousRenderPassHarness`; cache-off passes and every page/fade pipeline must agree |
 | Thin flickering black line between continuous pages | `ContinuousPageSeamHarness`; fast and cached pages must share the snapped camera and original-input page band, including long-document offsets |
 | PowerVR screentone moiré | `ImageMipPolicyHarness` and the real `ImageMipSelectionHarness`; nearest mip selection and the tile-cache preference, not decoder downsampling |

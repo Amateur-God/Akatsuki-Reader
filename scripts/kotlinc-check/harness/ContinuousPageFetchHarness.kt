@@ -7,6 +7,8 @@ private open class FakeDocument(size: Int) {
     protected val pages = List(size) { FakePage(it) }
     var navigationSteps = 0
         private set
+    var validationSteps = 0
+        private set
 
     fun step(page: FakePage, direction: Int): FakePage? {
         navigationSteps++
@@ -14,6 +16,11 @@ private open class FakeDocument(size: Int) {
     }
 
     fun anchor(): FakePage = pages[40]
+
+    fun isValid(page: FakePage): Boolean {
+        validationSteps++
+        return pages[page.index] === page
+    }
 }
 
 private class VersionedDocument(size: Int) {
@@ -60,13 +67,23 @@ fun main() {
 
     val secondFrameDocument = FakeDocument(100)
     val secondWalk = RelativePageWalk<FakePage>()
-    repeat(2) {
-        requests.forEach { index -> secondWalk.resolve(index, secondFrameDocument.anchor(), secondFrameDocument::step) }
+    requests.forEach { index ->
+        secondWalk.resolve(index, secondFrameDocument.anchor(), secondFrameDocument::step, secondFrameDocument::isValid)
     }
+    val validationsAfterWarmup = secondFrameDocument.validationSteps
+    requests.forEach { index ->
+        secondWalk.resolve(index, secondFrameDocument.anchor(), secondFrameDocument::step, secondFrameDocument::isValid)
+    }
+    val unchangedFrameValidations = secondFrameDocument.validationSteps - validationsAfterWarmup
     println("two identical continuous render-pairs navigation steps: ${secondFrameDocument.navigationSteps}")
+    println("unchanged continuous render-pair cache validations: $unchangedFrameValidations")
     check(
         "an unchanged second render-pair does no linked-page navigation",
         secondFrameDocument.navigationSteps <= 24,
+    )
+    check(
+        "an unchanged render-pair validates only the anchor and requested cache hits",
+        unchangedFrameValidations <= 2 * requests.size,
     )
 
     val document = FakeDocument(100)

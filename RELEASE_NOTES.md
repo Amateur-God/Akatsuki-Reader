@@ -23,12 +23,14 @@ files moved. See .github/scripts/release_notes.py.
 
 ### Fix
 
+- Fixed library entries opening with every scanlator's chapters listed even though **Smart scanlator merge** was enabled; the first chapter snapshot now applies the same blacklist and merge rules as later updates instead of waiting for the preference to be toggled
 - Recognize Cloudflare responses marked `cf-mitigated: challenge`, while preserving legacy challenge detection, and require a changed `cf_clearance` value before retrying verification
 - Fixed downloaded EPUBs from a delegated Komga source losing their downloaded icon after an app restart (the files stayed in the download folder): the built-in Komga and the delegated extension share the `Komga (ALL)` download directory, and the download cache now assigns that directory to both source ids when it is rebuilt from disk instead of only one of them
 - Fixed EPUB tap and swipe page turning by forwarding every touch event to both gesture recognition and native view handling, preserving taps, swipes, and scrolling while keeping the event stream intact
 - Fixed the EPUB **Page count** status-line field not appearing when document layout lifecycle events were missed: page totals are retried after document insertion and re-published after layout, fonts, images, and resizing
 - Fixed WebGPU continuous pages showing a black screen instead of the loading animation, status, and percentage when image dimensions were not known yet
 - Improved WebGPU continuous scrolling by sharing page-chain navigation between render passes instead of restarting the walk for every visible page on every frame
+- Reduced WebGPU long-strip scrolling stalls by validating only the anchor and requested pages instead of sweeping the whole page cache for every visible page
 - Fixed **Disable zoom out** being ignored in WebGPU continuous mode; the strip now stays at its fitted width or springs back when the setting is enabled
 - Fixed WebGPU pages periodically turning blurry and reloading tiles while memory pressure stayed constant; destructive tile eviction now happens only on a new or worsening pressure signal
 - Fixed WebGPU continuous reading not resetting or updating the progress bar when scrolling across chapter boundaries in either direction, without reopening the reader

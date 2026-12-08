@@ -397,6 +397,30 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
             SOURCES+=("$REPO_ROOT/scripts/kotlinc-check/stubs/logcat/LogPriority.kt")
             SOURCES+=("$REPO_ROOT/scripts/kotlinc-check/stubs/tachiyomi/core/common/util/system/LogcatStub.kt")
             SOURCES+=("$REPO_ROOT/scripts/kotlinc-check/stubs/exh/log/XLogStub.kt") ;;
+        MangaChapterVisibilityHarness)
+            # Issue #153: execute the real details-screen visibility helper and domain merge /
+            # blacklist rules against the legacy and fixed initial-snapshot simulations. Manga and
+            # Chapter are linked too, so this is not a reimplementation of their priority fields.
+            SOURCES=(
+                "$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/ui/manga/MangaChapterVisibility.kt"
+                "$REPO_ROOT/domain/src/main/java/tachiyomi/domain/chapter/service/ChapterBlacklist.kt"
+                "$REPO_ROOT/domain/src/main/java/tachiyomi/domain/chapter/service/ChapterVisibility.kt"
+                "$REPO_ROOT/domain/src/main/java/tachiyomi/domain/chapter/model/Chapter.kt"
+                "$REPO_ROOT/domain/src/main/java/tachiyomi/domain/chapter/model/BookmarkColor.kt"
+                "$REPO_ROOT/domain/src/main/java/tachiyomi/domain/manga/model/Manga.kt"
+                "$REPO_ROOT/domain/src/main/java/tachiyomi/domain/manga/model/CustomMangaInfo.kt"
+                "$REPO_ROOT/domain/src/main/java/tachiyomi/domain/manga/model/CustomMangaInfoLookup.kt"
+                "$REPO_ROOT/core/common/src/main/kotlin/mihon/core/common/extensions/JsonObject.kt"
+                "$REPO_ROOT/core/common/src/main/kotlin/tachiyomi/core/common/preference/TriState.kt"
+                "$REPO_ROOT/source-api/src/commonMain/kotlin/eu/kanade/tachiyomi/source/model/UpdateStrategy.kt"
+                "$REPO_ROOT/source-api/src/commonMain/kotlin/eu/kanade/tachiyomi/source/model/EntryType.kt"
+                "$REPO_ROOT/source-api/src/commonMain/kotlin/eu/kanade/tachiyomi/source/model/SManga.kt"
+                "$REPO_ROOT/source-api/src/commonMain/kotlin/eu/kanade/tachiyomi/source/model/SMangaImpl.kt"
+                "$REPO_ROOT/source-api/src/commonMain/kotlin/eu/kanade/tachiyomi/source/model/SChapter.kt"
+                "$REPO_ROOT/source-api/src/commonMain/kotlin/eu/kanade/tachiyomi/source/model/SChapterImpl.kt"
+                "$REPO_ROOT/scripts/kotlinc-check/stubs/android/annotation/SuppressLint.kt"
+                "$REPO_ROOT/scripts/kotlinc-check/stubs/androidx/compose/runtime/Immutable.kt"
+            ) ;;
         BlacklistRoundTripHarness)
             # Issue #68: the blacklist column's encoding must round-trip keys that carry free
             # text (scanlator names, embedded urls). Links the real domain key/matcher/visibility
@@ -459,7 +483,7 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
     # dependency additions stay scoped to the harness that needs them instead of raising the cost
     # of every other one-second check.
     FEATURE_CP=""
-    if [ "$NAME" = "StorageOverviewHarness" ]; then
+    if [ "$NAME" = "StorageOverviewHarness" ] || [ "$NAME" = "MangaChapterVisibilityHarness" ]; then
         FEATURE_CP=":$COROUTINES:$(find_jar org.jetbrains.kotlinx kotlinx-serialization-json-jvm):$(find_jar org.jetbrains.kotlinx kotlinx-serialization-core-jvm)"
     fi
     if [ "$NAME" = "PageBookmarkHarness" ]; then

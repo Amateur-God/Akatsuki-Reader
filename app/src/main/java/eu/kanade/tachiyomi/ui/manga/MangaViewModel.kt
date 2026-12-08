@@ -131,7 +131,6 @@ import tachiyomi.domain.chapter.interactor.UpdateChapter
 import tachiyomi.domain.chapter.model.BookmarkColor
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.model.NoChaptersException
-import tachiyomi.domain.chapter.service.applyScanlatorVisibility
 import tachiyomi.domain.chapter.service.calculateChapterGap
 import tachiyomi.domain.history.interactor.GetReadDurationForManga
 import tachiyomi.domain.library.service.LibraryPreferences
@@ -503,11 +502,9 @@ class MangaViewModel(
                     bindMangaInfo(manga, successState?.source ?: sourceManager.getOrStub(manga.source))
                     // KMK <--
                     // KMK -->
-                    val chapterItems = chapters
-                        .applyScanlatorVisibility(
-                            priority = manga.scanlatorPriority,
-                            blacklistedChapters = manga.blacklistedChapters,
-                            rangeRules = manga.scanlatorRangeRules,
+                    val chapterItems = manga
+                        .chaptersForDisplay(
+                            chapters = chapters,
                             mergeEnabled = libraryPreferences.smartScanlatorMerge().get(),
                         )
                         // KMK <--
@@ -581,11 +578,20 @@ class MangaViewModel(
                         .map { sourceManager.getOrStub(it) },
                 )
             }
-            val chapters = if (isMergedSourceId(manga.source)) {
+            val allChapters = if (isMergedSourceId(manga.source)) {
                 getMergedChaptersByMangaId.await(mangaId, applyFilter = true)
             } else {
                 getMangaAndChapters.awaitChapters(mangaId, applyFilter = true)
             }
+            // KMK --> The first snapshot shows exactly what the live pipeline would show; without
+            // this the screen opened with every scanlator detected, and only a preference toggle
+            // (which re-emits the pipeline) applied the merge (issue #153).
+            val chapters = manga
+                .chaptersForDisplay(
+                    chapters = allChapters,
+                    mergeEnabled = libraryPreferences.smartScanlatorMerge().get(),
+                )
+                // KMK <--
                 .toChapterListItems(manga, mergedData)
             val meta = getFlatMetadata.await(mangaId)
             // SY <--
@@ -597,7 +603,7 @@ class MangaViewModel(
             val needRefreshInfo = !manga.initialized
             // KMK --> tracker stubs carry no readable chapters, so skip the
             // chapter refresh that would only fail against the tracker url.
-            val needRefreshChapter = chapters.isEmpty() && !manga.isSequelPrequelStub()
+            val needRefreshChapter = allChapters.isEmpty() && !manga.isSequelPrequelStub()
 
             // Show what we have earlier
             mutableState.update {
@@ -609,6 +615,10 @@ class MangaViewModel(
                     source = source,
                     isFromSource = isFromSource,
                     chapters = chapters,
+                    // KMK --> The scanlator dialog and blacklist sibling detection need every
+                    // upload, not just the ones the merge left visible.
+                    allChapters = allChapters,
+                    // KMK <--
                     // SY -->
                     availableScanlators = if (isMergedSourceId(manga.source)) {
                         getAvailableScanlators.awaitMerge(mangaId)

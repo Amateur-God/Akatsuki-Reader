@@ -50,6 +50,25 @@ class RelativePageWalkTest {
     }
 
     @Test
+    fun `an unchanged later frame validates only the anchor and requested hits`() {
+        val document = VersionedDocument(100)
+        val walk = RelativePageWalk<Page>()
+        val requests = (0..24) + (0..24)
+        requests.forEach { index ->
+            walk.resolve(index, document.anchor, document::step, document::isValid)
+        }
+        val validationsAfterWarmup = document.validations
+
+        requests.forEach { index ->
+            walk.resolve(index, document.anchor, document::step, document::isValid)
+        }
+
+        // Two index-zero requests return after anchor validation, so they do not need a second hit check.
+        (document.validations - validationsAfterWarmup) shouldBe 2 * requests.count { it != 0 } + 2
+        document.steps shouldBe 24
+    }
+
+    @Test
     fun `forward and backward lookups retain exact identities`() {
         val document = Document(100)
         val walk = RelativePageWalk<Page>()
@@ -101,6 +120,8 @@ class RelativePageWalkTest {
         var generation = 0
         var steps = 0
             private set
+        var validations = 0
+            private set
 
         init {
             repeat(size) { index -> live[index] = Page(index) }
@@ -118,7 +139,10 @@ class RelativePageWalkTest {
             live.remove(index)
         }
 
-        fun isValid(page: Page): Boolean = live[page.index] === page
+        fun isValid(page: Page): Boolean {
+            validations++
+            return live[page.index] === page
+        }
     }
 
     @Test

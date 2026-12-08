@@ -14,8 +14,10 @@ import kotlin.math.abs
  *
  * Only non-null pages are cached: an adjacent chapter that has not loaded yet must remain
  * retryable. [isValid] is the production page-cache identity check, so an evicted/destroyed shell
- * is pruned and rebuilt rather than rendered. A different anchor starts a new chain, and the bound
- * prevents a large restore/jump from pinning a whole chapter outside the ordinary page cache.
+ * is pruned and rebuilt rather than rendered. Validation covers the anchor, requested hit and
+ * traversed pages, not every cached entry on every lookup. A different anchor starts a new chain,
+ * and the bound prevents a large restore/jump from pinning a whole chapter outside the ordinary
+ * page cache.
  */
 internal class RelativePageWalk<P : Any>(
     private val cacheLock: Any? = null,
@@ -63,18 +65,21 @@ internal class RelativePageWalk<P : Any>(
             pages.clear()
             pages[0] = anchor
         }
-        pages.entries.removeAll { !isValid(it.value) }
         if (index == 0) return anchor
-        pages[index]?.let { return it }
+        pages[index]?.let { cached ->
+            if (isValid(cached)) return cached
+            pages.remove(index)
+        }
 
         val direction = if (index > 0) 1 else -1
-        val nearest = pages.keys
-            .filter { cached ->
-                if (direction > 0) cached in 0 until index else cached in (index + 1)..0
-            }
-            .minByOrNull { cached -> abs(index - cached) } ?: 0
-        var page = pages.getValue(nearest)
-        val offsets = if (direction > 0) nearest + 1..index else nearest - 1 downTo index
+        var nearest = nearestCachedIndex(index, direction)
+        while (nearest != null && !isValid(pages.getValue(nearest))) {
+            pages.remove(nearest)
+            nearest = nearestCachedIndex(index, direction)
+        }
+        val resolvedNearest = nearest ?: 0
+        var page = pages.getValue(resolvedNearest)
+        val offsets = if (direction > 0) resolvedNearest + 1..index else resolvedNearest - 1 downTo index
         for (offset in offsets) {
             page = step(page, direction) ?: return null
             if (!isValid(page)) return null
@@ -88,6 +93,12 @@ internal class RelativePageWalk<P : Any>(
         }
         return page
     }
+
+    private fun nearestCachedIndex(index: Int, direction: Int): Int? = pages.keys
+        .filter { cached ->
+            if (direction > 0) cached in 0 until index else cached in (index + 1)..0
+        }
+        .minByOrNull { cached -> abs(index - cached) }
 
     private companion object {
         /** Covers both sides of the renderer's 24-page visible bound, with room for its tile margin. */

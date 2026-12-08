@@ -69,4 +69,5 @@ Lambdas (KMK): `LibraryUpdateErrorMapper`, `LibraryUpdateErrorWithRelationsMappe
 
 - After schema changes: create new `.sqm`, often add `// KMK` blocks in `.sq` / mappers
 - Regenerate: `./gradlew :data:generateSqlDelightInterface`
+- SQLDelight preserves filename underscores in generated query accessors: `extension_store.sq` → `extension_storeQueries`, `page_bookmark.sq` → `page_bookmarkQueries` (not `pageBookmarkQueries`).
 - Views require full `DROP + CREATE` (SQLDelight limitation)

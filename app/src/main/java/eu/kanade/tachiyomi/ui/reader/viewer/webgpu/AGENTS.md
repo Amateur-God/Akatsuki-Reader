@@ -225,6 +225,13 @@ publishes immutable snapshots. `DeviceTier`/`MemoryPressure` are shared with `co
   full-resolution screentone aliasing. Upload pacing is a separate policy and applies only to PowerVR.
 - The continuous shared pass and its page/fade draws share `ContinuousPagePipeline`: tiles on means
   stencil attachment plus masked pipelines; tiles off means neither. Do not change only one side.
+- Continuous fast and tile-cached pages share `ContinuousPageGeometry` for their vertical bands. Both
+  snap the same camera anchor and consume the original `docTop`/`contentHeight`: the old raw-camera
+  fast draw disagreed with the snapped tile clip by up to half a pixel on mixed-coverage frames, and
+  reconstructing the tile top from a float center/half-height lost low bits on long documents. This
+  caused the occasional thin black line between pages; do not hide it with an arbitrary overlap.
+  `ContinuousPageSeamHarness` and renderer `ContinuousPageSeamTest` cover both mixed-path orders,
+  fractional zoom/translation, crop shifts, intentional gaps and long-document offsets.
 
 ## Position restore
 
@@ -242,6 +249,14 @@ live page. Saves resolve the actual read-through page (including chapter edges),
 `ReadingPositionSaveGate`, and are skipped while a restore is pending. Explicit jumps, Activity stop
 and destroy force the final write through the throttle. `WebGpuRestoreHarness`,
 `WebGpuRestorePolicyTest` and `ReadingPositionSaveGateTest` cover these rules.
+
+Continuous progress has two clocks: the current anchor owns chapter transitions, while read-through
+owns ordinary intra-chapter progress. `WebGpuContinuousProgress` reports the anchor immediately when
+its stable chapter identity changes, even if read-through is unchanged, and accepts subsequent
+read-through only from that same chapter. Explicit moves reset the reporter. Do not report every
+`onViewport` read-through directly: a tall first page otherwise leaves the bars on the old chapter
+and a stale viewport can undo a jump. `ContinuousChapterProgressHarness` and
+`WebGpuContinuousProgressTest` cover forward/backward totals, stale transitions and jumps.
 
 ## Device creation and recovery
 
@@ -288,6 +303,12 @@ fed those duplicate rows. Dual-page mode has one storage path: `WebGpuSettingsBr
 `DualPageView` from `dualPageSplitPaged()` and `pageLayout()`; the ported `pref_dual_page_view` store was
 dead and is deliberately gone. `WebGpuSettingsPanelTest` pins these boundaries and the retained controls.
 
+Paged tap zones resolve through shared `ViewerNavigation.actionOf` exactly once, then call
+`moveForward`/`moveBackward`. Raw `LEFT`/`RIGHT` must not also apply `isReversed` in `onTap`:
+`moveLeft`/`moveRight` already own the physical spread reversal, so a second inversion made RTL taps
+and both chapter-edge directions move opposite the tapped side. `WebGpuTapNavigationHarness` covers
+raw and named zones, every inversion mode, direct/transition chapter boundaries and menu taps.
+
 ## Diagnostics and health
 
 `beginFeatureDiagnostics` starts a bounded session and marks an unclean session in flight. Drawn-page,
@@ -322,7 +343,7 @@ python3 -m py_compile scripts/webgpu-upstream/sync.py
 ```
 
 Relevant harnesses include `DecodePriority`, `DecodeQueue`, `DecodeBytePolicy`, `SourceRequery`,
-`LoadingPolicy`, `HoldUntilFinal`, `ContinuousPageFetch`, `ContinuousPageWalk`, `ContinuousAnchor`, `ContinuousScale`, `ContinuousRenderPass`, `WebGpuRestore`, `RenderDemand`, `Residency`, `PageLiveness`, `PageSwap`, `StuckLadder`, `SpreadMath`, `MemoryBudget`, `DeviceMemory`, `ImageValidation`, `ImageMipPolicy`,
+`LoadingPolicy`, `HoldUntilFinal`, `ContinuousChapterProgress`, `ContinuousPageFetch`, `ContinuousPageWalk`, `ContinuousPageSeam`, `ContinuousAnchor`, `ContinuousScale`, `ContinuousRenderPass`, `WebGpuTapNavigation`, `WebGpuRestore`, `RenderDemand`, `Residency`, `PageLiveness`, `PageSwap`, `StuckLadder`, `SpreadMath`, `MemoryBudget`, `DeviceMemory`, `ImageValidation`, `ImageMipPolicy`,
 `ColumnWidth`, `SessionHealth`, `WebGpuHealth`, `WebGpuOffer`,
 `UploadGeneration`, `UploadPace`, `DeviceLossSignal`, `GenerationCache`,
 `RenderProbePolicy`, `SwapchainRecovery`, `TileCachePolicy`, `ArtCnnPolicy` and
@@ -368,6 +389,7 @@ nested class through a type alias - so `PageKey.Reader` does not compile.
 | Tiles blur/reload every polling interval | `MemoryBudgetHarness`: steady pressure must not repeat `onLowMemory`; check `actedAtPressure` and recovery re-arming |
 | Continuous scrolling latency on every device | `ContinuousPageFetchHarness`: the two ordinary render walks cost 24 first-frame navigation steps, not 600, and zero additional steps when unchanged; evicted shells must fail the identity check |
 | Continuous frames rejected for a Stencil8 attachment mismatch | `ContinuousRenderPassHarness`; cache-off passes and every page/fade pipeline must agree |
+| Thin flickering black line between continuous pages | `ContinuousPageSeamHarness`; fast and cached pages must share the snapped camera and original-input page band, including long-document offsets |
 | PowerVR screentone moiré | `ImageMipPolicyHarness` and the real `ImageMipSelectionHarness`; nearest mip selection and the tile-cache preference, not decoder downsampling |
 | Loader never reaches native decode | `PageLivenessHarness`; load/watch timestamps and the 30-second recovery deadline |
 | A decoded page flashes through a background frame | `PageSwapHarness`; Compose loader replacements must not start a background veil |
@@ -377,7 +399,9 @@ nested class through a type alias - so `PageKey.Reader` does not compile.
 | Black screen with quads present | `RenderProbe.textureSample`, HDR format and compositor/filter chain |
 | Memory/device loss on large pages | `maxDecodedPixels`, mip-inclusive page bytes, decode pool size and live pressure, not just total RAM |
 | Restore lands mid-document or at zero | `WebGpuRestoreHarness`: fine page selects the shell, measured continuous placeholders are ready, final saves bypass throttling |
+| Continuous progress stays on the old chapter or jumps back | `ContinuousChapterProgressHarness`: the anchor owns chapter changes; only same-chapter read-through owns ordinary progress |
 | Disable zoom out is ignored in continuous mode | `WebGpuRestoreHarness` zoom policy checks: enabling `webtoonDisableZoomOut` sets the fitted-width floor and pulls an already-zoomed-out strip home; disabling it allows the 0.1 floor |
+| WebGPU paged RTL taps or chapter edges move opposite the tapped side | `WebGpuTapNavigationHarness`; route zones through shared `actionOf` to `moveForward`/`moveBackward`, with no second raw-zone `isReversed` reversal in `onTap` |
 | Translation appears then disappears | Compare selection, translated-image ownership, spread invalidation and eviction cleanup |
 | ArtCNN does nothing | Whether tiles are enabled, whether the filter is in `imageFilters`, and its backoff/log line |
 

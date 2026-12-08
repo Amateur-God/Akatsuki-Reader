@@ -34,6 +34,11 @@ class LocalSourceFileSystem(
             ?.takeIf { it.isDirectory }
     }
 
+    /** The series' local directory, or a single local book file when the series has no folder. */
+    fun getMangaDirectoryOrFile(name: String): UniFile? {
+        return getBaseDirectory()?.findFile(name)
+    }
+
     fun getFilesInMangaDirectory(name: String): List<UniFile> {
         val entry = getBaseDirectory()?.findFile(name) ?: return emptyList()
         // A book that is a single archive in the base directory is an entry with no folder, so it

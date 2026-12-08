@@ -19,6 +19,7 @@ class BackupCategory(
     @ProtoNumber(902) var trackStatus: Int? = null,
     @ProtoNumber(903) var updateInterval: Int? = null,
     @ProtoNumber(904) var type: Int? = null,
+    @ProtoNumber(905) var excludeFromAll: Boolean = false,
     // KMK <--
     // SY specific values
     /*@ProtoNumber(600) var mangaOrder: List<Long> = emptyList(),*/
@@ -39,6 +40,7 @@ class BackupCategory(
         trackStatus = this@BackupCategory.trackStatus,
         updateInterval = this@BackupCategory.updateInterval,
         type = this@BackupCategory.type,
+        excludeFromAll = this@BackupCategory.excludeFromAll,
         // KMK <--
         // SY -->
         version = this@BackupCategory.version,
@@ -60,6 +62,7 @@ val backupCategoryMapper = { category: Category ->
         trackStatus = category.trackStatus,
         updateInterval = category.updateInterval,
         type = category.type,
+        excludeFromAll = category.excludeFromAll,
         // KMK <--
         // SY -->
         version = category.version,

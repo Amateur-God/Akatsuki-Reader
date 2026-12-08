@@ -19,7 +19,6 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
 import okhttp3.Request
 import okhttp3.Response
-import org.jsoup.Jsoup
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.i18n.MR
@@ -44,18 +43,25 @@ class CloudflareInterceptor(
 
     override fun shouldIntercept(response: Response): Boolean {
         // Check if Cloudflare anti-bot is on
-        return if (response.code in ERROR_CODES && response.header("Server") in SERVER_CHECK) {
-            val document = Jsoup.parse(
-                response.peekBody(Long.MAX_VALUE).string(),
-                response.request.url.toString(),
-            )
+        if (response.code !in CloudflareChallengeDetection.ERROR_CODES) return false
 
-            // solve with webview only on captcha, not on geo block
-            document.getElementById("challenge-error-title") != null ||
-                document.getElementById("challenge-error-text") != null
+        val server = response.header("Server")
+        val mitigated = response.header("cf-mitigated")
+        val body = if (mitigated.equals("challenge", ignoreCase = true) ||
+            CloudflareChallengeDetection.isCloudflareServer(server)
+        ) {
+            response.peekBody(Long.MAX_VALUE).string()
         } else {
-            false
+            ""
         }
+
+        return CloudflareChallengeDetection.isChallengeResponse(
+            code = response.code,
+            server = server,
+            mitigated = mitigated,
+            body = body,
+            baseUri = response.request.url.toString(),
+        )
     }
 
     override fun intercept(
@@ -65,20 +71,21 @@ class CloudflareInterceptor(
     ): Response {
         try {
             response.close()
-            cookieManager.remove(request.url, COOKIE_NAMES, 0)
-            val oldCookie = cookieManager.get(request.url)
+            val previousClearanceCookie = cookieManager.get(request.url)
                 .firstOrNull { it.name == "cf_clearance" }
+            val previousClearance = previousClearanceCookie?.value
+            cookieManager.remove(request.url, COOKIE_NAMES, 0)
 
             // KMK --> FlareSolverr first, then the WebView. Solved retries carry the solver's own
             // user agent because Cloudflare ties cf_clearance to it.
             if (preferences.enableFlareSolverr.get()) {
-                val solved = resolveWithFlareSolverr(request)
+                val solved = resolveWithFlareSolverr(request, previousClearanceCookie)
                 if (solved != null) return chain.proceed(solved)
                 return chain.proceed(resolveWithStockUserAgent(request))
             }
             // KMK <--
             CloudflareBypassStatus.track(request.url.host, CloudflareBypassStatus.Method.WEBVIEW) {
-                resolveWithWebView(request, oldCookie)
+                resolveWithWebView(request, previousClearance)
             }
 
             return chain.proceed(request)
@@ -94,8 +101,7 @@ class CloudflareInterceptor(
 
     // KMK -->
     /** Returns the request to retry with, or null to fall back to the WebView. */
-    private fun resolveWithFlareSolverr(request: Request): Request? {
-        val oldClearance = flareSolverrProvider().clearanceCookie(request.url)
+    private fun resolveWithFlareSolverr(request: Request, oldClearance: Cookie?): Request? {
         val previousUserAgent = preferences.defaultUserAgent().get()
         return try {
             CloudflareBypassStatus.track(request.url.host, CloudflareBypassStatus.Method.FLARESOLVERR) {
@@ -122,20 +128,22 @@ class CloudflareInterceptor(
             executor.execute { context.toast(KMR.strings.flare_solver_user_agent_reset, Toast.LENGTH_LONG) }
         }
         val fallbackRequest = request.newBuilder().header("User-Agent", userAgent).build()
+        val previousClearance = cookieManager.get(fallbackRequest.url)
+            .firstOrNull { it.name in COOKIE_NAMES }
+            ?.value
         cookieManager.remove(fallbackRequest.url, COOKIE_NAMES, 0)
-        val oldCookie = cookieManager.get(fallbackRequest.url).firstOrNull { it.name in COOKIE_NAMES }
         CloudflareBypassStatus.track(fallbackRequest.url.host, CloudflareBypassStatus.Method.WEBVIEW) {
-            resolveWithWebView(fallbackRequest, oldCookie)
+            resolveWithWebView(fallbackRequest, previousClearance)
         }
         return fallbackRequest
     }
     // KMK <--
 
-    private fun resolveWithWebView(originalRequest: Request, oldCookie: Cookie?) {
+    private fun resolveWithWebView(originalRequest: Request, originalClearance: String?) {
         // KMK --> While the user is looking at the app, hand the challenge to the UI instead of
         // solving it in a WebView nobody can see: a challenge that needs a human (a Turnstile
         // checkbox) otherwise just times out after 30s with a failure toast (issue #79).
-        if (solveInVisibleChallenge(originalRequest)) return
+        if (solveInVisibleChallenge(originalRequest, originalClearance)) return
         // KMK <--
 
         // We need to lock this thread until the WebView finds the challenge solution url, because
@@ -157,9 +165,10 @@ class CloudflareInterceptor(
             webview.webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView, url: String) {
                     fun isCloudFlareBypassed(): Boolean {
-                        return cookieManager.get(origRequestUrl.toHttpUrl())
+                        val currentClearance = cookieManager.get(origRequestUrl.toHttpUrl())
                             .firstOrNull { it.name == "cf_clearance" }
-                            .let { it != null && it != oldCookie }
+                            ?.value
+                        return CloudflareChallenge.isClearanceUpdated(currentClearance, originalClearance)
                     }
 
                     if (isCloudFlareBypassed()) {
@@ -179,7 +188,7 @@ class CloudflareInterceptor(
                     errorResponse: WebResourceResponse?,
                 ) {
                     if (request?.isForMainFrame == true) {
-                        if (errorResponse?.statusCode in ERROR_CODES) {
+                        if (errorResponse?.statusCode in CloudflareChallengeDetection.ERROR_CODES) {
                             // Found the Cloudflare challenge page.
                             challengeFound = true
                         } else {
@@ -227,10 +236,12 @@ class CloudflareInterceptor(
      * solving fails the request: silently retrying it in an invisible WebView would ignore what
      * the user just did.
      */
-    private fun solveInVisibleChallenge(request: Request): Boolean {
+    private fun solveInVisibleChallenge(request: Request, previousClearance: String?): Boolean {
         val result = CloudflareChallenge.request(
             url = request.url.toString(),
             headers = parseHeaders(request.headers),
+            popupEnabled = preferences.showCloudflareSolvePopup.get(),
+            previousClearance = previousClearance,
         ) ?: return false
 
         val solved = runBlocking {
@@ -249,8 +260,6 @@ class CloudflareInterceptor(
 // for a person to tick a checkbox, short enough that a forgotten popup does not hang a download.
 private const val VISIBLE_CHALLENGE_TIMEOUT_MS = 120_000L
 
-private val ERROR_CODES = listOf(403, 503)
-private val SERVER_CHECK = arrayOf("cloudflare-nginx", "cloudflare")
 // KMK --> Widened from private so FlareSolverr.kt reads the same constant; a second copy in that
 // file's package would be a conflicting declaration and make this file's uses ambiguous.
 // KMK <--

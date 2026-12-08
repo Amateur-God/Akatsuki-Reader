@@ -1,0 +1,6 @@
+-- KMK -->
+-- Migration 71: allow a subcategory to leave its entries out of its parent's combined "All" view.
+-- Existing subcategories keep contributing to "All"; only explicit per-subcategory opt-outs change.
+
+ALTER TABLE category ADD COLUMN exclude_from_all INTEGER NOT NULL DEFAULT 0;
+-- KMK <--

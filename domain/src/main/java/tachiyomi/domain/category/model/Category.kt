@@ -10,6 +10,8 @@ data class Category(
     // KMK -->
     val hidden: Boolean,
     val parentId: Long = 0L,
+    // Whether entries in this subcategory are omitted from its parent's combined "All" view.
+    val excludeFromAll: Boolean = false,
     val dateAdded: Long = DATE_UNKNOWN,
     val dateModified: Long = DATE_UNKNOWN,
 

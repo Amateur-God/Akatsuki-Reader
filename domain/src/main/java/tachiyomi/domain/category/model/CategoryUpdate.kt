@@ -8,6 +8,8 @@ data class CategoryUpdate(
     // KMK -->
     val hidden: Boolean? = null,
     val parentId: Long? = null,
+    // Null leaves the current value; false explicitly re-includes entries in "All".
+    val excludeFromAll: Boolean? = null,
     val type: Int? = null,
     // KMK <--
 )

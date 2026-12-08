@@ -67,6 +67,7 @@ fun CategoryScreen(
     onChangeOrder: (Category, Int) -> Unit,
     // KMK -->
     onClickHide: (Category) -> Unit,
+    onToggleExcludeFromAll: (Category) -> Unit,
     onCreateSubcategory: (Category) -> Unit,
     onReparentSubcategory: (Category, Long, Int) -> Unit,
     searchQuery: String,
@@ -137,6 +138,7 @@ fun CategoryScreen(
             onChangeOrder = onChangeOrder,
             // KMK -->
             onClickHide = onClickHide,
+            onToggleExcludeFromAll = onToggleExcludeFromAll,
             onCreateSubcategory = onCreateSubcategory,
             onReparentSubcategory = onReparentSubcategory,
             searchQuery = searchQuery,
@@ -176,6 +178,7 @@ private fun CategoryContent(
     onChangeOrder: (Category, Int) -> Unit,
     // KMK -->
     onClickHide: (Category) -> Unit,
+    onToggleExcludeFromAll: (Category) -> Unit,
     onCreateSubcategory: (Category) -> Unit,
     onReparentSubcategory: (Category, Long, Int) -> Unit,
     searchQuery: String,
@@ -404,6 +407,7 @@ private fun CategoryContent(
                     onRename = { onClickRename(row.category) },
                     onDelete = { onClickDelete(row.category) },
                     onHide = { onClickHide(row.category) },
+                    onToggleExcludeFromAll = ({ onToggleExcludeFromAll(row.category) }).takeIf { !row.isTopLevel },
                     onCreateSubcategory = ({ onCreateSubcategory(row.category) }).takeIf { row.isTopLevel },
                     isTopLevel = row.isTopLevel,
                     subcategoryCount = if (row.isTopLevel) subMap[row.category.id]?.size ?: 0 else 0,

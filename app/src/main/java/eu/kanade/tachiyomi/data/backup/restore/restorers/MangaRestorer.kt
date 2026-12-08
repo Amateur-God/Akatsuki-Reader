@@ -7,7 +7,9 @@ import eu.kanade.tachiyomi.data.backup.models.BackupFlatMetadata
 import eu.kanade.tachiyomi.data.backup.models.BackupHistory
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupMergedMangaReference
+import eu.kanade.tachiyomi.data.backup.models.BackupPageBookmark
 import eu.kanade.tachiyomi.data.backup.models.BackupTracking
+import eu.kanade.tachiyomi.data.backup.models.PageBookmarkBackupMapping
 import eu.kanade.tachiyomi.data.cache.CoverCache
 import exh.EXHMigrations
 import exh.source.isMergedSourceId
@@ -212,6 +214,7 @@ class MangaRestorer(
         restoreMangaDetails(
             manga = restoredManga,
             chapters = backupManga.chapters,
+            pageBookmarks = backupManga.pageBookmarks,
             categories = backupManga.categories,
             // KMK -->
             categoryIds = backupManga.categoryIds,
@@ -564,6 +567,9 @@ class MangaRestorer(
     private suspend fun restoreMangaDetails(
         manga: Manga,
         chapters: List<BackupChapter>,
+        // KMK -->
+        pageBookmarks: List<BackupPageBookmark>,
+        // KMK <--
         categories: List<Long>,
         // KMK -->
         categoryIds: List<Long> = emptyList(),
@@ -581,6 +587,7 @@ class MangaRestorer(
     ): Manga {
         restoreCategories(manga, categories, categoryIds, backupCategories, restoredCategoryIds)
         restoreChapters(manga, chapters)
+        restorePageBookmarks(manga.id, pageBookmarks)
         restoreTracking(manga, tracks)
         restoreHistory(manga, history)
         restoreExcludedScanlators(manga, excludedScanlators)
@@ -610,6 +617,25 @@ class MangaRestorer(
 
         return manga
     }
+
+    // KMK -->
+    private suspend fun restorePageBookmarks(mangaId: Long, backupPageBookmarks: List<BackupPageBookmark>) {
+        if (backupPageBookmarks.isEmpty()) return
+
+        val chapterIdsByUrl = getChaptersByMangaId.await(mangaId).associate { it.url to it.id }
+        if (chapterIdsByUrl.isEmpty()) return
+
+        PageBookmarkBackupMapping.restoreTargets(backupPageBookmarks, chapterIdsByUrl).forEach { target ->
+            handler.await {
+                page_bookmarkQueries.insert(
+                    mangaId = mangaId,
+                    chapterId = target.chapterId,
+                    pageIndex = target.pageIndex.toLong(),
+                )
+            }
+        }
+    }
+    // KMK <--
 
     /**
      * Restores the categories a manga is in.

@@ -53,6 +53,7 @@ class CategoryRepositoryImpl(
                 hidden = if (category.hidden) 1L else 0L,
                 parentId = category.parentId,
                 type = category.type?.toLong(),
+                excludeFromAll = if (category.excludeFromAll) 1L else 0L,
                 // KMK <--
             )
             categoryQueries.selectLastInsertedRowId()
@@ -82,6 +83,7 @@ class CategoryRepositoryImpl(
             // KMK -->
             hidden = update.hidden?.let { if (it) 1L else 0L },
             parentId = update.parentId,
+            excludeFromAll = update.excludeFromAll?.let { if (it) 1L else 0L },
             type = update.type?.toLong(),
             // KMK <--
             id = update.id,

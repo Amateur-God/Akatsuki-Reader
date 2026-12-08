@@ -34,6 +34,14 @@ class WebGpuViewerContinuous(activity: ReaderActivity, val useGap: Boolean = fal
 
     private val state get() = viewerState as ImageViewerContinuousState
 
+    // KMK --> Chapter identity comes from stable ids, with object identity as the pre-database fallback.
+    private val chapterProgress = WebGpuContinuousProgress<ReaderPage> { first, second ->
+        val firstId = first.chapter.chapter.id
+        val secondId = second.chapter.chapter.id
+        if (firstId != null && secondId != null) firstId == secondId else first.chapter === second.chapter
+    }
+    // KMK <--
+
     @Composable
     override fun Content(modifier: Modifier) {
         // KMK --> Reviewed Hyoukan compatibility hook; see FEATURE_LEDGER.md.
@@ -52,6 +60,9 @@ class WebGpuViewerContinuous(activity: ReaderActivity, val useGap: Boolean = fal
 
         state.onViewport = { readThrough ->
             val pageChanged = readThrough !== lastReadThrough
+            // KMK --> Report chapter boundaries even when read-through has not changed.
+            reportContinuousProgress(readThrough, pageChanged)
+            // KMK <--
             if (pageChanged) {
                 lastReadThrough = readThrough
                 readThrough?.let { select(it) }
@@ -79,6 +90,18 @@ class WebGpuViewerContinuous(activity: ReaderActivity, val useGap: Boolean = fal
     @Volatile
     private var lastReadThrough: ImagePage? = null
 
+    // KMK --> Chapter changes use the anchor immediately; page changes retain read-through semantics.
+    private fun reportContinuousProgress(readThrough: ImagePage?, readThroughChanged: Boolean) {
+        chapterProgress.update(
+            currentPage = (currentPage as? ViewerReaderPage)?.page,
+            readThroughPage = if (readThroughChanged) readerPageFor(readThrough) else null,
+            readThroughChanged = readThroughChanged,
+        ) { page ->
+            scope.launch { activity.onPageSelected(page) }
+        }
+    }
+    // KMK <--
+
     /**
      * Mark [imagePage] read - its bottom has cleared the viewport, which is later than
      * onPageChange's "top arrived" and the reason this mode selects from here: scrolling up to
@@ -86,10 +109,9 @@ class WebGpuViewerContinuous(activity: ReaderActivity, val useGap: Boolean = fal
      */
     private fun select(imagePage: ImagePage) {
         val page = readerPageFor(imagePage) ?: return
-        // KMK --> Save the page whose bottom was read through, including chapter-edge identity.
+        // KMK --> Save read-through here; report progress through the chapter-aware path above.
         saveFeaturePosition(readerPage = page)
         // KMK <--
-        scope.launch { activity.onPageSelected(page) }
     }
 
     // KMK --> Resume saves resolve the same read-through page, including a null/off-window anchor.
@@ -124,6 +146,9 @@ class WebGpuViewerContinuous(activity: ReaderActivity, val useGap: Boolean = fal
         super.moveToPage(page)
         wasAtEdge = null
         lastReadThrough = null
+        // KMK --> The base move already reported this target; reject the previous chapter's viewport.
+        chapterProgress.reset(page)
+        // KMK <--
         // Also for a jump to the page already showing, which turns nothing to slide in.
         state.resetScroll()
     }

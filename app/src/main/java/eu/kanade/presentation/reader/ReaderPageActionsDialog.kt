@@ -6,6 +6,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Bookmark
+import androidx.compose.material.icons.outlined.BookmarkAdd
+import androidx.compose.material.icons.outlined.BookmarkRemove
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Photo
 import androidx.compose.material.icons.outlined.Save
@@ -46,6 +49,10 @@ fun ReaderPageActionsDialog(
     // KMK -->
     getCoverEditUri: suspend (Boolean) -> Uri?,
     onSetAsCoverFromUri: (Uri) -> Unit,
+    // Per-page bookmarks, separate from chapter bookmarks in the app bar.
+    pageBookmarked: Boolean = false,
+    onTogglePageBookmark: () -> Unit = {},
+    onOpenPageBookmarks: () -> Unit = {},
     // KMK <--
 ) {
     var showSetCoverDialog by remember { mutableStateOf(false) }
@@ -134,6 +141,24 @@ fun ReaderPageActionsDialog(
                     },
                 )
             }
+            // KMK --> Individual page bookmarks; independent from chapter bookmarks in the app bar.
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
+            ) {
+                ActionButton(
+                    modifier = Modifier.weight(1f),
+                    title = stringResource(if (pageBookmarked) KMR.strings.page_bookmark_remove else KMR.strings.page_bookmark_add),
+                    icon = if (pageBookmarked) Icons.Outlined.BookmarkRemove else Icons.Outlined.BookmarkAdd,
+                    onClick = onTogglePageBookmark,
+                )
+                ActionButton(
+                    modifier = Modifier.weight(1f),
+                    title = stringResource(KMR.strings.page_bookmarks),
+                    icon = Icons.Outlined.Bookmark,
+                    onClick = onOpenPageBookmarks,
+                )
+            }
+            // KMK <--
             if (hasExtraPage) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),

@@ -18,6 +18,7 @@ open class UniFile {
     // tachiyomi.core.common.storage. Stubbing them would hide a missing import.
 
     fun lastModified(): Long = 0
+    fun length(): Long = 0
     fun exists(): Boolean = false
     fun listFiles(): Array<UniFile>? = null
     fun findFile(name: String): UniFile? = null

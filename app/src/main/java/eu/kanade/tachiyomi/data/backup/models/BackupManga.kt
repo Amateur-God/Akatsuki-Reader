@@ -76,6 +76,8 @@ class BackupManga(
     /** Per-entry feature toggles, re-keyed to the database id assigned during restore. */
     @ProtoNumber(619) var translateEnabled: Boolean? = null,
     @ProtoNumber(620) var upscaleEnabled: Boolean? = null,
+    /** Bookmarked individual chapter pages; chapter URLs are scoped by this manga's source + URL. */
+    @ProtoNumber(621) var pageBookmarks: List<BackupPageBookmark> = emptyList(),
     // KMK <--
 
     // SY specific values

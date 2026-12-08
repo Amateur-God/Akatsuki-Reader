@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.ChromeReaderMode
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Delete
@@ -67,6 +68,7 @@ fun ReorderableCollectionItemScope.CategoryListItem(
     onDelete: () -> Unit,
     // KMK -->
     onHide: () -> Unit,
+    onToggleExcludeFromAll: (() -> Unit)? = null,
     onCreateSubcategory: (() -> Unit)? = null,
     isTopLevel: Boolean = true,
     subcategoryCount: Int = 0,
@@ -159,6 +161,7 @@ fun ReorderableCollectionItemScope.CategoryListItem(
                     CategoryActionsOverflow(
                         onRename = onRename,
                         onHide = onHide,
+                        onToggleExcludeFromAll = onToggleExcludeFromAll,
                         onDelete = onDelete,
                         onCreateSubcategory = onCreateSubcategory?.takeIf { isTopLevel },
                         onClickTrackStatus = onClickTrackStatus,
@@ -194,6 +197,21 @@ fun ReorderableCollectionItemScope.CategoryListItem(
                             )
                         },
                     )
+                    // KMK --> Per-subcategory exclusion from the combined "All" view.
+                    if (onToggleExcludeFromAll != null) {
+                        IconButton(onClick = onToggleExcludeFromAll) {
+                            Icon(
+                                imageVector = Icons.Outlined.Checklist,
+                                contentDescription = stringResource(KMR.strings.category_exclude_from_all),
+                                tint = if (category.excludeFromAll) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    LocalContentColor.current
+                                },
+                            )
+                        }
+                    }
+                    // KMK <--
                     if (onClickTrackStatus != null) {
                         IconButton(onClick = onClickTrackStatus) {
                             Icon(
@@ -241,6 +259,7 @@ fun ReorderableCollectionItemScope.CategoryListItem(
 private fun CategoryActionsOverflow(
     onRename: () -> Unit,
     onHide: () -> Unit,
+    onToggleExcludeFromAll: (() -> Unit)?,
     onDelete: () -> Unit,
     onCreateSubcategory: (() -> Unit)?,
     onClickTrackStatus: (() -> Unit)? = null,
@@ -318,6 +337,18 @@ private fun CategoryActionsOverflow(
                 onHide()
             },
         )
+        // KMK --> Per-subcategory exclusion from the combined "All" view.
+        if (onToggleExcludeFromAll != null) {
+            DropdownMenuItem(
+                text = { Text(stringResource(KMR.strings.category_exclude_from_all)) },
+                leadingIcon = { Icon(Icons.Outlined.Checklist, contentDescription = null) },
+                onClick = {
+                    expanded = false
+                    onToggleExcludeFromAll()
+                },
+            )
+        }
+        // KMK <--
         HorizontalDivider()
         DropdownMenuItem(
             text = { Text(stringResource(MR.strings.action_delete)) },

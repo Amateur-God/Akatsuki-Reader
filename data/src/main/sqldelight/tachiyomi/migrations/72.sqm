@@ -1,0 +1,20 @@
+-- KMK -->
+-- Migration 72: individual chapter pages can be bookmarked independently of chapter bookmarks/read state.
+-- Identity is stable local manga id + chapter id + zero-based source page index; backups re-key by
+-- source + manga URL + chapter URL + page index. Bookmarks disappear only when their chapter/manga
+-- is deleted (or the bookmark itself is deleted); chapter bookmark/read flags are untouched.
+
+CREATE TABLE page_bookmark(
+    manga_id INTEGER NOT NULL,
+    chapter_id INTEGER NOT NULL,
+    page_index INTEGER NOT NULL,
+    PRIMARY KEY(manga_id, chapter_id, page_index),
+    FOREIGN KEY(manga_id) REFERENCES manga (id)
+    ON DELETE CASCADE,
+    FOREIGN KEY(chapter_id) REFERENCES chapter (id)
+    ON DELETE CASCADE,
+    CHECK(page_index >= 0)
+);
+
+CREATE INDEX page_bookmark_chapter_index ON page_bookmark(chapter_id, page_index);
+-- KMK <--

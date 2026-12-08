@@ -22,6 +22,7 @@ import androidx.core.text.HtmlCompat
 import eu.kanade.domain.source.service.SourcePreferences.DataSaver
 import eu.kanade.presentation.more.settings.Preference
 import eu.kanade.presentation.more.settings.PreferenceDependency
+import eu.kanade.presentation.more.settings.framework.toItems
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.network.NetworkPreferences
@@ -76,6 +77,7 @@ internal fun getNetworkGroup(
 ): Preference.PreferenceGroup {
     val context = LocalContext.current
     val networkHelper = remember { globalAppGraph.networkHelper }
+    val store = remember { globalAppGraph.preferenceStore }
 
     val userAgentPref = networkPreferences.defaultUserAgent()
     val userAgent by userAgentPref.collectAsState()
@@ -187,6 +189,7 @@ internal fun getNetworkGroup(
                     }
                 },
             ),
+            *CloudflareSettingsHost.items.toItems(store).toTypedArray(),
             Preference.PreferenceItem.SwitchPreference(
                 preference = networkPreferences.showCloudflareBypassBanner,
                 title = stringResource(KMR.strings.pref_cloudflare_bypass_banner),

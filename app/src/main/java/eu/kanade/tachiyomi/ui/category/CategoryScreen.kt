@@ -44,6 +44,7 @@ fun CategoryScreen() {
         onChangeOrder = screenModel::changeOrder,
         // KMK -->
         onClickHide = screenModel::hideCategory,
+        onToggleExcludeFromAll = screenModel::toggleExcludeFromAll,
         onCreateSubcategory = { screenModel.showDialog(CategoryDialog.CreateSubcategory(it)) },
         onReparentSubcategory = screenModel::reparentSubcategory,
         searchQuery = successState.searchQuery,

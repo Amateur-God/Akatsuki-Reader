@@ -27,6 +27,9 @@ class PagerConfig(
     readerPreferences: ReaderPreferences = globalAppGraph.readerPreferences,
 ) : ViewerConfig(readerPreferences, scope) {
 
+    private val isReversed: Boolean
+        get() = viewer is R2LPagerViewer
+
     var automaticBackground = false
         private set
 
@@ -239,19 +242,19 @@ class PagerConfig(
 
     override fun defaultNavigation(): ViewerNavigation {
         return when (viewer) {
-            is VerticalPagerViewer -> LNavigation()
-            else -> RightAndLeftNavigation()
+            is VerticalPagerViewer -> LNavigation(isReversed = isReversed)
+            else -> RightAndLeftNavigation(isReversed = isReversed)
         }
     }
 
     override fun updateNavigation(navigationMode: Int) {
         navigator = when (navigationMode) {
             0 -> defaultNavigation()
-            1 -> LNavigation()
-            2 -> KindlishNavigation()
-            3 -> EdgeNavigation()
-            4 -> RightAndLeftNavigation()
-            5 -> DisabledNavigation()
+            1 -> LNavigation(isReversed = isReversed)
+            2 -> KindlishNavigation(isReversed = isReversed)
+            3 -> EdgeNavigation(isReversed = isReversed)
+            4 -> RightAndLeftNavigation(isReversed = isReversed)
+            5 -> DisabledNavigation(isReversed = isReversed)
             else -> defaultNavigation()
         }
         navigationModeChangedListener?.invoke()

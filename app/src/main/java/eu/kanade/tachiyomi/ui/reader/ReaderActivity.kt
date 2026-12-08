@@ -82,6 +82,7 @@ import eu.kanade.presentation.reader.NovelSearchDialog
 import eu.kanade.presentation.reader.NovelStatusLineOverlay
 import eu.kanade.presentation.reader.NovelTocDialog
 import eu.kanade.presentation.reader.OrientationSelectDialog
+import eu.kanade.presentation.reader.PageBookmarksDialog
 import eu.kanade.presentation.reader.ReaderContentOverlay
 import eu.kanade.presentation.reader.ReaderPageActionsDialog
 import eu.kanade.presentation.reader.ReaderPageIndicator
@@ -109,6 +110,7 @@ import eu.kanade.tachiyomi.ui.reader.ReaderSetAsCoverResult.Error
 import eu.kanade.tachiyomi.ui.reader.ReaderSetAsCoverResult.Success
 import eu.kanade.tachiyomi.ui.reader.loader.HttpPageLoader
 import eu.kanade.tachiyomi.ui.reader.loader.TextPageLoader
+import eu.kanade.tachiyomi.ui.reader.model.PageBookmarkSelection
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.model.ViewerChapters
@@ -559,6 +561,17 @@ class ReaderActivity : BaseActivity() {
                     )
                 }
 
+                is ReaderViewModel.Dialog.PageBookmarks -> {
+                    // KMK --> Individual chapter-page bookmarks; chapter bookmarks live separately in the app bar.
+                    PageBookmarksDialog(
+                        bookmarks = (state.dialog as ReaderViewModel.Dialog.PageBookmarks).bookmarks,
+                        onDismissRequest = onDismissRequest,
+                        onOpenBookmark = ::openPageBookmark,
+                        onDeleteBookmark = viewModel::deletePageBookmark,
+                    )
+                    // KMK <--
+                }
+
                 is ReaderViewModel.Dialog.PageActions -> {
                     ReaderPageActionsDialog(
                         onDismissRequest = onDismissRequest,
@@ -588,6 +601,12 @@ class ReaderActivity : BaseActivity() {
                         // KMK -->
                         getCoverEditUri = viewModel::getCoverEditUri,
                         onSetAsCoverFromUri = viewModel::setCoverFromUri,
+                        // Per-page bookmarks are separate from chapter bookmarks/read state.
+                        pageBookmarked = (state.dialog as ReaderViewModel.Dialog.PageActions).pageBookmarked,
+                        onTogglePageBookmark = {
+                            viewModel.togglePageBookmark((state.dialog as ReaderViewModel.Dialog.PageActions).page)
+                        },
+                        onOpenPageBookmarks = viewModel::openPageBookmarks,
                         // KMK <--
                     )
                 }
@@ -1791,6 +1810,29 @@ class ReaderActivity : BaseActivity() {
         val page = currentChapter.pages?.getOrNull(index) ?: return
         viewer.moveToPage(page)
     }
+
+    // KMK --> Open a saved per-page bookmark through the common Viewer.moveToPage seam.
+    private fun openPageBookmark(bookmark: PageBookmarkListItem) {
+        viewModel.closeDialog()
+        if (viewModel.state.value.currentChapter?.chapter?.id == bookmark.chapterId) {
+            moveToSourcePageIndex(bookmark.pageIndex)
+            return
+        }
+        lifecycleScope.launch {
+            if (viewModel.openPageBookmark(bookmark)) {
+                moveToSourcePageIndex(bookmark.pageIndex)
+            }
+        }
+    }
+
+    private fun moveToSourcePageIndex(sourcePageIndex: Int) {
+        val viewer = viewModel.state.value.viewer ?: return
+        val currentChapter = viewModel.state.value.currentChapter ?: return
+        val pages = currentChapter.pages.orEmpty()
+        val page = PageBookmarkSelection.selectSourcePageTarget(pages, sourcePageIndex) ?: return
+        viewer.moveToPage(page)
+    }
+    // KMK <--
 
     /**
      * Tells the presenter to load the next chapter and mark it as active. The progress dialog

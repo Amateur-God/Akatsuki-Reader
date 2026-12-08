@@ -28,6 +28,7 @@ object CloudflareChallenge {
         val host: String,
         val headers: Map<String, String>,
         val result: CompletableDeferred<Boolean>,
+        val previousClearance: String? = null,
     )
 
     /** Set by the app: true while the user is actually looking at it. */
@@ -48,7 +49,13 @@ object CloudflareChallenge {
      * Registers a challenge for the UI, or returns null when it has to be solved invisibly
      * (app in the background, or no screen registered).
      */
-    fun request(url: String, headers: Map<String, String>): CompletableDeferred<Boolean>? {
+    fun request(
+        url: String,
+        headers: Map<String, String>,
+        popupEnabled: Boolean = true,
+        previousClearance: String? = null,
+    ): CompletableDeferred<Boolean>? {
+        if (!popupEnabled) return null
         if (!isAppInForeground()) return null
         val show = show ?: return null
 
@@ -57,6 +64,7 @@ object CloudflareChallenge {
             host = url.toHttpUrl().host,
             headers = headers,
             result = CompletableDeferred(),
+            previousClearance = previousClearance,
         )
         synchronized(lock) {
             pending?.let { current ->
@@ -76,6 +84,11 @@ object CloudflareChallenge {
 
     /** The pending challenge, for the activity that renders it. */
     fun current(): Pending? = synchronized(lock) { pending }
+
+    /** True when [currentValue] is a non-empty clearance different from the one seen before solving. */
+    fun isClearanceUpdated(currentValue: String?, previousValue: String?): Boolean {
+        return !currentValue.isNullOrEmpty() && currentValue != previousValue
+    }
 
     /**
      * Resolves the pending challenge. Safe to call more than once and after [request] failed to

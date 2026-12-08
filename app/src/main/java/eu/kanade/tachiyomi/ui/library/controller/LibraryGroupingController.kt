@@ -87,6 +87,13 @@ class LibraryGroupingController(
         val categoriesById = categories.associateBy { it.id }
         val directCache = mutableMapOf</* Category.id */ Long, MutableList</* LibraryItem */ Long>>()
         val treeCache = mutableMapOf</* Root category.id */ Long, MutableList</* LibraryItem */ Long>>()
+        // KMK --> Per-subcategory opt-out: explicit membership stays in [directCache], but this
+        // subcategory stops contributing entries to its parent's combined "All" view. Entries also
+        // assigned to a parent or another included subcategory still appear through those memberships.
+        val excludedFromAllSubcategoryIds = categories
+            .filter { it.parentId != 0L && it.excludeFromAll }
+            .mapTo(HashSet()) { it.id }
+        // KMK <--
         items.forEach { item ->
             item.libraryManga.categories.forEach { categoryId ->
                 if (categoryId == UNCATEGORIZED_ID) {
@@ -96,7 +103,11 @@ class LibraryGroupingController(
                 val rootId = categoriesById[categoryId]?.let { cat ->
                     if (cat.parentId == 0L) cat.id else CategoryTreeHandler.rootIdFor(cat, categoriesById)
                 } ?: categoryId
-                treeCache.getOrPut(rootId) { mutableListOf() }.add(item.id)
+                // KMK --> Only skip this subcategory's contribution to "All"; never remove explicit membership.
+                if (categoryId !in excludedFromAllSubcategoryIds) {
+                    treeCache.getOrPut(rootId) { mutableListOf() }.add(item.id)
+                }
+                // KMK <--
             }
         }
         // Only top-level categories are rendered as library tabs; subcategories are

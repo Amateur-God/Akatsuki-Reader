@@ -43,6 +43,7 @@ class MoveSortingModeSettingsMigration : Migration {
                         // KMK -->
                         hidden = null,
                         parentId = null,
+                        excludeFromAll = null,
                         type = null,
                         // KMK <--
                     )

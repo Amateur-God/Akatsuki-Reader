@@ -1,0 +1,38 @@
+-- KMK -->
+CREATE TABLE page_bookmark(
+    manga_id INTEGER NOT NULL,
+    chapter_id INTEGER NOT NULL,
+    page_index INTEGER NOT NULL,
+    PRIMARY KEY(manga_id, chapter_id, page_index),
+    FOREIGN KEY(manga_id) REFERENCES manga (id)
+    ON DELETE CASCADE,
+    FOREIGN KEY(chapter_id) REFERENCES chapter (id)
+    ON DELETE CASCADE,
+    CHECK(page_index >= 0)
+);
+
+CREATE INDEX page_bookmark_chapter_index ON page_bookmark(chapter_id, page_index);
+
+getBookmarksByMangaId:
+SELECT manga_id, chapter_id, page_index
+FROM page_bookmark
+WHERE manga_id = :mangaId
+ORDER BY chapter_id, page_index;
+
+getBookmark:
+SELECT manga_id, chapter_id, page_index
+FROM page_bookmark
+WHERE manga_id = :mangaId
+    AND chapter_id = :chapterId
+    AND page_index = :pageIndex;
+
+insert:
+INSERT OR IGNORE INTO page_bookmark(manga_id, chapter_id, page_index)
+VALUES (:mangaId, :chapterId, :pageIndex);
+
+delete:
+DELETE FROM page_bookmark
+WHERE manga_id = :mangaId
+    AND chapter_id = :chapterId
+    AND page_index = :pageIndex;
+-- KMK <--

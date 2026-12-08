@@ -473,6 +473,23 @@ class MangaViewModel(
         }
     }
 
+    // Construct related-series handling before screen initialization launches any async work.
+    private val relatedMangaController = RelatedMangaController(
+        uiPreferences = uiPreferences,
+        sourcePreferences = sourcePreferences,
+        trackPreferences = trackPreferences,
+        trackerManager = trackerManager,
+        mangaRepository = mangaRepository,
+        getTracks = getTracks,
+        getSequelPrequel = getSequelPrequel,
+        getDuplicateLibraryManga = getDuplicateLibraryManga,
+        networkToLocalManga = networkToLocalManga,
+        provideManga = { manga },
+        provideSuccessState = { successState },
+        updateState = { updateSuccessState(it) },
+        showError = { e -> viewModelScope.launch { snackbarHostState.showSnackbar(message = with(context) { e.formattedMessage }) } },
+    )
+
     init {
         viewModelScope.launch {
             mangaInfoTranslationController.state.collectLatest { infoUiState ->
@@ -1225,23 +1242,6 @@ class MangaViewModel(
         }
     }
     // SY <--
-
-    // Related-manga + sequel/prequel subsystem extracted to RelatedMangaController.
-    private val relatedMangaController = RelatedMangaController(
-        uiPreferences = uiPreferences,
-        sourcePreferences = sourcePreferences,
-        trackPreferences = trackPreferences,
-        trackerManager = trackerManager,
-        mangaRepository = mangaRepository,
-        getTracks = getTracks,
-        getSequelPrequel = getSequelPrequel,
-        getDuplicateLibraryManga = getDuplicateLibraryManga,
-        networkToLocalManga = networkToLocalManga,
-        provideManga = { manga },
-        provideSuccessState = { successState },
-        updateState = { updateSuccessState(it) },
-        showError = { e -> viewModelScope.launch { snackbarHostState.showSnackbar(message = with(context) { e.formattedMessage }) } },
-    )
 
     internal suspend fun fetchRelatedMangasFromSource(onDemand: Boolean = false, onFinish: (() -> Unit)? = null) =
         relatedMangaController.fetchRelatedMangasFromSource(onDemand, onFinish)

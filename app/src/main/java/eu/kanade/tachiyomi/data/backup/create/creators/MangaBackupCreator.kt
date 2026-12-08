@@ -5,6 +5,7 @@ import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupFlatMetadata
 import eu.kanade.tachiyomi.data.backup.models.BackupHistory
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
+import eu.kanade.tachiyomi.data.backup.models.PageBookmarkBackupMapping
 import eu.kanade.tachiyomi.data.backup.models.backupChapterMapper
 import eu.kanade.tachiyomi.data.backup.models.backupMergedMangaReferenceMapper
 import eu.kanade.tachiyomi.data.backup.models.backupTrackMapper
@@ -23,6 +24,7 @@ import mihon.core.concurrency.AppDispatchersHolder
 import tachiyomi.data.DatabaseHandler
 import tachiyomi.data.MemoColumnAdapter
 import tachiyomi.data.chapter.ChapterMapper
+import tachiyomi.data.pagebookmark.PageBookmarkMapper
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.history.interactor.GetHistory
 import tachiyomi.domain.manga.interactor.GetCustomMangaInfo
@@ -123,6 +125,24 @@ class MangaBackupCreator(
             }
                 .takeUnless(List<BackupChapter>::isEmpty)
                 ?.let { mangaObject.chapters = it }
+
+            // KMK --> Individual page bookmarks are keyed by chapter URL, not device-local chapter ids.
+            val pageBookmarks = handler.awaitList {
+                page_bookmarkQueries.getBookmarksByMangaId(manga.id, PageBookmarkMapper::mapPageBookmark)
+            }
+            if (pageBookmarks.isNotEmpty()) {
+                val chapterUrlsById = handler.awaitList {
+                    chapterQueries.getChaptersByMangaId(
+                        mangaId = manga.id,
+                        applyScanlatorFilter = 0,
+                        bookmarkUnmask = Manga.CHAPTER_SHOW_NOT_BOOKMARKED,
+                        bookmarkMask = Manga.CHAPTER_SHOW_BOOKMARKED,
+                        mapper = ChapterMapper::mapChapter,
+                    )
+                }.associate { it.id to it.url }
+                mangaObject.pageBookmarks = PageBookmarkBackupMapping.backup(pageBookmarks, chapterUrlsById)
+            }
+            // KMK <--
         }
 
         if (options.categories) {

@@ -157,6 +157,29 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
     if [ "$NAME" = "ContinuousPageFetchHarness" ]; then
         SOURCES+=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webgpu/RelativePageWalk.kt")
     fi
+    # Issues #144/#150: execute the real paged WebGPU tap and chapter-edge navigation path.
+    if [ "$NAME" = "WebGpuTapNavigationHarness" ]; then
+        SOURCES=(
+            "$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/ViewerNavigation.kt"
+            "$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/ViewerNavigationDirection.kt"
+            "$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/navigation/LNavigation.kt"
+            "$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/navigation/RightAndLeftNavigation.kt"
+            "$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/util/lang/RectFExtensions.kt"
+        )
+        while IFS= read -r f; do SOURCES+=("$f"); done < <(
+            find "$REPO_ROOT/scripts/kotlinc-check/harness/issue144" -name '*.kt' 2>/dev/null | sort -u
+        )
+    fi
+    # Issue #142: execute the real continuous-viewer chapter-progress path on a plain JVM.
+    if [ "$NAME" = "ContinuousChapterProgressHarness" ]; then
+        SOURCES=(
+            "$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webgpu/upstream/WebGpuViewerContinuous.kt"
+            "$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webgpu/WebGpuContinuousProgress.kt"
+        )
+        while IFS= read -r f; do SOURCES+=("$f"); done < <(
+            find "$REPO_ROOT/scripts/kotlinc-check/harness/issue142" -name '*.kt' 2>/dev/null | sort -u
+        )
+    fi
     # Corrupt cached pages get one source requery, and split pages must evict both cache keys.
     if [ "$NAME" = "SourceRequeryHarness" ]; then
         SOURCES+=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/SourceRequeryPolicy.kt")
@@ -197,6 +220,10 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
     # The continuous page walk must wait at an unmeasured page instead of skipping through chapters.
     if [ "$NAME" = "ContinuousPageWalkHarness" ] || [ "$NAME" = "ContinuousAnchorHarness" ]; then
         SOURCES+=("$REPO_ROOT/external/webgpuviewer-houri/library/src/main/java/ca/mpreg/webgpuviewer/viewer/ContinuousPageWalk.kt")
+    fi
+    # Mixed cached/fast continuous pages must share one exact boundary at fractional camera positions.
+    if [ "$NAME" = "ContinuousPageSeamHarness" ]; then
+        SOURCES+=("$REPO_ROOT/external/webgpuviewer-houri/library/src/main/java/ca/mpreg/webgpuviewer/viewer/ContinuousPageGeometry.kt")
     fi
     # Loading progress is live content: hold-until-final may hold fast frames, never loading updates.
     if [ "$NAME" = "HoldUntilFinalHarness" ]; then
@@ -385,11 +412,60 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
             SOURCES+=("$REPO_ROOT/scripts/kotlinc-check/stubs/app/cash/sqldelight/ColumnAdapter.kt") ;;
     esac
 
+    # KMK --> Stable per-page bookmark identity, normalization, resume and backup key mapping.
+    if [ "$NAME" = "PageBookmarkHarness" ]; then
+        SOURCES=(
+            "$REPO_ROOT/domain/src/main/java/tachiyomi/domain/pagebookmark/model/PageBookmark.kt"
+            "$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/data/backup/models/BackupPageBookmark.kt"
+            "$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/data/backup/models/PageBookmarkBackupMapping.kt"
+            "$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/ui/reader/model/PageBookmarkSelection.kt"
+            "$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/ui/reader/model/ReaderPage.kt"
+            "$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/ui/reader/model/InsertPage.kt"
+            "$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/ui/reader/model/ReaderItem.kt"
+            "$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/ui/reader/model/DownloadStream.kt"
+            "$REPO_ROOT/source-api/src/commonMain/kotlin/eu/kanade/tachiyomi/source/model/Page.kt"
+            "$REPO_ROOT/source-api/src/commonMain/kotlin/eu/kanade/tachiyomi/source/text/TextPage.kt"
+            "$REPO_ROOT/core/common/src/main/kotlin/eu/kanade/tachiyomi/network/ProgressListener.kt"
+            "$REPO_ROOT/scripts/kotlinc-check/stubs/android/net/Uri.kt"
+            "$REPO_ROOT/scripts/kotlinc-check/harness/pagebookmark/eu/kanade/tachiyomi/ui/reader/model/ReaderChapter.kt"
+        )
+    fi
+    # KMK <--
+
+    # KMK --> Real StorageOverview policy checks (no Android / download provider dependencies).
+    if [ "$NAME" = "StorageOverviewHarness" ]; then
+        SOURCES+=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/ui/storage/StorageOverview.kt")
+        SOURCES+=("$REPO_ROOT/domain/src/main/java/tachiyomi/domain/manga/model/Manga.kt")
+        SOURCES+=("$REPO_ROOT/domain/src/main/java/tachiyomi/domain/manga/model/CustomMangaInfo.kt")
+        SOURCES+=("$REPO_ROOT/domain/src/main/java/tachiyomi/domain/manga/model/CustomMangaInfoLookup.kt")
+        SOURCES+=("$REPO_ROOT/domain/src/main/java/tachiyomi/domain/category/model/Category.kt")
+        SOURCES+=("$REPO_ROOT/domain/src/main/java/tachiyomi/domain/category/model/CategoryType.kt")
+        SOURCES+=("$REPO_ROOT/core/common/src/main/kotlin/mihon/core/common/extensions/JsonObject.kt")
+        SOURCES+=("$REPO_ROOT/core/common/src/main/kotlin/tachiyomi/core/common/preference/TriState.kt")
+        SOURCES+=("$REPO_ROOT/source-api/src/commonMain/kotlin/eu/kanade/tachiyomi/source/model/UpdateStrategy.kt")
+        SOURCES+=("$REPO_ROOT/source-api/src/commonMain/kotlin/eu/kanade/tachiyomi/source/model/EntryType.kt")
+        SOURCES+=("$REPO_ROOT/source-api/src/commonMain/kotlin/eu/kanade/tachiyomi/source/model/SManga.kt")
+        SOURCES+=("$REPO_ROOT/source-api/src/commonMain/kotlin/eu/kanade/tachiyomi/source/model/SMangaImpl.kt")
+        SOURCES+=("$REPO_ROOT/source-api/src/commonMain/kotlin/eu/kanade/tachiyomi/source/model/SChapter.kt")
+        SOURCES+=("$REPO_ROOT/source-api/src/commonMain/kotlin/eu/kanade/tachiyomi/source/model/SChapterImpl.kt")
+        SOURCES+=("$REPO_ROOT/scripts/kotlinc-check/stubs/com/hippo/unifile/UniFile.kt")
+        SOURCES+=("$REPO_ROOT/scripts/kotlinc-check/stubs/android/annotation/SuppressLint.kt")
+        SOURCES+=("$REPO_ROOT/scripts/kotlinc-check/stubs/android/net/Uri.kt")
+        SOURCES+=("$REPO_ROOT/scripts/kotlinc-check/stubs/androidx/compose/runtime/Immutable.kt")
+    fi
+    # KMK <--
+
     # Issue-specific pure-JVM checks link the same production files the app uses. Their small
     # dependency additions stay scoped to the harness that needs them instead of raising the cost
     # of every other one-second check.
     FEATURE_CP=""
-    if [ "$NAME" = "LibraryUpdateHarness" ] || [ "$NAME" = "SyncWorkHarness" ]; then
+    if [ "$NAME" = "StorageOverviewHarness" ]; then
+        FEATURE_CP=":$COROUTINES:$(find_jar org.jetbrains.kotlinx kotlinx-serialization-json-jvm):$(find_jar org.jetbrains.kotlinx kotlinx-serialization-core-jvm)"
+    fi
+    if [ "$NAME" = "PageBookmarkHarness" ]; then
+        FEATURE_CP=":$COROUTINES:$(find_jar org.jetbrains.kotlinx kotlinx-serialization-core-jvm):$(find_jar org.jetbrains.kotlinx kotlinx-serialization-protobuf-jvm)"
+    fi
+    if [ "$NAME" = "LibraryUpdateHarness" ] || [ "$NAME" = "SyncWorkHarness" ] || [ "$NAME" = "ContinuousChapterProgressHarness" ]; then
         FEATURE_CP=":$COROUTINES"
     fi
     if [ "$NAME" = "NovelPluginHarness" ]; then
@@ -459,6 +535,12 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
     fi
 
     OUT=$(mktemp -d)
+    if [ "$NAME" = "WebGpuTapNavigationHarness" ]; then
+        python3 "$REPO_ROOT/scripts/kotlinc-check/harness/issue144/prepare_webgpu_tap_path.py" \
+            "$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webgpu/upstream/WebGpuViewer.kt" \
+            "$OUT/WebGpuTapPath.kt" || die "could not extract the real WebGPU tap path"
+        SOURCES+=("$OUT/WebGpuTapPath.kt")
+    fi
     echo "== $NAME =="
     # A hard compile error must fail the run, not fall through to "class not found".
     # Annotations on the compile classpath: kotlinc 2.4 codegen emits nullability annotations.

@@ -6,7 +6,10 @@ Foundation module providing networking, security, storage, and shared utilities.
 
 **`NetworkHelper`** – OkHttp client factory with:
 - Interceptor chain: `UncaughtExceptionInterceptor` → `UserAgentInterceptor` → optional logging → DoH resolver
-- `CloudflareInterceptor`: WebView-based challenge solving (30s timeout)
+- `CloudflareInterceptor`: WebView-based challenge solving. Recognizes `cf-mitigated: challenge`
+  plus legacy challenge markers; requires a changed `cf_clearance`, not merely its presence. Read the
+  previous value before removing it. Visible popup preference `show_cloudflare_solve_popup` defaults
+  to true; disabled popups fall back to invisible WebView solving. Modular host: `CloudflareSettingsHost`.
 - KMK: MangaDex cover interceptor, download-with-resume (exponential backoff)
 - 12 DNS-over-HTTPS providers in `DohProviders.kt`
 

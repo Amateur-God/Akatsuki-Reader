@@ -75,7 +75,7 @@ import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView.ZoomStartPositio
 import eu.kanade.tachiyomi.ui.reader.viewer.Viewer
 // KMK --> Reviewed Hyoukan compatibility hook; see FEATURE_LEDGER.md.
 import eu.kanade.tachiyomi.ui.reader.viewer.ViewerNavigation
-import eu.kanade.tachiyomi.ui.reader.viewer.ViewerNavigation.NavigationRegion
+import eu.kanade.tachiyomi.ui.reader.viewer.ViewerNavigationAction
 // KMK <--
 import eu.kanade.tachiyomi.ui.reader.viewer.collectChanges
 import eu.kanade.tachiyomi.ui.reader.viewer.mouseWheelPaging
@@ -1055,12 +1055,10 @@ open class WebGpuViewer(
                 if (readerPage?.imagePage is ErrorPage) {
                     retryLoad(readerPage)
                 } else {
-                    when (navigation.getAction(PointF(offset.x, offset.y))) {
-                        NavigationRegion.MENU -> activity.toggleMenu()
-                        NavigationRegion.NEXT -> if (isReversed) moveToPrevious() else moveToNext()
-                        NavigationRegion.PREV -> if (isReversed) moveToNext() else moveToPrevious()
-                        NavigationRegion.RIGHT -> if (isReversed) moveLeft() else moveRight()
-                        NavigationRegion.LEFT -> if (isReversed) moveRight() else moveLeft()
+                    when (navigation.actionOf(navigation.getAction(PointF(offset.x, offset.y)))) {
+                        ViewerNavigationAction.MENU -> activity.toggleMenu()
+                        ViewerNavigationAction.FORWARD -> moveForward()
+                        ViewerNavigationAction.BACKWARD -> moveBackward()
                     }
                 }
                 // KMK <--

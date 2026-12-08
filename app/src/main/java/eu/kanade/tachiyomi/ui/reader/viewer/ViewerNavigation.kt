@@ -56,6 +56,20 @@ abstract class ViewerNavigation(
     }
 
     // KMK -->
+    /** Converts a physical tap-zone region to reading-direction movement. */
+    fun actionOf(region: NavigationRegion): ViewerNavigationAction {
+        val regionType = when (region) {
+            NavigationRegion.MENU -> ViewerNavigationRegionType.MENU
+            NavigationRegion.PREV -> ViewerNavigationRegionType.PREV
+            NavigationRegion.NEXT -> ViewerNavigationRegionType.NEXT
+            NavigationRegion.LEFT -> ViewerNavigationRegionType.LEFT
+            NavigationRegion.RIGHT -> ViewerNavigationRegionType.RIGHT
+        }
+        return viewerNavigationAction(regionType, isReversed)
+    }
+    // KMK <--
+
+    // KMK -->
     private val readerPreferences: ReaderPreferences by lazy { globalAppGraph.readerPreferences }
     protected val regionSize1
         get() = if (readerPreferences.smallerTapZone().get()) 0.25f else 0.33f

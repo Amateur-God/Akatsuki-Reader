@@ -36,5 +36,12 @@ class NetworkPreferences(
 
     val showCloudflareBypassBanner: Preference<Boolean> =
         preferenceStore.getBoolean("show_cloudflare_bypass_banner", true)
+
+    /** Show in-app verification for Cloudflare; disabled requests still try automatic solving. */
+    val showCloudflareSolvePopup: Preference<Boolean> =
+        preferenceStore.getBoolean(
+            CloudflareSettingKeys.SHOW_SOLVE_POPUP.key,
+            CloudflareSettingKeys.SHOW_SOLVE_POPUP.default,
+        )
     // KMK <--
 }

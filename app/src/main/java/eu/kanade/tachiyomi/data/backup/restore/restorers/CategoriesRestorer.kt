@@ -55,6 +55,8 @@ class CategoriesRestorer(
                         // identity and order so reorders/renames converge across devices.
                         if (isSync) {
                             applySyncedCategory(dbCategory, it, trimmed)
+                        } else {
+                            restoreExcludeFromAll(dbCategory, it)
                         }
                         // SY <--
                         return@mapNotNull dbCategory
@@ -73,6 +75,8 @@ class CategoriesRestorer(
                             if (it.id != 0L) restoredIdsByBackupId[it.id] = existing.id
                             if (isSync) {
                                 applySyncedCategory(existing, it, trimmed)
+                            } else {
+                                restoreExcludeFromAll(existing, it)
                             }
                             return@mapNotNull existing
                         }
@@ -98,6 +102,7 @@ class CategoriesRestorer(
                                 hidden = if (it.hidden) 1L else 0L,
                                 parentId = 0L,
                                 type = it.type?.toLong(),
+                                excludeFromAll = if (it.excludeFromAll) 1L else 0L,
                                 uid = it.uid,
                                 version = it.version,
                                 lastModifiedAt = it.lastModifiedAt,
@@ -110,6 +115,7 @@ class CategoriesRestorer(
                                 hidden = if (it.hidden) 1L else 0L,
                                 parentId = 0L,
                                 type = it.type?.toLong(),
+                                excludeFromAll = if (it.excludeFromAll) 1L else 0L,
                             )
                         }
                         categoryQueries.selectLastInsertedRowId()
@@ -154,6 +160,7 @@ class CategoriesRestorer(
                         hidden = null,
                         parentId = parentId,
                         // KMK --> the update statement's partial-update column
+                        excludeFromAll = null,
                         type = null,
                         // KMK <--
                         id = categoryId,
@@ -175,6 +182,24 @@ class CategoriesRestorer(
         return restoredIdsByBackupId
     }
 
+    // KMK -->
+    private suspend fun restoreExcludeFromAll(current: Category, backup: BackupCategory) {
+        if (current.excludeFromAll == backup.excludeFromAll) return
+        handler.await {
+            categoryQueries.update(
+                name = null,
+                order = null,
+                flags = null,
+                hidden = null,
+                parentId = null,
+                excludeFromAll = if (backup.excludeFromAll) 1L else 0L,
+                type = null,
+                id = current.id,
+            )
+        }
+    }
+    // KMK <--
+
     // SY -->
     private suspend fun applySyncedCategory(
         current: Category,
@@ -189,6 +214,7 @@ class CategoriesRestorer(
                 hidden = if (backup.hidden) 1L else 0L,
                 parentId = current.parentId,
                 type = backup.type?.toLong(),
+                excludeFromAll = if (backup.excludeFromAll) 1L else 0L,
                 // A v1/third-party backup may not carry the v2 identity at all (uid 0, version 0).
                 // Writing those blindly would wipe the local identity and make the next v2 upload
                 // lose a merge it should win, so absent identity fields keep the local values.

@@ -798,6 +798,10 @@
   <string name="cloudflare_bypass_in_progress">Bypassing Cloudflare via %1$s \u00b7 %2$s</string>
   <string name="cloudflare_challenge_title">Checking your browser</string>
   <string name="cloudflare_challenge_message">This site is asking for a quick verification. Complete it here and the app carries on by itself.</string>
+  <string name="cloudflare_verification_title">Cloudflare check</string>
+  <string name="cloudflare_verification_subtitle">%1$s wants to check you\'re human.</string>
+  <string name="cloudflare_challenge_expand">Expand</string>
+  <string name="cloudflare_challenge_collapse">Collapse</string>
   <string name="cloudflare_bypass_method_flaresolverr">FlareSolverr</string>
   <string name="cloudflare_bypass_method_webview">WebView</string>
   <string name="pref_enable_flare_solverr">Enable FlareSolverr</string>
@@ -808,6 +812,8 @@
   <string name="pref_test_flare_solverr_and_update_user_agent_summary">Test FlareSolverr to update the user agent. Only required once; then toggle as needed.</string>
   <string name="pref_cloudflare_bypass_banner">Cloudflare bypass banner</string>
   <string name="pref_cloudflare_bypass_banner_summary">Show a banner naming the host and method while a Cloudflare challenge is being bypassed</string>
+  <string name="pref_cloudflare_solve_popup">Cloudflare solve popups</string>
+  <string name="pref_cloudflare_solve_popup_summary">Show in-app verification prompts; when off, only automatic solving is tried.</string>
   <!-- KMK: EPUB library source + novel reader -->
     <string name="local_epub_source">EPUB library</string>
   <string name="pref_category_book_reading">Book reading</string>
@@ -1232,4 +1238,17 @@
   <string name="yakuyomi_sessions_title">Sessions</string>
   <string name="yakuyomi_sessions_manage">Manage active translations</string>
   <string name="yakuyomi_sessions_manage_summary">Pause, resume or retry each chapter</string>
+  <!-- KMK: per-subcategory filtering, storage overview, and individual page bookmarks -->
+  <string name="category_exclude_from_all">Exclude from \"All\"</string>
+  <string name="storage_overview">Storage overview</string>
+  <string name="storage_overview_summary">Space used by each entry's downloads, by category</string>
+  <string name="storage_overview_calculating">Calculating storage usage… (%1$s)</string>
+  <string name="storage_overview_no_items">No entries for the selected category</string>
+  <string name="storage_delete_local_manga">Delete local entry?</string>
+  <string name="storage_delete_confirm">Delete the stored chapters of \"%1$s\"?</string>
+  <string name="page_bookmark_add">Bookmark page</string>
+  <string name="page_bookmark_remove">Remove page bookmark</string>
+  <string name="page_bookmarks">Page bookmarks</string>
+  <string name="page_bookmarks_empty">No bookmarked pages</string>
+  <string name="page_bookmark_chapter_page">%1$s · Page %2$d</string>
 </resources>

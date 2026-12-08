@@ -49,6 +49,7 @@ import eu.kanade.tachiyomi.ui.reader.chapter.ReaderChapterItem
 import eu.kanade.tachiyomi.ui.reader.loader.ChapterLoader
 import eu.kanade.tachiyomi.ui.reader.loader.DownloadPageLoader
 import eu.kanade.tachiyomi.ui.reader.model.InsertPage
+import eu.kanade.tachiyomi.ui.reader.model.PageBookmarkSelection
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.model.ViewerChapters
@@ -107,11 +108,24 @@ import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.interactor.GetMergedMangaById
 import tachiyomi.domain.manga.interactor.GetMergedReferencesById
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.pagebookmark.model.PageBookmark
+import tachiyomi.domain.pagebookmark.repository.PageBookmarkRepository
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.source.local.image.LocalCoverManager
 import tachiyomi.source.local.isLocal
 import java.time.Instant
 import java.util.Date
+
+// KMK -->
+@Immutable
+data class PageBookmarkListItem(
+    val mangaId: Long,
+    val chapterId: Long,
+    val pageIndex: Int,
+    val chapterName: String,
+    val sourceOrder: Long,
+)
+// KMK <--
 
 /**
  * Presenter used by the activity to perform background operations.
@@ -136,6 +150,7 @@ class ReaderViewModel(
     private val upsertHistory: UpsertHistory,
     private val updateChapter: UpdateChapter,
     // KMK -->
+    private val pageBookmarkRepository: PageBookmarkRepository,
     private val completeRereadIfNeeded: CompleteRereadIfNeeded,
     // KMK <--
     private val setMangaViewerFlags: SetMangaViewerFlags,
@@ -808,7 +823,7 @@ class ReaderViewModel(
     /**
      * Called when the user is going to load the prev/next chapter through the toolbar buttons.
      */
-    private suspend fun loadAdjacent(chapter: ReaderChapter) {
+    private suspend fun loadAdjacent(chapter: ReaderChapter, page: Int? = null) {
         val loader = loader ?: return
 
         logcat { "Loading adjacent ${chapter.chapter.url}" }
@@ -816,7 +831,7 @@ class ReaderViewModel(
         mutableState.update { it.copy(isLoadingAdjacentChapter = true) }
         try {
             withIOContext {
-                loadChapter(loader, chapter)
+                loadChapter(loader, chapter, page)
             }
         } catch (e: Throwable) {
             if (e is CancellationException) {
@@ -1423,6 +1438,95 @@ class ReaderViewModel(
         }
     }
 
+    // KMK -->
+    /** Bookmarks one source page independently of [toggleChapterBookmark] and read progress. */
+    fun togglePageBookmark(page: ReaderPage) {
+        val bookmark = readerPageBookmark(page) ?: return
+        viewModelScope.launchNonCancellable {
+            val remove = pageBookmarkRepository.isBookmarked(bookmark.mangaId, bookmark.chapterId, bookmark.pageIndex)
+            if (remove) {
+                pageBookmarkRepository.delete(bookmark.mangaId, bookmark.chapterId, bookmark.pageIndex)
+            } else {
+                pageBookmarkRepository.insert(bookmark)
+            }
+            mutableState.update { state ->
+                val dialog = state.dialog
+                if (dialog is Dialog.PageActions && readerPageBookmark(dialog.page) == bookmark) {
+                    state.copy(dialog = dialog.copy(pageBookmarked = !remove))
+                } else {
+                    state
+                }
+            }
+        }
+    }
+
+    fun openPageBookmarks() {
+        viewModelScope.launch {
+            mutableState.update { it.copy(dialog = Dialog.PageBookmarks(listPageBookmarks())) }
+        }
+    }
+
+    fun deletePageBookmark(bookmark: PageBookmarkListItem) {
+        viewModelScope.launch {
+            pageBookmarkRepository.delete(bookmark.mangaId, bookmark.chapterId, bookmark.pageIndex)
+            refreshPageBookmarksDialog()
+        }
+    }
+
+    suspend fun openPageBookmark(bookmark: PageBookmarkListItem): Boolean {
+        if (manga?.id != bookmark.mangaId) return false
+        if (getCurrentChapter()?.chapter?.id == bookmark.chapterId) return true
+        val chapter = chapterList.firstOrNull { it.chapter.id == bookmark.chapterId } ?: return false
+        loadAdjacent(chapter, bookmark.pageIndex)
+        return true
+    }
+
+    private suspend fun listPageBookmarks(): List<PageBookmarkListItem> {
+        val mangaId = manga?.id ?: return emptyList()
+        val chaptersById = getChaptersByMangaId.await(mangaId).associateBy { it.id }
+        val bookmarks = pageBookmarkRepository.getBookmarksByMangaId(mangaId)
+        return bookmarks.mapNotNull { bookmark ->
+            val chapter = chaptersById[bookmark.chapterId] ?: return@mapNotNull null
+            PageBookmarkListItem(
+                mangaId = bookmark.mangaId,
+                chapterId = bookmark.chapterId,
+                pageIndex = bookmark.pageIndex,
+                chapterName = chapter.name,
+                sourceOrder = chapter.sourceOrder,
+            )
+        }.sortedWith(compareBy<PageBookmarkListItem> { it.sourceOrder }.thenBy { it.pageIndex })
+    }
+
+    private suspend fun refreshPageBookmarksDialog() {
+        val bookmarks = listPageBookmarks()
+        mutableState.update { state ->
+            if (state.dialog is Dialog.PageBookmarks) {
+                state.copy(dialog = Dialog.PageBookmarks(bookmarks))
+            } else {
+                state
+            }
+        }
+    }
+
+    private suspend fun isReaderPageBookmarked(page: ReaderPage): Boolean {
+        val bookmark = readerPageBookmark(page) ?: return false
+        return pageBookmarkRepository.isBookmarked(bookmark.mangaId, bookmark.chapterId, bookmark.pageIndex)
+    }
+
+    private fun readerPageBookmark(page: ReaderPage): PageBookmark? {
+        val sourcePage = PageBookmarkSelection.sourcePage(page)
+        val chapter = sourcePage.chapter
+        val mangaId = chapter.chapter.manga_id ?: return null
+        val chapterId = chapter.chapter.id ?: return null
+        if (mangaId <= 0L || chapterId <= 0L || sourcePage.index < 0) return null
+        return PageBookmark(
+            mangaId = mangaId,
+            chapterId = chapterId,
+            pageIndex = sourcePage.index,
+        )
+    }
+    // KMK <--
+
     /**
      * Bookmarks the currently active chapter.
      */
@@ -1662,6 +1766,19 @@ class ReaderViewModel(
 
     fun openPageDialog(page: ReaderPage/* SY --> */, extraPage: ReaderPage? = null/* SY <-- */) {
         mutableState.update { it.copy(dialog = Dialog.PageActions(page, extraPage)) }
+        // KMK --> Individual chapter-page bookmarks, kept separate from chapter bookmarks/read state.
+        viewModelScope.launch {
+            val pageBookmarked = isReaderPageBookmarked(page)
+            mutableState.update { state ->
+                val dialog = state.dialog
+                if (dialog is Dialog.PageActions && dialog.page == page && dialog.extraPage == extraPage) {
+                    state.copy(dialog = dialog.copy(pageBookmarked = pageBookmarked))
+                } else {
+                    state
+                }
+            }
+        }
+        // KMK <--
     }
 
     fun openSettingsDialog() {
@@ -1890,7 +2007,16 @@ class ReaderViewModel(
             // SY -->
             val extraPage: ReaderPage? = null,
             // SY <--
+            // KMK --> Separate per-page bookmark, not the chapter bookmark in [bookmarked].
+            val pageBookmarked: Boolean = false,
+            // KMK <--
         ) : Dialog
+
+        // KMK -->
+        data class PageBookmarks(
+            val bookmarks: List<PageBookmarkListItem>,
+        ) : Dialog
+        // KMK <--
 
         // SY -->
         data object AutoScrollHelp : Dialog

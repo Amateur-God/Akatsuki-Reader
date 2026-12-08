@@ -133,6 +133,24 @@ class CategoryViewModel(
             }
         }
     }
+
+    // Per-subcategory opt-out from its parent's combined "All" view; explicit membership is untouched.
+    fun toggleExcludeFromAll(category: Category) {
+        if (category.parentId == 0L) return
+        viewModelScope.launch {
+            when (
+                updateCategory.await(
+                    CategoryUpdate(
+                        id = category.id,
+                        excludeFromAll = !category.excludeFromAll,
+                    ),
+                )
+            ) {
+                is UpdateCategory.Result.Error -> _events.send(CategoryEvent.InternalError)
+                UpdateCategory.Result.Success -> {}
+            }
+        }
+    }
     // KMK <--
 
     fun deleteCategory(categoryId: Long) {

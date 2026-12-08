@@ -73,6 +73,8 @@ import eu.kanade.tachiyomi.ui.more.WhatsNewScreen
 import eu.kanade.tachiyomi.ui.setting.SettingsScreen
 import eu.kanade.tachiyomi.ui.setting.connections.DiscordLoginScreen
 import eu.kanade.tachiyomi.ui.stats.StatsScreen
+import eu.kanade.tachiyomi.ui.storage.StorageOverviewRoute
+import eu.kanade.tachiyomi.ui.storage.StorageScreen
 import eu.kanade.tachiyomi.ui.webview.WebViewScreen
 import exh.debug.SettingsDebugRoute
 import exh.pagepreview.PagePreviewScreen
@@ -334,6 +336,12 @@ fun EntryProviderScope<NavKey>.appEntries() {
     entry<DownloadQueueRoute> {
         DownloadQueueScreen()
     }
+
+    // KMK --> Per-entry storage consumption, category filtering, and cleanup.
+    entry<StorageOverviewRoute> {
+        StorageScreen()
+    }
+    // KMK <--
 
     entry<SettingsRoute>(metadata = TwoPaneSettingsScene.listPane()) {
         SettingsScreen()

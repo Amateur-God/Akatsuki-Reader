@@ -16,6 +16,7 @@ object CategoryMapper {
         trackStatus: Long?,
         updateInterval: Long?,
         type: Long?,
+        excludeFromAll: Long,
         // KMK <--
         // SY -->
         uid: Long,
@@ -32,6 +33,7 @@ object CategoryMapper {
             // KMK -->
             hidden = hidden == 1L,
             parentId = parentId,
+            excludeFromAll = excludeFromAll == 1L,
             dateAdded = dateAdded,
             dateModified = dateModified,
             trackStatus = trackStatus?.toInt(),

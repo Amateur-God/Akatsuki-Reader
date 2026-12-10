@@ -55,6 +55,12 @@ fun main() {
     check("the current render fetch requeues its reader page", "preloadPage(anchor, prioritize = true)" in fetch)
     check("a render walk queues the page it reaches", "preloadPage(page, prioritize = true)" in fetch)
 
+    val preloadPath = viewer.substringAfter("protected fun preloadPage(").substringBefore("private fun resetQueues(")
+    check(
+        "decoded render fetches skip demand tracking and retry lookups",
+        "if (!renderDemandWorkNeeded(cachedPage.isDecoded)) return" in preloadPath,
+    )
+
     val scheduling = File(
         "app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webgpu/HyoukanWebGpuScheduling.kt",
     ).readText()

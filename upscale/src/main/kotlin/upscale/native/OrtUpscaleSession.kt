@@ -7,6 +7,8 @@ import ai.onnxruntime.TensorInfo
 import ai.onnxruntime.providers.NNAPIFlags
 import android.graphics.Bitmap
 import android.os.Build
+import logcat.LogPriority
+import tachiyomi.core.common.util.system.logcat
 import java.nio.FloatBuffer
 import java.util.EnumSet
 
@@ -85,29 +87,57 @@ class OrtUpscaleSession private constructor(
 
             for (y0 in 0 until source.height step safeTile) {
                 val coreHeight = minOf(safeTile, source.height - y0)
-                val lastRow = y0 + coreHeight >= source.height
                 for (x0 in 0 until source.width step safeTile) {
                     val coreWidth = minOf(safeTile, source.width - x0)
-                    val lastColumn = x0 + coreWidth >= source.width
-                    // Only an interior tile has a real neighbourhood past its core, so only an
-                    // interior tile is padded. These graphs are fully convolutional with no
-                    // reflect-pad node, so a border tile fed a padded input still emits only
-                    // core * scale; the origin arithmetic below would then crop padding * scale
-                    // of real pixels off it and leave the page's right/bottom edge transparent.
-                    val tilePadding = if (lastRow || lastColumn) 0 else safePadding
+                    // Every tile is padded, border tiles included (clamped at the page edge), like
+                    // the NCNN path. Border tiles fed a bare core broke two ways: graphs with an
+                    // internal reflect-pad (realcugan-2x ONNX pads 18 px) cannot run at all below
+                    // ~32 px input, and border tiles whose remainder is under the model's border
+                    // crop emitted fewer pixels than core * scale. With a padded border tile the
+                    // output is always >= core * scale as long as padding covers the crop, and the
+                    // crop-offset arithmetic below picks the core out of whatever the graph emits.
+                    val tilePadding = safePadding
                     val tensor = createInputTensor(source, input, x0, y0, coreWidth, coreHeight, tilePadding)
                     tensor.use {
                         session.run(mapOf(inputName to it)).use { result ->
-                            val value = (result.get(outputName).orElse(null) ?: result.get(0)) as? OnnxTensor ?: return null
-                            val info = value.info as? TensorInfo ?: return null
+                            val value = (result.get(outputName).orElse(null) ?: result.get(0)) as? OnnxTensor
+                            if (value == null) {
+                                logcat(LogPriority.WARN) { "ORT tile produced no tensor output (requested $outputName)" }
+                                lastError = "no output tensor '$outputName'"
+                                return null
+                            }
+                            val info = value.info as? TensorInfo
+                            if (info == null) {
+                                logcat(LogPriority.WARN) { "ORT tile output is not a tensor" }
+                                lastError = "output tensor has no TensorInfo"
+                                return null
+                            }
                             val shape = info.shape
-                            if (shape.size != 4 || shape[0] != 1L || shape[1] != 3L) return null
-                            if (shape[2] !in 1..Int.MAX_VALUE.toLong() || shape[3] !in 1..Int.MAX_VALUE.toLong()) return null
+                            if (shape.size != 4 || shape[0] != 1L || shape[1] != 3L) {
+                                logcat(LogPriority.WARN) { "ORT tile output shape ${shape.toList()} is not NCHW with batch 1 / 3 channels" }
+                                lastError = "unexpected output shape ${shape.toList()}"
+                                return null
+                            }
+                            if (shape[2] !in 1..Int.MAX_VALUE.toLong() || shape[3] !in 1..Int.MAX_VALUE.toLong()) {
+                                logcat(LogPriority.WARN) { "ORT tile output dims out of range: ${shape.toList()}" }
+                                lastError = "output dims out of range ${shape.toList()}"
+                                return null
+                            }
                             val tileOutputWidth = shape[3].toInt()
                             val tileOutputHeight = shape[2].toInt()
                             val coreOutputWidth = coreWidth * scale
                             val coreOutputHeight = coreHeight * scale
-                            if (tileOutputWidth < coreOutputWidth || tileOutputHeight < coreOutputHeight) return null
+                            if (tileOutputWidth < coreOutputWidth || tileOutputHeight < coreOutputHeight) {
+                                // A network that crops a border cannot fill the core; same signature
+                                // as the NCNN -9 path when the manifest padding is too small.
+                                logcat(LogPriority.WARN) {
+                                    val core = "${coreOutputWidth}x$coreOutputHeight"
+                                    "ORT tile output ${tileOutputWidth}x$tileOutputHeight smaller than core $core " +
+                                        "(tilePadding=$tilePadding scale=$scale) — model crops more than the padding provides"
+                                }
+                                lastError = "tile output ${tileOutputWidth}x$tileOutputHeight < required ${coreOutputWidth}x$coreOutputHeight"
+                                return null
+                            }
                             val paddedOutputWidth = (coreWidth + tilePadding * 2) * scale
                             val paddedOutputHeight = (coreHeight + tilePadding * 2) * scale
                             val sourceX = when {

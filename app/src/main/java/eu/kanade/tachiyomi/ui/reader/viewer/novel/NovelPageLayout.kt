@@ -110,7 +110,8 @@ body { height: 100% !important; overflow: hidden !important; column-fill: auto !
             screens: 1,
             forwardSign: 1,
             scroller: null,
-            body: null
+            body: null,
+            listeners: false
           };
           function scrollerFor(b) {
             // overflow:hidden makes the body a scroll container; a book whose publisher CSS
@@ -198,6 +199,14 @@ body { height: 100% !important; overflow: hidden !important; column-fill: auto !
             // space once, so +gap / (colW+gap) lands on the whole count.
             var total = Math.max(self.columns, Math.round((self.scroller.scrollWidth + gap) / (colW + gap)));
             self.screens = Math.max(1, Math.ceil(total / self.columns));
+            // Measure succeeding is what makes this a paged document at all: it is the only thing
+            // that sizes the column box, and every turn, fraction and anchor read back through the
+            // geometry it produces. It used to be set by the *setup* that happened to succeed
+            // first, which meant a setup that measured too early (a view not yet laid out, a
+            // column narrower than a pixel) left the bridge answering `null` to every turn for
+            // the life of the document — nothing ever retried, because the resize and font
+            // listeners were registered on the far side of that same first success.
+            self.ready = true;
             // Fonts and viewport changes re-run measure without a host turn. Publish each new total
             // so the status line cannot keep the pre-reflow count until the reader turns again.
             if (window.KmkChapterPage) {
@@ -205,31 +214,37 @@ body { height: 100% !important; overflow: hidden !important; column-fill: auto !
             }
             return true;
           }
+          // Attached once, before the first measurement is attempted rather than after it
+          // succeeds. A resize or a late font used to be the only thing that could recover a
+          // bridge that measured too early, and it was registered only once a measurement had
+          // already worked - so the one document that needed recovery could never get it.
+          var resettle = function () {
+            // A measurement that fails leaves `ready` exactly as it was: a bridge that has never
+            // measured is not a paged document, and re-running `ready = true` here would let the
+            // next turn report a movement against geometry that was never sized.
+            if (!measure()) return null;
+            var f = self.fraction();
+            var i = Math.round(f * (self.screens - 1));
+            scrollToScreen(self.screens > 1 ? i : 0);
+            return self.screens;
+          };
+          if (!self.listeners) {
+            self.listeners = true;
+            window.addEventListener('resize', resettle);
+            if (document.fonts && document.fonts.ready) {
+              document.fonts.ready.then(function () { resettle(); }, function () {});
+            }
+          }
           self.setup = function (columns) {
             self.columns = (columns === 2) ? 2 : 1;
-            if (!measure()) return null;
-            if (!self.ready) {
-              self.ready = true;
-              var resettle = function () {
-                if (!self.ready) return;
-                var f = self.fraction();
-                if (measure()) {
-                  var i = Math.round(f * (self.screens - 1));
-                  scrollToScreen(self.screens > 1 ? i : 0);
-                }
-              };
-              window.addEventListener('resize', resettle);
-              if (document.fonts && document.fonts.ready) {
-                document.fonts.ready.then(function () { resettle(); }, function () {});
-              }
-            } else {
-              // A re-setup asked for by the host (a typography swap): keep the fraction.
-              var f = self.fraction();
-              if (measure()) {
-                var i = Math.round(f * (self.screens - 1));
-                scrollToScreen(self.screens > 1 ? i : 0);
-              }
-            }
+            // One path for a first setup and for a re-setup the host asks for (a typography swap,
+            // or a recovery after a reply the bridge could not give): keep the reader's place as
+            // the fraction that survives the reflow, whichever of the two this is.
+            var measured = measure();
+            if (!measured) return null;
+            var f = self.fraction();
+            var i = Math.round(f * (self.screens - 1));
+            scrollToScreen(self.screens > 1 ? i : 0);
             return {
               n: self.screens,
               l: self.forwardSign < 0 ? 1 : 0,

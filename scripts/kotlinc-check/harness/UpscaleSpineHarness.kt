@@ -91,6 +91,10 @@ fun main() {
     check("AUTO starts with a native step", auto.steps.first() is UpscalePlan.Step.Native)
     check("AUTO ends with the resample fallback", auto.steps.last() is UpscalePlan.Step.Simple)
 
+    val webgpu = UpscalePolicy.plan(enabledConfig, input(readerKind = ReaderKind.WEBGPU))
+    check("WebGPU pages use the full-page native planner", webgpu.steps.first() is UpscalePlan.Step.Native)
+    check("WebGPU pages retain the ordinary fallback", webgpu.steps.last() is UpscalePlan.Step.Simple)
+
     val nativeOnly = UpscalePolicy.plan(
         UpscaleConfig(enabled = true, mode = UpscaleMode.NATIVE, backendPref = BackendPref.AUTO),
         input(),

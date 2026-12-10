@@ -2,6 +2,8 @@ package upscale.native
 
 import android.graphics.Bitmap
 import android.os.Build
+import logcat.LogPriority
+import tachiyomi.core.common.util.system.logcat
 
 /** ARM/Vulkan is optional; x86 keeps the bitmap fallback available. */
 internal fun supportsNativeUpscalerAbi(): Boolean =
@@ -122,11 +124,19 @@ class NcnnSession internal constructor(
                 outputPixels = output,
             )
             if (result != 0) {
+                logcat(LogPriority.WARN) {
+                    "NCNN nativeProcess failed code=$result " +
+                        "src=${source.width}x${source.height} target=${targetWidth}x$targetHeight " +
+                        "tile=${tileSize}px padding=$padding"
+                }
                 null
             } else {
                 Bitmap.createBitmap(output, targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
             }
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            logcat(LogPriority.WARN) {
+                "NCNN inference threw: ${t::class.simpleName}: ${t.message}"
+            }
             null
         } finally {
             if (source !== bitmap) source.recycle()

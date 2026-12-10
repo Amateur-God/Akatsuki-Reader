@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.data.database
 
+import android.content.Context
 import app.cash.sqldelight.Query
 import app.cash.sqldelight.Transacter
 import app.cash.sqldelight.db.QueryResult
@@ -7,9 +8,16 @@ import app.cash.sqldelight.db.SqlCursor
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.db.SqlPreparedStatement
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.api.parallel.Execution
 import org.junit.jupiter.api.parallel.ExecutionMode
+import java.io.File
+import java.nio.file.Path
 
 /**
  * The startup maintenance pass must never open its own SQLite connection: doing so while the
@@ -19,6 +27,8 @@ import org.junit.jupiter.api.parallel.ExecutionMode
  */
 @Execution(ExecutionMode.CONCURRENT)
 class DatabaseMaintenanceManagerTest {
+    @TempDir
+    lateinit var tempDir: Path
 
     @Test
     fun `quick check ok is healthy`() {
@@ -44,10 +54,15 @@ class DatabaseMaintenanceManagerTest {
     }
 
     @Test
-    fun `checkpoint counts as done only when no reader kept it busy`() {
-        checkpointCleared("0") shouldBe true
-        checkpointCleared("1") shouldBe false
-        checkpointCleared(null) shouldBe false
+    fun `vacuum path is a quoted SQLite literal`() {
+        vacuumIntoSql("/data/user/0/app/files/backup.db") shouldBe
+            "VACUUM INTO '/data/user/0/app/files/backup.db'"
+        vacuumIntoSql("/tmp/reader's backup.db") shouldContain "'/tmp/reader''s backup.db'"
+    }
+
+    @Test
+    fun `an empty vacuum path is rejected`() {
+        (runCatching { vacuumIntoSql("") }.exceptionOrNull() is IllegalArgumentException) shouldBe true
     }
 
     @Test
@@ -83,10 +98,58 @@ class DatabaseMaintenanceManagerTest {
         driver.executed shouldBe 1
     }
 
+    @Test
+    fun `rolling backup is a VACUUM snapshot rather than a live file copy`() = runTest {
+        val root = tempDir.toFile()
+        val database = File(root, "tachiyomi.db").apply { writeText("live bytes") }
+        val driver = FakeDriver(rows = listOf(listOf("ok")))
+        driver.onQuery = { sql ->
+            if (sql.startsWith("VACUUM INTO")) {
+                val path = sql.substringAfter("VACUUM INTO '").substringBeforeLast("'")
+                File(path).writeText("sqlite snapshot")
+            }
+        }
+        val manager = DatabaseMaintenanceManager(context(database), driver)
+
+        manager.performStartupMaintenance()
+
+        val backups = File(root, "database_backup").listFiles().orEmpty().filter { it.name.endsWith(".db") }
+        backups.size shouldBe 1
+        backups.single().readText() shouldBe "sqlite snapshot"
+        database.readText() shouldBe "live bytes"
+        driver.queries.any { it.startsWith("VACUUM INTO") } shouldBe true
+    }
+
+    @Test
+    fun `export snapshot is a separate VACUUM file`() = runTest {
+        val database = File(tempDir.toFile(), "tachiyomi.db").apply { writeText("live bytes") }
+        val driver = FakeDriver(rows = listOf(listOf("ok")))
+        driver.onQuery = { sql ->
+            if (sql.startsWith("VACUUM INTO")) {
+                val path = sql.substringAfter("VACUUM INTO '").substringBeforeLast("'")
+                File(path).writeText("export snapshot")
+            }
+        }
+        val manager = DatabaseMaintenanceManager(context(database), driver)
+
+        val snapshot = manager.prepareSnapshot()
+
+        snapshot?.readText() shouldBe "export snapshot"
+        (snapshot != database) shouldBe true
+        database.readText() shouldBe "live bytes"
+    }
+
+    private fun context(database: File): Context = mockk {
+        every { filesDir } returns database.parentFile
+        every { cacheDir } returns database.parentFile
+        every { getDatabasePath(database.name) } returns database
+    }
+
     private class FakeDriver(private val rows: List<List<String?>>) : SqlDriver {
         val queries = mutableListOf<String>()
         val parameterCounts = mutableListOf<Int>()
         var executed = 0
+        var onQuery: (String) -> Unit = {}
 
         override fun <R> executeQuery(
             identifier: Int?,
@@ -97,6 +160,7 @@ class DatabaseMaintenanceManagerTest {
         ): QueryResult<R> {
             queries += sql
             parameterCounts += parameters
+            onQuery(sql)
             val result = mapper(FakeCursor(rows))
             executed += 1
             return result

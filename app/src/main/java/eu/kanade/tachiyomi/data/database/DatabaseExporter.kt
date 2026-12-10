@@ -17,9 +17,8 @@ import mihon.core.concurrency.AppDispatchersHolder
  * Writes a self-contained copy of the library database to a location the user picks.
  *
  * All of the correctness lives in [DatabaseMaintenanceManager.prepareSnapshot]; this class only
- * decides which database is live and performs the copy. Keeping the two apart means the WAL
- * checkpoint and the pre-export integrity check have exactly one implementation, and neither
- * has to reach into SQLDelight to run a pragma.
+ * decides which database is live and copies its private VACUUM INTO snapshot to the chosen Uri.
+ * The temporary snapshot is removed whether the export succeeds or fails.
  */
 @SingleIn(AppScope::class)
 @Inject
@@ -33,7 +32,7 @@ class DatabaseExporter(
     sealed interface Result {
         data object Success : Result
 
-        /** The checkpoint could not complete, so exporting would silently drop recent writes. */
+        /** SQLite could not produce a consistent online snapshot. */
         data object SnapshotUnavailable : Result
 
         data class Failed(val cause: Throwable) : Result
@@ -54,19 +53,24 @@ class DatabaseExporter(
         val source = manager.prepareSnapshot() ?: return@withContext Result.SnapshotUnavailable
         val expectedBytes = source.length()
 
-        runCatching {
-            val output = context.contentResolver.openOutputStream(uri, "wt")
-                ?: error("The chosen location could not be opened for writing")
-            val copied = output.use { out ->
-                source.inputStream().use { input -> input.copyTo(out) }
-            }
+        try {
+            runCatching {
+                val output = context.contentResolver.openOutputStream(uri, "wt")
+                    ?: error("The chosen location could not be opened for writing")
+                val copied = output.use { out ->
+                    source.inputStream().use { input -> input.copyTo(out) }
+                }
 
-            check(copied == expectedBytes) { "Only $copied of $expectedBytes bytes were copied" }
-            verifyDestinationSize(uri, expectedBytes)
-        }.fold(
-            onSuccess = { Result.Success },
-            onFailure = { Result.Failed(it) },
-        )
+                check(copied == expectedBytes) { "Only $copied of $expectedBytes bytes were copied" }
+                verifyDestinationSize(uri, expectedBytes)
+            }.fold(
+                onSuccess = { Result.Success },
+                onFailure = { Result.Failed(it) },
+            )
+        } finally {
+            // prepareSnapshot creates a private VACUUM INTO file, never the live database itself.
+            source.delete()
+        }
     }
 
     /**

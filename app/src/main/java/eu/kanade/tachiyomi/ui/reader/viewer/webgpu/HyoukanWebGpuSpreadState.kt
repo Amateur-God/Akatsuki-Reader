@@ -1,6 +1,7 @@
 // KMK -->
 package eu.kanade.tachiyomi.ui.reader.viewer.webgpu
 
+import ca.mpreg.webgpuviewer.viewer.ImagePage
 import java.util.WeakHashMap
 
 private class SpreadSideState {
@@ -29,5 +30,17 @@ internal var ViewerReaderPage.rescaleInFlight: Boolean
 
 internal fun ViewerReaderPage.clearSpreadSideState() {
     synchronized(spreadSideStates) { spreadSideStates.remove(this) }
+}
+
+/** Pin-safe replacement for a derived spread; the renderer must see its old page destroyed. */
+internal fun WebGpuViewer.replaceSpreadPage(page: ViewerReaderPage, replacement: ImagePage.ImageSpread?) {
+    synchronized(lock) {
+        replaceSpreadReference(
+            current = page.spreadPage,
+            replacement = replacement,
+            install = { page.spreadPage = it },
+            cleanup = { cleanupImage(it) },
+        )
+    }
 }
 // KMK <--

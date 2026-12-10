@@ -320,9 +320,19 @@ Java_upscale_native_NcnnUpscaler_nativeProcess(
                 input.data(), width, height, x0, y0, coreWidth, coreHeight,
                 safePadding, session->inputOrder, tile);
             ncnn::Extractor extractor = session->net.create_extractor();
-            if (extractor.input(session->inputIndex, tile) != 0) return -7;
+            if (extractor.input(session->inputIndex, tile) != 0) {
+                __android_log_print(ANDROID_LOG_WARN, kTag,
+                    "extractor.input rejected tile at (%d,%d %dx%d) of %dx%d source (scale=%d)",
+                    x0, y0, coreWidth, coreHeight, width, height, session->nativeScale);
+                return -7;
+            }
             ncnn::Mat output;
-            if (extractor.extract(session->outputIndex, output) != 0 || output.empty()) return -8;
+            if (extractor.extract(session->outputIndex, output) != 0 || output.empty()) {
+                __android_log_print(ANDROID_LOG_WARN, kTag,
+                    "extract failed or empty output for tile at (%d,%d %dx%d) of %dx%d source (scale=%d)",
+                    x0, y0, coreWidth, coreHeight, width, height, session->nativeScale);
+                return -8;
+            }
             if (!copyOutputTile(
                     output,
                     coreWidth,
@@ -337,6 +347,14 @@ Java_upscale_native_NcnnUpscaler_nativeProcess(
                     y0 * session->nativeScale,
                     coreWidth * session->nativeScale,
                     coreHeight * session->nativeScale)) {
+                // The network returned fewer pixels than the core needs (typically a model that
+                // crops a fixed border and a manifest padding smaller than that crop). Name the
+                // geometry so the mismatch is diagnosable from logcat alone.
+                __android_log_print(ANDROID_LOG_WARN, kTag,
+                    "tile output too small: out %dx%d (channels=%d), need >= %dx%d for core %dx%d at (%d,%d), padding=%d scale=%d",
+                    output.w, output.h, output.c,
+                    coreWidth * session->nativeScale, coreHeight * session->nativeScale,
+                    coreWidth, coreHeight, x0, y0, safePadding, session->nativeScale);
                 return -9;
             }
         }

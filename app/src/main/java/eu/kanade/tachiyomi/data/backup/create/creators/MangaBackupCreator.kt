@@ -1,6 +1,8 @@
 package eu.kanade.tachiyomi.data.backup.create.creators
 
+import eu.kanade.tachiyomi.data.backup.create.BACKUP_ENTRY_IN_FLIGHT
 import eu.kanade.tachiyomi.data.backup.create.BackupOptions
+import eu.kanade.tachiyomi.data.backup.create.streamInInputOrder
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupFlatMetadata
 import eu.kanade.tachiyomi.data.backup.models.BackupHistory
@@ -58,6 +60,39 @@ class MangaBackupCreator(
                 }
             }.awaitAll()
         }
+    }
+
+    /**
+     * Produces every entry and hands it to [emit] as soon as it is ready, in input order, so the
+     * caller can write it to the backup file and release it.
+     *
+     * [invoke] answers with the whole list because its callers want the entries as a value; a
+     * backup file does not. The custom cover rides inside the entry as raw image bytes, so holding
+     * every entry holds every cover, and a library with covers then needs a contiguous copy of the
+     * whole file on top of that (issue #129). Emitting each entry as it is produced keeps at most
+     * [BACKUP_ENTRY_IN_FLIGHT] covers resident at once, whatever the library size.
+     *
+     * @param emit consumes each entry; it returns before the next entry is produced.
+     */
+    suspend fun writeEntries(
+        mangas: List<Manga>,
+        options: BackupOptions,
+        emit: suspend (BackupManga) -> Unit,
+    ) {
+        if (mangas.isEmpty()) return
+
+        val semaphore = Semaphore(4)
+        streamInInputOrder(
+            items = mangas,
+            maxInFlight = BACKUP_ENTRY_IN_FLIGHT,
+            workContext = AppDispatchersHolder.get().backgroundOps,
+            produce = { manga ->
+                semaphore.withPermit {
+                    backupManga(manga, options)
+                }
+            },
+            emit = emit,
+        )
     }
 
     private suspend fun backupManga(manga: Manga, options: BackupOptions): BackupManga {

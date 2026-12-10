@@ -19,6 +19,12 @@
       "text": "Issue #130 (port mihonapp/mihon#48): the link is an upstream Bato extension-support request closed as not planned, not a PR or patch. Needs the intended Bato implementation/reference and confirmation that a new built-in or delegated source is wanted before implementation.",
       "completed": false,
       "createdAt": 1796527668937
+    },
+    {
+      "id": "25781a70-bbec-4608-99d0-3c6c4653d75a",
+      "text": "Native engine parity defect (found in the adversarial review): libarchive rewrites backslash-only ZIP entry names ('dir\\file.jpg' -> 'dir/file.jpg'), the Rust engine keeps names verbatim by spec, so a preindexed ArchiveReader cannot open such entries: getInputStream returns null and the '!!' in LocalSource.updateCover (source-local/LocalSource.kt:665,668) and ArchivePageLoader (app/.../loader/ArchivePageLoader.kt:38,64,74,85) throws NPE. Reproduced on the project's own fixture engine/rust/tests/fixtures/backslash_name.zip against libarchive 3.8.1 (the app bundles me.zhanghai.android.libarchive:1.1.6); the rewrite fires when the LOCAL header's version-needed-to-extract high byte is 0, which is the normal case. The native preindex must reproduce libarchive's naming rules, or be refused for such archives. Reachable today through LocalSource.updateCover; latent for the page loader until the preindex reaches it.",
+      "completed": false,
+      "createdAt": 1796773802138
     }
   ]
 }

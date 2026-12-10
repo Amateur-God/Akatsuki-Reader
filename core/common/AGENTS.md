@@ -144,5 +144,9 @@ pins decode parallelism to one worker, which is the real reason the cap exists.
 ## Conventions
 
 - No Android framework dependencies except `Context`
-- `InMemoryPreferenceStore` for tests/previews
+- `InMemoryPreferenceStore` for tests/previews. It creates a fresh preference accessor on every
+  `getString`/`getLong`/etc. call, so a value written through one accessor is not visible through a
+  later accessor of the same key. Tests that read and write through a preferences wrapper must cache
+  the accessor instances (or supply a small caching store) rather than assuming the production
+  `AndroidPreferenceStore` behavior.
 - Fork markers: `// KMK -->` for Komikku additions

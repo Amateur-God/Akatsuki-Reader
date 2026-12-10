@@ -109,13 +109,17 @@ class BackupCreator(
                 }
             }
             // KMK <--
-            val backupManga =
-                backupMangas(mangaToBackup, options)
 
-            val backup = Backup(
-                backupManga = backupManga,
+            // The sources come from the entries that are written, and they are field 101 - after
+            // the entries - so collecting them up front from the same library list gives the same
+            // answer as reading them off the finished entries, without holding the finished
+            // entries to do it (#129).
+            val backupSources =
+                if (options.libraryEntries) sourcesBackupCreator.fromLibrary(mangaToBackup) else emptyList()
+            val backupWithoutManga = Backup(
+                backupManga = emptyList(),
                 backupCategories = backupCategories(options),
-                backupSources = backupSources(backupManga),
+                backupSources = backupSources,
                 backupPreferences = backupAppPreferences(options),
                 backupExtensionStores = backupExtensionStores(options),
                 backupSourcePreferences = backupSourcePreferences(options),
@@ -129,11 +133,7 @@ class BackupCreator(
                 // KMK <--
             )
 
-            val byteArray = parser.encodeToByteArray(Backup.serializer(), backup)
-            if (byteArray.isEmpty()) {
-                throw IllegalStateException(context.stringResource(MR.strings.empty_backup_error))
-            }
-
+            var bytesWritten = 0L
             file.openOutputStream()
                 .also {
                     // Force overwrite old file, including providers that opened in append mode.
@@ -142,9 +142,29 @@ class BackupCreator(
                         position(0L)
                     }
                 }
-                .sink().gzip().buffer().use {
-                    it.write(byteArray)
+                .sink().gzip().buffer().use { compressed ->
+                    val write = BackupStreamWrite(compressed)
+                    // One entry at a time, encoded and written as it is produced, so the largest
+                    // allocation the backup asks for is one entry rather than one array the size
+                    // of the whole file. The byte stream is the same either way: the entries are
+                    // the repeated records of field 1 and everything else follows them.
+                    if (options.libraryEntries) {
+                        mangaBackupCreator.writeEntries(mangaToBackup, options) { entry ->
+                            bytesWritten += write.writeEntry(
+                                parser.encodeToByteArray(BackupManga.serializer(), entry),
+                            )
+                        }
+                    }
+                    bytesWritten += write.writeRest(
+                        parser.encodeToByteArray(Backup.serializer(), backupWithoutManga),
+                    )
                 }
+            // Every field of the message encoded to nothing. This is the emptiness the whole
+            // message used to refuse before it wrote anything; checked here because only now is
+            // the encoding known, and the incomplete output is removed either way.
+            if (bytesWritten == 0L) {
+                throw IllegalStateException(context.stringResource(MR.strings.empty_backup_error))
+            }
             if (file.length() == 0L) {
                 throw IOException("Backup output is empty; no backup was created")
             }
@@ -158,37 +178,16 @@ class BackupCreator(
             }
 
             return fileUri.toString()
+        } catch (e: OutOfMemoryError) {
+            // The one failure this path is likely to meet on a large library with custom covers.
+            // Report it through the same route as any other failure so the half-written output
+            // is removed; leaving it behind is the 0 KB backup this fix exists to prevent. Every
+            // other error is left to propagate.
+            logcat(LogPriority.ERROR, e)
+            failIncompleteBackup(file, BackupFailurePolicy.reportedFailure(e))
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e)
-            val outputFile = file
-            if (outputFile != null) {
-                val removed = try {
-                    outputFile.delete()
-                } catch (cleanupError: Exception) {
-                    logcat(LogPriority.ERROR, cleanupError) { "Failed to remove incomplete backup output" }
-                    false
-                }
-                if (!removed) {
-                    val outputStillExists = try {
-                        outputFile.exists()
-                    } catch (cleanupError: Exception) {
-                        logcat(LogPriority.ERROR, cleanupError) { "Failed to verify incomplete backup removal" }
-                        true
-                    }
-                    if (outputStillExists) {
-                        val outputLocation = try {
-                            outputFile.uri.toString()
-                        } catch (_: Exception) {
-                            "<unknown output location>"
-                        }
-                        throw IOException(
-                            "Backup creation failed and incomplete output could not be removed: $outputLocation",
-                            e,
-                        )
-                    }
-                }
-            }
-            throw e
+            failIncompleteBackup(file, e)
         }
     }
 
@@ -248,6 +247,31 @@ class BackupCreator(
         return feedBackupCreator()
     }
     // KMK <--
+
+    /**
+     * Remove the half-written output, if there is one, and report [reported] to the caller.
+     *
+     * Never returns - the caller asked for a failure and this hands it one. If the output cannot
+     * be removed or checked, the caller hears about that instead of the original failure, because
+     * an incomplete file left on disk is the part the user cannot see. The three storage operations
+     * are adapted to the file here and the decision is [removeIncompleteBackupOutput]'s, so it can
+     * be asserted without a document provider.
+     */
+    private fun failIncompleteBackup(file: UniFile?, reported: Throwable): Nothing {
+        val cleanup = file?.let { output ->
+            removeIncompleteBackupOutput(
+                delete = output::delete,
+                exists = output::exists,
+                location = { output.uri.toString() },
+            )
+        } ?: IncompleteOutputCleanup.Gone
+
+        if (cleanup is IncompleteOutputCleanup.StillPresent) {
+            logcat(LogPriority.ERROR) { "Incomplete backup output was not removed: ${cleanup.reason}" }
+        }
+
+        throw incompleteOutputFailure(cleanup, reported)
+    }
 
     companion object {
         private const val MAX_AUTO_BACKUPS: Int = 4

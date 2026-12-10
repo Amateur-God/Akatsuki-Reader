@@ -63,6 +63,7 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
              -o -name 'NovelNavigation.kt' -o -name 'NovelReaderTheme.kt' -o -name 'NovelBaseUrl.kt' -o -name 'NovelMarkup.kt' \
              -o -name 'NovelContinuous.kt' -o -name 'NovelInline.kt' -o -name 'NovelInlineCache.kt' \
              -o -name 'NovelPageLayout.kt' -o -name 'PageTurnAnimation.kt' \
+             -o -name 'NovelTurnPolicy.kt' -o -name 'NovelPageGeometry.kt' \
              -o -name 'NovelPlainText.kt' -o -name 'NovelStatusLine.kt' -o -name 'NovelChapterPage.kt' \
              -o -name 'NovelAutoScroll.kt' \
         2>/dev/null | sort -u
@@ -294,7 +295,7 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
     # native/** is excluded (JNI, Bitmap, probe), as are the store/sched files that need Android
     # types; those are covered by check.sh.
     UPSCALE_CP=""
-    if [ "$NAME" = "UpscaleSpineHarness" ]; then
+    if [ "$NAME" = "UpscaleSpineHarness" ] || [ "$NAME" = "UpscaleContinuousPathHarness" ]; then
         while IFS= read -r f; do SOURCES+=("$f"); done < <(
             find "$REPO_ROOT/upscale/src/main/kotlin/upscale/core" \
                  "$REPO_ROOT/upscale/src/main/kotlin/upscale/identity" \
@@ -483,6 +484,7 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
     # dependency additions stay scoped to the harness that needs them instead of raising the cost
     # of every other one-second check.
     FEATURE_CP=""
+    SERIALIZATION_CP=""
     if [ "$NAME" = "StorageOverviewHarness" ] || [ "$NAME" = "MangaChapterVisibilityHarness" ]; then
         FEATURE_CP=":$COROUTINES:$(find_jar org.jetbrains.kotlinx kotlinx-serialization-json-jvm):$(find_jar org.jetbrains.kotlinx kotlinx-serialization-core-jvm)"
     fi
@@ -511,8 +513,39 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
     if [ "$NAME" = "LogFilePolicyHarness" ]; then
         SOURCES+=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/crash/CrashLogFilePolicy.kt")
     fi
+    if [ "$NAME" = "CrashDiagnosticsHarness" ]; then
+        SOURCES+=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/crash/CrashDeviceDiagnostics.kt")
+    fi
+    if [ "$NAME" = "SpreadLifecycleHarness" ]; then
+        SOURCES+=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webgpu/WebGpuSpreadLifecycle.kt")
+    fi
     if [ "$NAME" = "CustomCoverBackupHarness" ]; then
         SOURCES+=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/data/backup/create/creators/CustomCoverBackup.kt")
+    fi
+    # Issue #129: the backup write that died asking the heap for one array the size of the whole
+    # library. Links the real framing (BackupStreamWrite), the real bounded-ordered entry stream
+    # (BackupEntryStream) and - crucially - the real reader (BackupReader), so the bytes the writer
+    # frames are walked by the code that reads backups on the device. No serialization plugin is
+    # needed: the harness supplies the encoded payloads itself and asserts the framing, which is
+    # the part that had to change.
+    if [ "$NAME" = "BackupStreamWriteHarness" ]; then
+        SOURCES=(
+            "$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/data/backup/create/BackupStreamWrite.kt"
+            "$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/data/backup/create/BackupEntryStream.kt"
+            "$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/data/backup/create/BackupOutputCleanup.kt"
+            "$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/data/backup/BackupReader.kt"
+            # BackupReader's decode of an entry and of the metadata goes through the generated
+            # serializers, which need the domain model tree and the serialization plugin. The stub
+            # carries the field numbers the reader walks so its framing and ceilings run here; the
+            # Gradle test against the real models is the seam for the encode/decode half. It lives
+            # beside the harness rather than in ../stubs so `check.sh` - which compiles every stub
+            # against whatever file it is pointed at - does not resolve the real backup models to
+            # this one.
+            "$HARNESS_DIR/BackupModelStub.kt"
+        )
+        # runBlocking/yield drive the bounded entry stream, so the coroutines jar rides along: it is
+        # needed on the compile classpath for the suspend signatures and on the runtime one.
+        SERIALIZATION_CP=":$(find_jar org.jetbrains.kotlinx kotlinx-serialization-core-jvm):$(find_jar org.jetbrains.kotlinx kotlinx-serialization-protobuf-jvm):$(find_jar com.squareup.okio okio-jvm):$COROUTINES"
     fi
     if [ "$NAME" = "ImportCoverHarness" ]; then
         SOURCES+=("$REPO_ROOT/app/src/main/java/mihon/feature/libraryimport/domain/ImportCoverEnrichment.kt")
@@ -545,6 +578,36 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
         RUN_CP=":$JSON_JAR:$CORE_JAR"
     fi
 
+    # The upscale manifest harness reads the real app/src/main/assets/upscale_models.json through
+    # the JSON tree API and compiles the real spec type (UpscaleModels.kt) to assert the padding /
+    # border-crop contract. No generated serializers are involved, so only the runtime jars ride.
+    UPSCALE_MODEL_CP=""
+    if [ "$NAME" = "UpscaleManifestHarness" ]; then
+        JSON_JAR=$(find_jar org.jetbrains.kotlinx kotlinx-serialization-json-jvm)
+        CORE_JAR=$(find_jar org.jetbrains.kotlinx kotlinx-serialization-core-jvm)
+        SOURCES+=("$REPO_ROOT/upscale/src/main/kotlin/upscale/model/UpscaleModels.kt")
+        UPSCALE_MODEL_CP=":$JSON_JAR:$CORE_JAR"
+    fi
+
+    # The serialization compiler plugin. Only this harness needs it: the backup reader decodes an
+    # entry through the generated serializer, so the stub model classes it links against need the
+    # plugin to produce one. Everything else here compiles against the runtime jars alone.
+    # The plugin is version-locked to the compiler: the Gradle cache carries 2.3.21 and 2.4.10 for
+    # it but 2.4.20 for the compiler, and a mismatched pair fails inside codegen with an opaque
+    # "unable to transform declaration". So the pinned compiler comes out of the same collection.
+    PLUGIN_ARGS=()
+    if [ "$NAME" = "BackupStreamWriteHarness" ]; then
+        PLUGIN_VERSION="2.4.10"
+        PLUGIN=$(find "$CACHE/org.jetbrains.kotlin/kotlin-serialization-compiler-plugin-embeddable/$PLUGIN_VERSION" \
+            -name '*.jar' 2>/dev/null | grep -vE -- '-(sources|javadoc)\.jar$' | sort -V | tail -1)
+        [ -n "$PLUGIN" ] || die "serialization compiler plugin $PLUGIN_VERSION is not in the Gradle cache"
+        PINNED_COMPILER=$(find "$CACHE/org.jetbrains.kotlin/kotlin-compiler-embeddable/$PLUGIN_VERSION" \
+            -name '*.jar' 2>/dev/null | grep -vE -- '-(sources|javadoc)\.jar$' | sort -V | tail -1)
+        [ -n "$PINNED_COMPILER" ] || die "kotlin-compiler-embeddable $PLUGIN_VERSION is not in the Gradle cache"
+        PLUGIN_ARGS=(-Xplugin="$PLUGIN")
+        COMPILER_CP="$PINNED_COMPILER:$STDLIB:$REFLECT:$COROUTINES:$ANNOTATIONS"
+    fi
+
     # The in-app updater's version math: the real interactor plus the model and service interface
     # it is built from. Metro's @Inject marker is compile-only (annotations are erased), and
     # runBlocking drives the suspend entry point. This is the code that decides whether a stable
@@ -569,7 +632,7 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
     # A hard compile error must fail the run, not fall through to "class not found".
     # Annotations on the compile classpath: kotlinc 2.4 codegen emits nullability annotations.
     if ! java -cp "$COMPILER_CP" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
-            -no-stdlib -nowarn -cp "$STDLIB:$ANNOTATIONS$KXML_CP$MTL_CP$UPSCALE_CP$BLACKLIST_CP$RELEASE_CP$FEATURE_CP" -d "$OUT/classes" "${SOURCES[@]}" "${OPF_SOURCES[@]}" "$MAIN" 2>&1 \
+            -no-stdlib -nowarn "${PLUGIN_ARGS[@]}" -cp "$STDLIB:$ANNOTATIONS$KXML_CP$MTL_CP$UPSCALE_CP$BLACKLIST_CP$RELEASE_CP$FEATURE_CP$SERIALIZATION_CP$UPSCALE_MODEL_CP" -d "$OUT/classes" "${SOURCES[@]}" "${OPF_SOURCES[@]}" "$MAIN" 2>&1 \
             | grep -E 'error:' | grep -vE 'unresolved reference'; then
         :
     else
@@ -580,7 +643,7 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
     fi
 
     # Kotlin file-facade class for a top-level main() is the file name plus "Kt".
-    if java -cp "$OUT/classes:$STDLIB:$ANNOTATIONS$KXML_CP$MTL_CP$UPSCALE_CP$RUN_CP$RELEASE_CP$FEATURE_CP" "${NAME}Kt" 2> "$OUT/run.err"; then
+    if java -cp "$OUT/classes:$STDLIB:$ANNOTATIONS$KXML_CP$MTL_CP$UPSCALE_CP$RUN_CP$RELEASE_CP$FEATURE_CP$SERIALIZATION_CP$UPSCALE_MODEL_CP" "${NAME}Kt" 2> "$OUT/run.err"; then
         RAN=$((RAN + 1))
     else
         # A runtime crash must name the crash: everything above succeeds and passes silently

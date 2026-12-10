@@ -46,7 +46,7 @@ class CrashLogUtil(
                 val report = eu.kanade.tachiyomi.crash.CrashReport.from(
                     throwable = exception ?: Throwable("Manual dump"),
                     thread = Thread.currentThread(),
-                    debugInfo = getDebugInfo(),
+                    debugInfo = eu.kanade.tachiyomi.crash.CrashDiagnostics.freshDebugInfo(context),
                     extensionsInfo = getExtensionsInfo(),
                 )
                 val previous = eu.kanade.tachiyomi.crash.CrashDiagnostics

@@ -36,6 +36,7 @@ import eu.kanade.tachiyomi.data.backup.BackupFileValidator
 import eu.kanade.tachiyomi.data.backup.restore.BackupRestoreJob
 import eu.kanade.tachiyomi.data.backup.restore.RestoreOptions
 import eu.kanade.tachiyomi.util.system.DeviceUtil
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.update
 import mihon.core.navigation.util.LocalBackStack
 import mihon.core.viewmodel.StateViewModel
@@ -199,9 +200,9 @@ class RestoreBackupViewModel(
     }
 
     init {
-        // KMK --> Validation decodes the whole backup file, which for a large library is a
-        // multi-hundred-megabyte read plus a protobuf parse; doing it here ran on the thread
-        // that draws the screen and froze it until the decode answered. The screen model scope
+        // KMK --> Validation walks the whole backup file entry by entry; doing it here would
+        // run on the thread that draws the screen and freeze it until the walk answered. The
+        // screen model scope
         // cancels the work if the screen goes away first; the state publishes when it finishes.
         viewModelScope.launchIO {
             validate(uri.toUri())
@@ -225,9 +226,12 @@ class RestoreBackupViewModel(
         )
     }
 
-    private fun validate(uri: Uri) {
+    private suspend fun validate(uri: Uri) {
         val results = try {
             BackupFileValidator(context).validate(uri)
+        } catch (e: CancellationException) {
+            // The screen went away mid-validation: that is not a corrupt backup.
+            throw e
         } catch (e: Exception) {
             setError(
                 error = InvalidRestore(uri, e.message.toString()),

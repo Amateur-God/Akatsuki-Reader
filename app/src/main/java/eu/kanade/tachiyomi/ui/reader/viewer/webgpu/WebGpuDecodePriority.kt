@@ -1,6 +1,9 @@
 // KMK -->
 package eu.kanade.tachiyomi.ui.reader.viewer.webgpu
 
+/** Decoded pages need no demand bookkeeping or retry lookups on the per-frame render path. */
+internal fun renderDemandWorkNeeded(isDecoded: Boolean): Boolean = !isDecoded
+
 // What the decode worker owes a page, as a pure function over the facts that decide it.
 //
 // The policy used to live inline in `WebGpuViewer.decodePriorityOf`, reachable only through a live

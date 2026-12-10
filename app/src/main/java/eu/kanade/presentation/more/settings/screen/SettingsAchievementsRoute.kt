@@ -3,8 +3,8 @@ package eu.kanade.presentation.more.settings.screen
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -34,6 +34,7 @@ import eu.kanade.presentation.library.components.tierAnimatedBackground
 import eu.kanade.presentation.more.settings.Preference
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -199,7 +200,16 @@ data object SettingsAchievementsRoute : NavKey, SearchableRoute {
         val unlockedIds by prefs.unlockedAchievements().collectAsState()
         val unlockedSet = rememberUnlockedSet(unlockedIds)
         val animationsEnabled by prefs.animationsEnabled().collectAsState()
-        val all = remember { Achievements.all }
+        val rotatingPoolActive = remember {
+            runCatching { globalAppGraph.rotatingAchievementPool.getAllActive() }.getOrDefault(emptyList())
+        }
+        val activeIds = remember(rotatingPoolActive) { rotatingPoolActive.mapTo(mutableSetOf()) { it.id } }
+        val all = remember(activeIds) {
+            orderActiveAchievementsFirst(Achievements.all, activeIds) { it.id }
+        }
+        // Each pair is a separate PreferenceScreen LazyColumn item. The old single FlowRow composed
+        // and animated the entire catalogue before the first frame, including every off-screen card.
+        val rows = remember(all) { achievementGridRows(all) }
         var animationsReady by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) {
             delay(300)
@@ -209,22 +219,17 @@ data object SettingsAchievementsRoute : NavKey, SearchableRoute {
 
         return Preference.PreferenceGroup(
             title = stringResource(KMR.strings.achievements_all_title),
-            preferenceItems = persistentListOf(
+            preferenceItems = rows.map { row ->
                 Preference.PreferenceItem.CustomPreference(
                     title = "",
                     content = {
-                        // A plain FlowRow, not a LazyVerticalGrid: this page already scrolls as a
-                        // settings list, and an 800dp inner scroller meant two scrolling surfaces
-                        // fighting each other plus a fixed band of empty space on small screens.
-                        FlowRow(
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            maxItemsInEachRow = 2,
+                                .padding(horizontal = 12.dp, vertical = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            all.forEach { ach ->
+                            row.forEach { ach ->
                                 val isUnlocked = ach.id in unlockedSet
                                 val display = remember(ach, isUnlocked) {
                                     ach.copy(unlockedAt = if (isUnlocked) 1L else null)
@@ -239,10 +244,11 @@ data object SettingsAchievementsRoute : NavKey, SearchableRoute {
                                     )
                                 }
                             }
+                            if (row.size == 1) Spacer(modifier = Modifier.weight(1f))
                         }
                     },
-                ),
-            ),
+                )
+            }.toPersistentList(),
         )
     }
 

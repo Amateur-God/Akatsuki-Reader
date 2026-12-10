@@ -143,6 +143,17 @@ or replace one another's `cf_clearance`, reopening the visible Cloudflare popup 
 (issue #121). `LibraryUpdateHarness` pins the scheduling contract without Gradle, and
 `LibraryUpdateSchedulerTest` covers it in the unit-test suite.
 
+## Global search and achievements
+
+- Global search gives each source request a 30-second deadline through `requestGlobalSearchPage`.
+  A timed-out or broken extension becomes an error row instead of remaining `Loading` forever;
+  successful sources still publish independently. `GlobalSearchRequestTest` pins the deadline.
+- The Settings achievements catalogue splits cards into independent two-card `CustomPreference`
+  rows. `PreferenceScreen`'s outer `LazyColumn` then composes only visible rows; never replace this
+  with one `FlowRow` containing the whole catalogue, which also starts every off-screen animation.
+  The active daily/weekly draw is ordered first with `orderActiveAchievementsFirst`, and
+  `RotatingAchievementPoolTest` verifies epoch redraws and same-period stability.
+
 ## Dependency injection
 
 Primary: **Metro** (`dev.zacsweers.metro`). `AppGraph` (`mihon/app/di/AppGraph.kt`) exposes typed accessors; resolve via `context.appGraph.x`, `globalAppGraph.x` (non-Context classes), or constructor `@Inject`. ViewModels: `@AssistedInject` + nested `@AssistedFactory` (`@ContributesIntoMap(AppScope)`), resolved with `viewModels<T> { graph.viewModelFactory }`. New bindings go through `@Inject` constructors / `AppBindings` — **not** Injekt.
@@ -200,6 +211,13 @@ Modular preferences with automatic UI wiring — full guide:
 ## Backup & restore
 
 Code in `eu.kanade.tachiyomi.data.backup.{create,restore}`:
+- Creation **streams too** (issue #129): `BackupStreamWrite` frames one field-1 entry at a time and
+  `streamInInputOrder` bounds production to eight entries, so custom covers never accumulate into a
+  library-sized `Backup` or encoded byte array. `BackupFileValidator.validate` is suspend and uses
+  `decodeMetadata` plus `decodeEntries(...).collectTrackerSyncIds()` rather than `decode(uri)`;
+  otherwise validation recreates the same OOM after the write. `BackupCreator` catches OOM separately,
+  removes incomplete output on creation or validation failure, and reports it as an `IOException` with
+  the original cause. Restore validation runs through `launchIO` and rethrows `CancellationException`.
 - A restore **streams the file**: `BackupDecoder.decodeMetadata` walks the entries by length to
   count them and hands back everything else, and `decodeEntries(uri, include)` yields one
   `BackupManga` at a time, skipping rejected ones by length (`BackupReader.kt` walks the protobuf
@@ -237,6 +255,16 @@ Code in `eu.kanade.tachiyomi.data.backup.{create,restore}`:
   merged entries**: `restoreEntries` clears the buffer in its `finally`, so a merged chunk
   written with a partial buffer still pending used to silently drop the tail of the library
   (everything when `entries.size % 250 != 0`) and stop the progress bar short of 100%.
+
+## Database maintenance and recovery
+
+- `DatabaseMaintenanceManager` never restores, renames, deletes or raw-copies the live database.
+  A corrupt startup check opens `DatabaseRecoveryActivity`; accepting writes a pending marker and
+  quits, and `App.onCreate` calls `restoreRequestedDatabase` before the graph can open SQLDelight.
+  Do not move that restore behind a live driver or delete `-wal`/`-shm` while it is open.
+- Rolling backups and `prepareSnapshot` use `VACUUM INTO` on the app's existing driver. SQLite
+  produces the consistent snapshot; a WAL checkpoint followed by `File.copyTo` is not equivalent
+  because later commits can race the copy. `DatabaseExporter` deletes the private snapshot afterward.
 
 ## Local download deletion (KMK)
 

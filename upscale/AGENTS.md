@@ -20,15 +20,37 @@ backends it drives.
 
 ## Rules
 
+- **Models whose network crops a border need `padding >= borderCrop`.** Real-CUGAN (up2x/up3x
+  denoise) and the waifu2x upresnet emit `scale*N − 2*scale*crop` per tile (measured: `out =
+  2·in − 72` for the 2x models, `3·in − 84` for realcugan-3x; realesrgan anime is exact). The
+  tile loop feeds `tile + 2*padding`, so padding below the crop makes every tile come back
+  smaller than `core * scale` and compositing fails for the whole page — that was issue #155
+  ("inference returned nothing", every page). `UpscaleModelSpec.requiredBorderPadding` carries
+  the crop (input px/side); `UpscaleModelManager` rejects manifests that violate it, and
+  `scripts/kotlinc-check/run-harness.sh UpscaleManifestHarness` pins the shipped manifest.
+  When adding or bumping a model, re-measure by running the real net and set `padding` from
+  the measurement — never from intuition.
+- **ONNX external-data files must download under the filename embedded in the `.onnx`.**
+  ORT resolves the data path relative to the model file; the app used to store
+  `<name>.onnx.data` while the graph referenced the upstream filename, so the two ONNX models
+  with external data could never open. The manifest now mirrors the embedded names
+  (`realcugan-2x-denoise2x.onnx(.data)`, `realesrgan-anime-fast.onnx(.data)`). A fixed-shape
+  ONNX (e.g. waifu2x's 90×90 export) cannot serve the tiler and must not be shipped as an
+  artifact. Harness-pinned.
 - **The spine never reads a pref store or an Android class.** `UpscaleConfig` + resolver
   lambdas in, plan out; that is what makes the policy assertable offline
-  (`scripts/kotlinc-check/run-harness.sh UpscaleSpineHarness`, 46 assertions).
+  (`scripts/kotlinc-check/run-harness.sh UpscaleSpineHarness`, 48 assertions).
 - **Plans are chains, not choices.** `plan()` returns every step that MAY serve the page
   (e.g. VULKAN→NPU→CPU→Simple); the executor records demotions and falls through. Never
   collapse to one step at plan time — availability is per-session and racy.
 - **`RENDER_TILE` backends are display quality, not page pipelines.** The WebGPU ArtCNN
   sampler registers via `UpscaleGpuBridge` (settings/status see it) but byte plans never
   include it; `UpscaleController.useGpuTileSampler()` is the only consultation point.
+- **Native inference failures are diagnosable from logcat.** The JNI bridge logs tile geometry
+  and the failing stage (`extractor.input` / `extract` / composite) with tag `HouriUpscaler`, and
+  the ORT session logs shape mismatches and the required vs. actual tile output; the Kotlin side
+  logs the JNI result code. If a page still fails, those lines name the stage — do not add silent
+  `return null`s back.
 - **MTL is decoupled by design.** `UpscalePreferences` has no `TranslationPreferences`
   dependency and no MTL gate; the per-manga toggle on MangaScreen shows whenever the global
   switch is on. Do not reintroduce the gate.

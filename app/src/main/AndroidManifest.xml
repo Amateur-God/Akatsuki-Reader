@@ -274,6 +274,12 @@
             android:exported="false"
             android:process=":error_handler" />
 
+        <!-- KMK: corruption recovery is confirmed here and applied before the next process opens the DB -->
+        <activity
+            android:name=".data.database.DatabaseRecoveryActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Tachiyomi" />
+
         <activity
             android:name=".ui.deeplink.DeepLinkActivity"
             android:exported="true"

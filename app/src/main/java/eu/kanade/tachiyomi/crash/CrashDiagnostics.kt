@@ -34,6 +34,14 @@ object CrashDiagnostics {
         }
     }
 
+    /**
+     * Re-read crash-time state instead of reusing the startup log's RAM/heap/time/process snapshot.
+     * Static build facts are cheap; keeping the fresh result also refreshes the ordinary cache.
+     */
+    fun freshDebugInfo(context: Context): String = synchronized(this) {
+        computeDebugInfo(context).also { cachedDebugInfo = it }
+    }
+
     /** Extension health section, or null when everything is fine. */
     fun extensionsInfo(): String? {
         cachedExtensionsInfo?.let { return it }
@@ -101,6 +109,14 @@ object CrashDiagnostics {
         } catch (_: Exception) {
             "Orientation: unknown"
         }
+        val nativeDeviceInfo = runCatching {
+            CrashDeviceDiagnostics(
+                board = android.os.Build.BOARD,
+                supportedAbis = android.os.Build.SUPPORTED_ABIS.toList(),
+                nativeHeapAllocatedBytes = android.os.Debug.getNativeHeapAllocatedSize(),
+                nativeHeapFreeBytes = android.os.Debug.getNativeHeapFreeSize(),
+            )
+        }.getOrElse { CrashDeviceDiagnostics() }.render()
         return """
             App ID: ${eu.kanade.tachiyomi.BuildConfig.APPLICATION_ID}
             App version: ${eu.kanade.tachiyomi.BuildConfig.VERSION_NAME} (${eu.kanade.tachiyomi.BuildConfig.COMMIT_SHA}, ${eu.kanade.tachiyomi.BuildConfig.VERSION_CODE}, ${eu.kanade.tachiyomi.BuildConfig.BUILD_TIME})
@@ -110,6 +126,7 @@ object CrashDiagnostics {
             Device manufacturer: ${android.os.Build.MANUFACTURER}
             Device name: ${android.os.Build.DEVICE} (${android.os.Build.PRODUCT})
             Device model: ${android.os.Build.MODEL}
+            $nativeDeviceInfo
             WebView: ${WebViewUtil.getVersion(context)}
             Current time: ${Instant.now()}
             $memInfo

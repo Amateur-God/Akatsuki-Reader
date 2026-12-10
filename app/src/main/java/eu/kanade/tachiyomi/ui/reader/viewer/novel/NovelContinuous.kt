@@ -209,6 +209,31 @@ $MEASURE_CHAPTER_PAGE
     """
 
     /**
+     * Answers the page-count question once, right now, for whatever section the reader is over.
+     *
+     * The settled reporter ([PAGE_STATUS_SCRIPT]) installs its own listeners once and answers
+     * nothing to a second evaluation — its re-install guard is the whole point of it. So a host
+     * that has just been *asked* for the count (the reader switched the Page count chip on in the
+     * Reading appearance tab, mid-document, after the settled report had already fired) has nothing
+     * to call. This is that call: the same measurement, published through the same epoch-guarded
+     * receiver, without installing anything.
+     *
+     * Returns the measured total so the host can log what the document actually said — a section
+     * that has not laid out yet answers 0, which reads as "nothing measured yet" rather than as a
+     * document that believes it has no pages.
+     */
+    const val PUBLISH_CHAPTER_PAGE: String = """
+        (function(){
+          if (!window.KmkChapterPage) return 0;
+$MEASURE_CHAPTER_PAGE
+          var page = measureChapterPage();
+          if (!page) return 0;
+          window.KmkChapterPage.onContinuous(window.KmkEpoch || 0, page.pf, page.n);
+          return page.n;
+        })()
+    """
+
+    /**
      * Appends one section's [html] as the segment at [position].
      *
      * `innerHTML` on a detached element on purpose: content inserted that way does not execute

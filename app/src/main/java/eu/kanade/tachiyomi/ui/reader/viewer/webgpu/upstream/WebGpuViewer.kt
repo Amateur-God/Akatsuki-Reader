@@ -591,7 +591,7 @@ open class WebGpuViewer(
         // KMK <--
         toRemove.state = PageState.IDLE
         // Through the pin: a decode that swapped this page's image leaves its spread unguarded.
-        (toRemove as? ViewerReaderPage)?.spreadPage?.let(::cleanupImage)
+        (toRemove as? ViewerReaderPage)?.let { replaceSpreadPage(it, null) }
         cleanupImage(toRemove.imagePage)
         return true
     }
@@ -600,7 +600,9 @@ open class WebGpuViewer(
     /** Re-pair existing decoded images after the transient spread-shift action; no re-decode. */
     internal fun refreshSpreadPairing() {
         synchronized(lock) {
-            pageCache.values.forEach { (it as? ViewerReaderPage)?.spreadPage = null }
+            pageCache.values.forEach {
+                (it as? ViewerReaderPage)?.let { page -> replaceSpreadPage(page, null) }
+            }
         }
         viewerState.invalidate()
     }
@@ -628,7 +630,7 @@ open class WebGpuViewer(
                 pageCache.remove(pageKey(page))
                 decodeQueue.remove(page)
                 page.state = PageState.IDLE
-                page.spreadPage?.let(::cleanupImage)
+                replaceSpreadPage(page, null)
                 cleanupImage(page.imagePage)
                 val action = recoveredPageAction(wasCurrent = currentPage === page, requeue = requeue)
                 if (action.installReplacement) {
@@ -958,7 +960,7 @@ open class WebGpuViewer(
         // KMK <--
 
         if (page.spreadPosition == SpreadPosition.SINGLE) {
-            page.spreadPage = null
+            replaceSpreadPage(page, null)
             return imagePage
         }
 
@@ -987,7 +989,7 @@ open class WebGpuViewer(
         // keeps animating independently via its own already-running frame loop - no copying of
         // animation state needed. The other slot is simply null when there's no partner (yet).
         val spread = ImagePage.ImageSpread(left, right)
-        page.spreadPage = spread
+        replaceSpreadPage(page, spread)
         // KMK --> Reviewed Hyoukan compatibility hook; see FEATURE_LEDGER.md.
         maybeScheduleSpreadHeightMatch(page, spread, spreadPartner(page))
         // KMK <--
@@ -2355,6 +2357,8 @@ open class WebGpuViewer(
         synchronized(lock) {
             val cachedPage = findInCache(pageKey(page)) ?: return
             if (cachedPage is ViewerReaderPage) {
+                // KMK --> Decoded render fetches need no demand tracking or retry lookups.
+                if (!renderDemandWorkNeeded(cachedPage.isDecoded)) return
                 // KMK --> Render demand tracks genuine absence and cannot immediately undo GIVE_UP.
                 if (prioritize) noteFeatureDemand(cachedPage)
                 if (featureDecodeRetryAllowed(cachedPage)) queueForDecode(cachedPage, prioritize)

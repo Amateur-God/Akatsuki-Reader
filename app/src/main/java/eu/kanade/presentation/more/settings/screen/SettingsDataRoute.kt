@@ -603,7 +603,7 @@ data object SettingsDataRoute : NavKey, SearchableRoute {
                 // branch-lambda alternative, and `when` subjects have no implicit `it`.
                 when (val result = databaseExporter.export(uri)) {
                     DatabaseExporter.Result.Success -> context.toast(KMR.strings.database_export_success)
-                    // The checkpoint is what keeps recent writes out of the exported file, so
+                    // A failed VACUUM INTO means there is no consistent snapshot to export, so
                     // refusing is the only honest outcome here.
                     DatabaseExporter.Result.SnapshotUnavailable ->
                         context.toast(KMR.strings.database_export_checkpoint_failed)

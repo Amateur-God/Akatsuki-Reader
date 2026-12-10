@@ -38,7 +38,7 @@
         "upstream": "app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webgpu/WebGpuViewer.kt",
         "local": "app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webgpu/upstream/WebGpuViewer.kt",
         "baseSha256": "ffed60646da7ea14875ee74c196fbb86fdd3f7d1e50e44d96fadbf40bdab3f8e",
-        "overlaySha256": "0cffa02ad21e076d768e061999f9f9f7cb56b8658b49ce614dcffa13e8fa9786"
+        "overlaySha256": "800b389ad3477891ada72ea016ef31557f51e5d7288c800b8c58bb31971139bf"
       },
       {
         "upstream": "app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webgpu/WebGpuViewerContinuous.kt",
@@ -184,7 +184,7 @@
         "upstream": "library/src/main/java/ca/mpreg/webgpuviewer/viewer/ComposePageHost.kt",
         "local": "library/src/main/java/ca/mpreg/webgpuviewer/viewer/ComposePageHost.kt",
         "baseSha256": "c1c749cd6b49a11fc511260e2f79bc0e7f33ee08420fb2ccdd309b31d4235e3c",
-        "overlaySha256": "0441377089f0763dc0f73118a4704507a95e52a920f45f7d5b2b6c00ba064302"
+        "overlaySha256": "7d9f9638a1ecf6e1c7fe6a0b02307da223f179e07049760bace7e655d0104eda"
       },
       {
         "upstream": "library/src/main/java/ca/mpreg/webgpuviewer/viewer/ImagePage.kt",
@@ -208,7 +208,7 @@
         "upstream": "library/src/main/java/ca/mpreg/webgpuviewer/viewer/ImageViewerContinuousState.kt",
         "local": "library/src/main/java/ca/mpreg/webgpuviewer/viewer/ImageViewerContinuousState.kt",
         "baseSha256": "aa60b05a8c51c9cd944b9651cd925b3fa6718534dc003315cbc4f30d38c3427c",
-        "overlaySha256": "7a761e0848869e2744121641f34ff78ae26f68e1bec5db403ebad3ad5777be22"
+        "overlaySha256": "f97c97257c41cc6e4d5d8da532aadea5e5e367c88d75fcd59758812ac63ec128"
       },
       {
         "upstream": "library/src/main/java/ca/mpreg/webgpuviewer/viewer/ImageViewerState.kt",
@@ -246,6 +246,7 @@
       "library/src/main/java/ca/mpreg/webgpuviewer/viewer/ContinuousRenderPassPolicy.kt",
       "library/src/main/java/ca/mpreg/webgpuviewer/viewer/HoldUntilFinalPolicy.kt",
       "library/src/test/kotlin/ca/mpreg/webgpuviewer/renderer/ImageMipPolicyTest.kt",
+      "library/src/test/kotlin/ca/mpreg/webgpuviewer/renderer/SurfaceRecoveryPolicyTest.kt",
       "library/src/test/kotlin/ca/mpreg/webgpuviewer/renderer/TileCachePolicyTest.kt",
       "library/src/test/kotlin/ca/mpreg/webgpuviewer/viewer/ComposeLiveContentTest.kt",
       "library/src/test/kotlin/ca/mpreg/webgpuviewer/viewer/ContinuousPageSeamTest.kt",

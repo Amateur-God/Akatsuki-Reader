@@ -105,10 +105,10 @@ private fun safeTranslationCleanup(page: ImagePage) {
     runCatching { page.cleanup() }
 }
 
-private fun invalidateTranslationSpreads(page: ViewerReaderPage) {
-    page.spreadPage = null
-    (page.prev as? ViewerReaderPage)?.spreadPage = null
-    (page.next as? ViewerReaderPage)?.spreadPage = null
+private fun WebGpuViewer.invalidateTranslationSpreads(page: ViewerReaderPage) {
+    replaceSpreadPage(page, null)
+    (page.prev as? ViewerReaderPage)?.let { replaceSpreadPage(it, null) }
+    (page.next as? ViewerReaderPage)?.let { replaceSpreadPage(it, null) }
 }
 
 /** Selects the translated image, or the original when compare mode is enabled. */
@@ -125,7 +125,7 @@ internal fun WebGpuViewer.displayTranslationPage(
 }
 
 internal fun WebGpuViewer.applyTranslationCompare() {
-    HyoukanWebGpuRuntime.translationPages(this).forEach(::invalidateTranslationSpreads)
+    HyoukanWebGpuRuntime.translationPages(this).forEach { invalidateTranslationSpreads(it) }
     viewerState.invalidate()
 }
 

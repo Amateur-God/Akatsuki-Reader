@@ -729,6 +729,10 @@
   <string name="database_export_success">Database exported</string>
   <string name="database_export_checkpoint_failed">Export failed: the database could not be snapshotted. Try again with the app idle.</string>
   <string name="database_export_failed">Database export failed</string>
+  <string name="database_recovery_title">Database recovery needed</string>
+  <string name="database_recovery_message">The library database failed its integrity check. Restore %1$s and quit Hyoukan? Reopen it to finish recovery. The current database will be kept as a quarantined copy.</string>
+  <string name="database_recovery_no_backup">The library database failed its integrity check, but no database backup is available. Nothing has been changed.</string>
+  <string name="database_recovery_restore_quit">Restore and quit</string>
   <string name="library_interop">Library interoperability</string>
   <string name="library_interop_summary">Import from and export to Kototoro, Usagi and Aniyomi. Off by default; turning it on adds those formats to library import and shows the two export actions.</string>
   <string name="library_interop_export_kototoro">Export to Kototoro</string>

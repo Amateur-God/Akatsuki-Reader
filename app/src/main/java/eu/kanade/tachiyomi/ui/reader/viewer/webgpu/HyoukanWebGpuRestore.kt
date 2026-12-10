@@ -5,6 +5,7 @@ import ca.mpreg.webgpuviewer.viewer.ImageViewerContinuousState
 import ca.mpreg.webgpuviewer.viewer.ImageViewerContinuousState.ContinuousPosition
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.model.ViewerChapters
+import eu.kanade.tachiyomi.ui.reader.shouldPersistReadingPosition
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -166,6 +167,9 @@ internal fun WebGpuViewer.saveFeaturePosition(
     readerPage: ReaderPage? = null,
     force: Boolean = false,
 ) {
+    // The database guard alone cannot cover this independent SharedPreferences store. Skipping the
+    // write preserves the pre-incognito anchor, which is where the next ordinary open must resume.
+    if (!shouldPersistReadingPosition(activity.viewModel.incognitoMode)) return
     val current = currentPage as? ViewerReaderPage ?: return
     val restore = restoreState(this)
     if (isContinuous) {

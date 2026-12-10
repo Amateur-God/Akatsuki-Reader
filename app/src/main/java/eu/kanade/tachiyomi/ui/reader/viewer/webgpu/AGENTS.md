@@ -86,8 +86,10 @@ The width is the resolved content column, not always the full surface; live Comp
 GPU capture both use `continuousPageScaleAtZoom1(contentWidth, page.width)` and derive their left
 edge from that same content width, so side-padded columns stay centered instead of snapping left.
 Continuous `ProgressPage` sets `ImagePage.Compose.usesLiveWindow`: `ComposePageHost` places it directly
-on every moving frame and skips bitmap capture/texture upload entirely. Ordinary Compose pages retain
-stillness handover and snapshots. `docTopOf` walks backward as well as forward so live loaders above
+on every moving frame. It captures a snapshot fallback through warmup and until the first post-warmup
+`dispatchDraw` really draws the child; only then does it drop scratch and skip further capture/upload.
+A missed window pass therefore cannot leave the surface with no loading pixels. Ordinary Compose pages
+retain stillness handover and snapshots. `docTopOf` walks backward as well as forward so live loaders above
 the anchor keep their placement. `ComposeLiveContentHarness` and renderer `ComposeLiveContentTest`
 pin the live/captured split; `LoadingPolicyHarness` and `ContinuousScaleHarness` cover geometry and
 icon/easing/progress policy. An Auto continuous placeholder starts at 0x0 and is excluded from the
@@ -140,6 +142,13 @@ dropped from 1,300 validations to 98, without weakening eviction recovery. `Cont
 and `RelativePageWalkTest` pin the counts, eviction recovery, large-jump retention and anchor
 invalidation.
 
+Derived spreads are non-owning views over the cached source pages; never clean their child images
+from `ImageSpread.cleanup`. When a spread is replaced, invalidated, or cleared, use
+`replaceSpreadPage`: it installs the new reference and sends the old spread through pin-safe cleanup,
+so `TileRenderer` drops its old `PageTiles` instead of retaining abandoned tile resources. The source
+pages still own and clean their images. `SpreadLifecycleHarness` and `WebGpuSpreadLifecycleTest` cover
+replacement ordering, identity no-ops, and clearing.
+
 Normal residency is Mihon's pinned-transition-aware cache. Other on-screen pages and LOADING/DECODING
 pages are protected alongside current/keep/pinned pages, including when a neighbour-walk gap forces the
 fallback victim. Memory eviction uses the same protected rules and an estimated RGBA+mip byte cost;
@@ -180,6 +189,9 @@ A device-loss callback or observed native loss marks the old device unavailable,
 `DeviceLossSignal` and notifies listeners. Adapter instances are never reused; recovery requests a
 new adapter/device and pumps process events before deferred teardown. `reinit` is the pre-viewer
 probe; the swapchain ladder is surface → device → fresh instance → park, with bounded backoff.
+A lost device's `GPUSurface` is abandoned without calling `close()`: native Dawn can crash inside
+that call after loss. `closeSurfaceForRecovery` retains the healthy close path and the lost-device
+gate; `SurfaceRecoveryHarness` and renderer `SurfaceRecoveryPolicyTest` cover both branches.
 
 Generation-aware pipelines need **no** `resetForDeviceRebuild` methods. The actual reset set is
 transition snapshot textures/deferred views and the font family cache; transition/text samplers use
@@ -249,9 +261,13 @@ stored fine-grained page index selects the shell as well as its scroll offset, w
 the fallback for missing/stale anchors. A user scroll, chapter change, explicit seek or teardown wins.
 Continuous restore uses v60's `ContinuousPosition`; paged restore clamps zoom and horizontal pan to the
 live page. Saves resolve the actual read-through page (including chapter edges), are coalesced by
-`ReadingPositionSaveGate`, and are skipped while a restore is pending. Explicit jumps, Activity stop
-and destroy force the final write through the throttle. `WebGpuRestoreHarness`,
-`WebGpuRestorePolicyTest` and `ReadingPositionSaveGateTest` cover these rules.
+`ReadingPositionSaveGate`, and are skipped while a restore is pending **or incognito is active**. The
+incognito guard lives in `saveFeaturePosition`, because this separate SharedPreferences store would
+otherwise bypass `ReaderViewModel`'s database guard and resume a later ordinary session at the
+private session's position. Leaving the old record untouched deliberately restores the pre-incognito
+anchor. Explicit jumps, Activity stop and destroy force the final write through the throttle.
+`WebGpuRestoreHarness`, `WebGpuRestorePolicyTest`, `WebGpuIncognitoPolicyTest` and
+`ReadingPositionSaveGateTest` cover these rules.
 
 Continuous progress has two clocks: the current anchor owns chapter transitions, while read-through
 owns ordinary intra-chapter progress. `WebGpuContinuousProgress` reports the anchor immediately when
@@ -358,8 +374,11 @@ transitive source closure from the whole WebGPU package and its reader/loader/se
 seeds. Its self-test rejects the audited `ReaderError`, `launchOrToast`, `mihon.icons.*` and stale
 member-import failure classes. It does not type-check Android/Compose, external artifacts or member
 signatures, and narrowly allowlists generated resources/SQLDelight/Metro names; it is not a Gradle
-substitute. A timed-out harness command is not a failed assertion: rerun it with a larger timeout
-and report the actual result separately.
+substitute. Its `code_only` lexer cannot follow nested quoted strings inside a Kotlin string
+template: hoist substitutions such as `path.replace("'", "''")` into a local `val`, or declarations
+after that point disappear from the index and produce a false unresolved-import report. A timed-out
+harness command is not a failed assertion: rerun it with a larger timeout and report the actual
+result separately.
 
 ## App unit tests
 
@@ -382,7 +401,7 @@ nested class through a type alias - so `PageKey.Reader` does not compile.
 | HTML/empty page error | `PageBytesValidator` verdict and the page's source response; do not debug native decoder first |
 | Same corrupt page returns after retry | `requerySuspectPage` budget and segment+parent eviction; `retryPage` alone can reuse bad cache bytes |
 | Loading page/icon regression | `LoadingPolicyHarness`, `ComposeLiveContentHarness`: continuous loaders use the live window, never bitmap capture |
-| Black loading screen until the decoded page pops in | `ComposeLiveContentHarness`: an Auto 0x0 loader must invalidate on its first measurement or the live window is never discovered |
+| Black loading screen until the decoded page pops in | `ComposeLiveContentHarness`: an Auto 0x0 loader must invalidate on its first measurement, and live chrome must retain a snapshot fallback until a post-warmup window draw proves presentation |
 | Loading UI frozen on its first frame with Hold until final | `HoldUntilFinalHarness`: Loading is live; only repeated Fast content may be held |
 | Cache-disabled/PowerVR viewer construction crash | `ImageViewerStateConstructionHarness`; `dirty`/`renderWake` must precede the tile renderer's synchronous invalidation |
 | A fling jumps pages/chapters while placeholders load | `ContinuousPageWalkHarness`; zero/invalid content height must stop the forward walk at that page's top with no carried delta |

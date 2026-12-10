@@ -377,22 +377,34 @@ class UpscaleModelManager(
             val manifest = json.decodeFromString<UpscaleManifest>(raw)
             manifestVersionValue = manifest.version
             require(manifest.models.size in 1..MAX_MANIFEST_MODELS)
-            val valid = manifest.models.filter(::validSpec)
-            require(valid.size == manifest.models.size)
+            val invalid = manifest.models.mapNotNull { spec -> specViolation(spec)?.let { "${spec.id}: $it" } }
+            require(invalid.isEmpty()) { "invalid model(s): ${invalid.joinToString()}" }
             manifestError = null
-            valid
+            manifest.models
         }.getOrElse {
             manifestError = "Invalid upscaler model manifest: ${it.message ?: "unknown error"}"
             emptyList()
         }
     }
 
-    private fun validSpec(spec: UpscaleModelSpec): Boolean {
-        if (spec.id.isBlank() || spec.id.length > 96 || spec.family.isBlank() || spec.label.isBlank()) return false
-        if (spec.nativeScale !in 1..4 || spec.tileSize !in 32..512 || spec.padding !in 0..64) return false
-        if (spec.artifacts.isEmpty() || spec.artifacts.size > 8) return false
-        if (spec.artifacts.any { !validArtifact(it) }) return false
-        return formatsFor(spec).isNotEmpty()
+    private fun specViolation(spec: UpscaleModelSpec): String? {
+        if (spec.id.isBlank() || spec.id.length > 96 || spec.family.isBlank() || spec.label.isBlank()) {
+            return "blank or oversized id/family/label"
+        }
+        if (spec.nativeScale !in 1..4 || spec.tileSize !in 32..512 || spec.padding !in 0..64) {
+            return "nativeScale/tileSize/padding out of range (nativeScale=${spec.nativeScale}, " +
+                "tileSize=${spec.tileSize}, padding=${spec.padding})"
+        }
+        // A model whose network crops a border answers a tile with fewer than scale*core pixels,
+        // so inference can never produce a compositable tile no matter how many times it runs.
+        if (!spec.hasSufficientPadding) {
+            return "padding ${spec.padding} is below the ${spec.requiredBorderPadding}px border crop " +
+                "this model's network needs"
+        }
+        if (spec.artifacts.isEmpty() || spec.artifacts.size > 8) return "artifact count out of range"
+        if (spec.artifacts.any { !validArtifact(it) }) return "artifact invalid (format, name, size or sha256)"
+        if (formatsFor(spec).isEmpty()) return "no usable artifact format"
+        return null
     }
 
     private fun validArtifact(artifact: UpscaleArtifact): Boolean {

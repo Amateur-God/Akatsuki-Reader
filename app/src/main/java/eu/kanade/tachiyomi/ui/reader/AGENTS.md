@@ -104,6 +104,18 @@ sizes the column box, and exposes a *normalised* position where forward is alway
 right-to-left and scrolls toward **negative** offsets. The host never learns the sign, only
 `pagedForwardIsLeft` for the tap zones and swipe direction.
 
+**A paged turn's verdict is `NovelTurnPolicy.pagedTurnVerdict`.** `m:0` is an edge verdict
+(`Verdict.Document`) and turns the document; `m:1` is `Verdict.Page`; a `null`, blank, malformed or
+unreachable reply is `Verdict.Reboot`, **not** a silent no-op. Recovery re-runs the bridge's
+idempotent `setup(columns)`, which re-measures, re-publishes `screens`, preserves the reader's
+fraction and returns the document to a turnable state; a captured page-turn snapshot is recycled on
+every outcome. `KmkPaged` registers its `resettle` listeners (resize; `document.fonts.ready`)
+*before* its first measurement attempt and `measure()` — not `setup` — sets `ready`, so a document
+that measured too early recovers on any later resize, late font, host `setup` or host-initiated
+re-turn; `resettle` re-publishes `screens`. One-screen sections answer `m:0` on both edges;
+chapter/section boundaries are `Verdict.Document`, which calls `advanceDocument` / `retreatDocument`.
+Both taps and horizontal flings reach `step` → `stepPaged`. `EpubTurnRecoveryHarness` pins this.
+
 Everything the continuous layer does is inert in a paged document: no probe (nothing scrolls for
 it to watch), no appends (a reflowed column box would renumber the reader's page), no stuck-edge
 tracking. Position arrives from the turns themselves; read-ahead warms the next document's markup
@@ -395,6 +407,11 @@ fits entirely in one viewport reports fraction **1**, not 0, in the continuous p
 bridges: it is already fully visible, and the final short section must not leave whole-book progress at
 `(lastIndex / documentCount)` forever. `DocumentHarness` pins all three script answers.
 
+**Incognito does not write the independent position store.** `persistPosition` checks the shared
+`shouldPersistReadingPosition` before its threshold and `novelPrefs.setPosition`, so the old document
+and character anchor survive the private session. WebGPU's independent store uses the same guard.
+`NovelIncognitoPositionTest` and `WebGpuIncognitoPolicyTest` pin both sides.
+
 **The top progress indicator is whole-entry and read-only.** `NovelWebViewer.bookProgressPercent`
 feeds `NovelBookProgressIndicator` in `ReaderAppBars`, outside the animated controls so it remains
 visible in both menu states. It is a separate value from `scrollFraction`, which is still only the
@@ -420,6 +437,19 @@ so the partial last page is reachable. The existing `f` remains unchanged for po
 and Page count both enabled, the line reads `Chapter 43 (1/11)`;
 the new enum field is appended so stored field ordinals remain compatible, and all status-line
 placement/visibility defaults stay opt-in.
+
+Switching the **Page count** field on obliges a republish. `NovelWebViewer.pageCountJob` watches
+`statusFieldsPref`, and only an absent→present change of the Page field
+(`NovelPageGeometry.republishOnFieldChange`; no other field change, no re-trigger while it is
+already on, no request when it is switched off) calls `republishChapterPage`, which re-asks the
+document already laid out: `NovelContinuous.PUBLISH_CHAPTER_PAGE` (one-shot; reuses
+`measureChapterPage`, publishes `pf`/`n`, publishes nothing when the section has not laid out, no
+new listeners) in continuous mode, `KmkPaged.setup(columns)` in paged and double. Document side
+carries `window.KmkEpoch`; host side re-checks `documentRequest`. `NovelPageGeometry.pageCountOf`
+is the one value rule (`1/11`, `5/11`, `11/11`, single-screen `1/1`, `current/total`, nothing
+before measurement, nothing invented); `NovelPageGeometry.republishFor` picks the re-ask per
+layout. `PAGE_STATUS_SCRIPT`, reflow triggers, `onPaged`, `scrollFraction` and `renderDocument`'s
+reset are unchanged.
 
 **The viewer subscribes to `NovelTypographyPreferences.changes()` itself.** Read once at construction
 so the first document is never painted unstyled, then observed for the rest of its life — otherwise the

@@ -63,7 +63,7 @@ class GlobalExceptionHandler private constructor(
                 val report = CrashReport.from(
                     throwable = exception,
                     thread = thread,
-                    debugInfo = runCatching { CrashDiagnostics.debugInfo(applicationContext) }
+                    debugInfo = runCatching { CrashDiagnostics.freshDebugInfo(applicationContext) }
                         .getOrDefault("debugInfo unavailable"),
                     extensionsInfo = runCatching { CrashDiagnostics.extensionsInfo() }
                         .getOrNull(),

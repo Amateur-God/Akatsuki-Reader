@@ -1,14 +1,14 @@
-# Houri build requirements — on-device LLM runtime (`:llamatik-native`)
+# Hyoukan build requirements — on-device LLM runtime (`:llamatik-native`)
 
-Requirements for building the GGUF on-device LLM runtime that Houri's MTL feature uses.
+Requirements for building the GGUF on-device LLM runtime that Hyoukan's MTL feature uses.
 This is the `PineappleTwilight/Llamatik-extended` fork of
 [ferranpons/Llamatik](https://github.com/ferranpons/Llamatik); the module that consumes it
-lives in the Houri repo at `llamatik-native/`.
+lives in the Hyoukan repo at `llamatik-native/`.
 
 > Upstream llamatik's published `com.llamatik:library` AAR is **CPU-only** — its
 > `jni/<abi>/` ships `libggml-cpu.so` and no GPU backend, so its `gpuLayers` parameter
 > offloads nothing. Upstream supports `-DGGML_VULKAN=ON`; their CI just never passes it.
-> Houri therefore builds the JNI layer from source instead.
+> Hyoukan therefore builds the JNI layer from source instead.
 
 ---
 
@@ -44,7 +44,7 @@ cross-compiling autotools/meson/pkg-config dependencies and is not needed here.
 
 ## 2. GPU offload (Vulkan) — **on by default**
 
-Houri ships full AI, not a CPU-only subset, so the Vulkan backend is compiled unless you
+Hyoukan ships full AI, not a CPU-only subset, so the Vulkan backend is compiled unless you
 opt out. On a machine with no Vulkan toolchain either install the packages in §3 or build
 with `-Pmtl.gpuOffload=false`.
 

@@ -12,6 +12,8 @@ files moved. See .github/scripts/release_notes.py.
 
 ### Improve
 
+- Completed the **Hyoukan** rebrand across the app, APK downloads, GitHub releases, Discord announcements, and repository links, and slightly reduced the Frozen Book artwork inside Android icons for better visual balance. Existing installs and beta updates retain their compatibility identifiers
+
 ### Fix
 
 - Fixed EPUB pages becoming unresponsive after the paged layout measured too early or returned no answer: recovery listeners now attach before measurement, failed layouts retry instead of swallowing later taps and swipes, and section-edge turns still work

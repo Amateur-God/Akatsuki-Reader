@@ -222,7 +222,7 @@ class WebhookNotifier(
                             }
                         }
                         putJsonObject("footer") {
-                            put("text", "Houri v${BuildConfig.VERSION_NAME}")
+                            put("text", "Hyoukan v${BuildConfig.VERSION_NAME}")
                         }
                         // KMK <--
                     },

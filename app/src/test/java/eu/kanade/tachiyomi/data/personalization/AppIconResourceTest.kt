@@ -60,7 +60,7 @@ class AppIconResourceTest {
     }
 
     @Test
-    fun `frozen book vectors share their optical vertical offset`() {
+    fun `frozen book vectors share their optical centering and scale`() {
         val vectors = listOf(
             "app/src/main/res/drawable/ic_launcher_foreground.xml",
             "app/src/main/res/drawable/ic_launcher_foreground_paper.xml",
@@ -73,17 +73,20 @@ class AppIconResourceTest {
 
         vectors.forEach { path ->
             val groups = readXml(projectFile(path)).getElementsByTagName("group").asElements()
-            groups.single().attribute("android:translateY") shouldBe "1.5"
+            val artwork = groups.single()
+            artwork.attribute("android:translateY") shouldBe "1.5"
+            artwork.attribute("android:scaleX") shouldBe "0.88"
+            artwork.attribute("android:scaleY") shouldBe "0.88"
         }
     }
 
     @Test
-    fun `repository vector shares the launcher optical vertical offset`() {
+    fun `repository vector shares the launcher optical centering and scale`() {
         val svg = readXml(projectFile(".github/readme-images/hyoukan-icon.svg"))
         val artwork = svg.getElementsByTagName("g").asElements().first()
 
         artwork.attribute("transform") shouldBe
-            "translate(0 1.5) translate(54 54) scale(0.93) translate(-54 -54)"
+            "translate(0 1.5) translate(54 54) scale(0.88) translate(-54 -54)"
     }
 
     @Test
@@ -93,7 +96,7 @@ class AppIconResourceTest {
             .associate { it.attribute("name") to it.textContent }
 
         labels["pref_app_icon_default"] shouldBe "Glacier"
-        labels["pref_app_icon_legacy"] shouldBe "Houri (legacy)"
+        labels["pref_app_icon_legacy"] shouldBe "Hyoukan (legacy)"
     }
 
     private fun manifestAliases(): List<Element> = readXml(projectFile("app/src/main/AndroidManifest.xml"))

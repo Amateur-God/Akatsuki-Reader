@@ -39,7 +39,7 @@ MAX_FIELDS = 12
 FIELD_VALUE_BUDGET = 1000
 ITEM_CLIP = 200
 
-USER_AGENT = "Houri-TODO-Notifier/1.1 (GitHub Actions; +https://github.com/PineappleTwilight/komikku-pineapple)"
+USER_AGENT = "Hyoukan-TODO-Notifier/1.1 (GitHub Actions; +https://github.com/PineappleTwilight/hyoukan)"
 
 MAX_ATTEMPTS = 4
 BASE_BACKOFF = 2
@@ -347,11 +347,11 @@ def build_embed(
         "color": color,
         "description": description,
         "fields": fields,
-        "footer": {"text": f"{repo} @ {sha} • {summary}", "icon_url": "https://raw.githubusercontent.com/PineappleTwilight/komikku-pineapple/master/.github/readme-images/app-icon.png"},
+        "footer": {"text": f"{repo} @ {sha} • {summary}", "icon_url": "https://raw.githubusercontent.com/PineappleTwilight/hyoukan/master/.github/readme-images/app-icon.png"},
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
     # thumbnail for recognizability
-    embed["thumbnail"] = {"url": "https://raw.githubusercontent.com/PineappleTwilight/komikku-pineapple/master/.github/readme-images/app-icon.png"}
+    embed["thumbnail"] = {"url": "https://raw.githubusercontent.com/PineappleTwilight/hyoukan/master/.github/readme-images/app-icon.png"}
     if author_url:
         embed["author"] = {"name": author, "url": author_url}
     return embed
@@ -394,7 +394,7 @@ def post_with_retry(webhook: str, payload: dict) -> None:
 
 def send(embed: dict) -> None:
     webhook = os.environ.get("DISCORD_WEBHOOK_URL", "").strip()
-    payload = {"username": "Houri TODO", "avatar_url": "https://raw.githubusercontent.com/PineappleTwilight/komikku-pineapple/master/.github/readme-images/app-icon.png", "embeds": [embed]}
+    payload = {"username": "Hyoukan TODO", "avatar_url": "https://raw.githubusercontent.com/PineappleTwilight/hyoukan/master/.github/readme-images/app-icon.png", "embeds": [embed]}
     if not webhook:
         print("DISCORD_WEBHOOK_URL not set - dry run. Payload:")
         print(json.dumps(payload, indent=2))

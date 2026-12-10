@@ -217,8 +217,8 @@ class CloudLlmProvider(
                 .post(body)
                 .header("Authorization", "Bearer ${s.apiKey}")
                 .header("Content-Type", "application/json")
-                .header("HTTP-Referer", "https://github.com/PineappleTwilight/komikku-pineapple")
-                .header("X-Title", "Houri")
+                .header("HTTP-Referer", "https://github.com/PineappleTwilight/hyoukan")
+                .header("X-Title", "Hyoukan")
                 .build()
             return executeWithRetry(req, "OpenRouter") { txt -> parseOpenRouterResponse(txt) }
         }

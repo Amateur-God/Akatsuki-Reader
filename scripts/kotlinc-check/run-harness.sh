@@ -128,6 +128,10 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
     if [ "$NAME" = "LocalChapterDirHarness" ]; then
         SOURCES=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/data/download/LocalChapterDirNames.kt")
     fi
+    # E-Hentai profile recreation removes both current and legacy app-owned names.
+    if [ "$NAME" = "EHProfileNameHarness" ]; then
+        SOURCES=("$REPO_ROOT/app/src/main/java/exh/uconfig/EHProfileName.kt")
+    fi
     # EhTagTranslation Markdown parsing is pure and feeds the display-only tag translation store.
     if [ "$NAME" = "EhTagTranslationHarness" ]; then
         SOURCES=("$REPO_ROOT/app/src/main/java/exh/eh/EhTagTranslationParser.kt")

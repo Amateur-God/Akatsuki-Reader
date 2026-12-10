@@ -622,7 +622,7 @@ data object SettingsDataRoute : NavKey, SearchableRoute {
                 categories = categories,
                 onConfirm = { options ->
                     exportOptions = options
-                    saveFileLauncher.launch("houri_library.csv")
+                    saveFileLauncher.launch("hyoukan_library.csv")
                 },
                 onDismissRequest = { showDialog = false },
             )

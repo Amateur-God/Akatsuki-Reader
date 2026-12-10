@@ -8,12 +8,12 @@
 *A new approach to Komikku.*
 
 [![Discord](https://img.shields.io/discord/1540509997719355545.svg?label=&labelColor=6A7EC2&color=7389D8&logo=discord&logoColor=FFFFFF)](https://discord.gg/JcQZYvCbYH)
-[![CI](https://img.shields.io/github/actions/workflow/status/PineappleTwilight/komikku-pineapple/build_push.yml?labelColor=27303D&label=CI)](https://github.com/PineappleTwilight/komikku-pineapple/actions/workflows/build_push.yml)
-[![License: Apache-2.0](https://img.shields.io/github/license/PineappleTwilight/komikku-pineapple?labelColor=27303D&color=0877d2)](/LICENSE)
+[![CI](https://img.shields.io/github/actions/workflow/status/PineappleTwilight/hyoukan/build_push.yml?labelColor=27303D&label=CI)](https://github.com/PineappleTwilight/hyoukan/actions/workflows/build_push.yml)
+[![License: Apache-2.0](https://img.shields.io/github/license/PineappleTwilight/hyoukan?labelColor=27303D&color=0877d2)](/LICENSE)
 
 ## Download
 
-[![Stable](https://img.shields.io/github/release/PineappleTwilight/komikku-pineapple.svg?maxAge=3600&label=Stable&labelColor=06599d&color=043b69)](https://github.com/PineappleTwilight/komikku-pineapple/releases/latest)
+[![Stable](https://img.shields.io/github/release/PineappleTwilight/hyoukan.svg?maxAge=3600&label=Stable&labelColor=06599d&color=043b69)](https://github.com/PineappleTwilight/hyoukan/releases/latest)
 
 *Requires Android 8.0 or higher.*
 
@@ -29,7 +29,7 @@ A free, open source, and bleeding edge manga & novel reader, forked from Komikku
 ## Features
 
 ### Hyoukan's unique features:
-- Pineapple-themed UI and branding (adaptive icon with monochrome variant).
+- Frozen Book branding with adaptive and monochrome launcher icons.
 - **A full EPUB & novel reader** — open `.epub` files as *books*, not image strips: the publisher's own typography survives (drop caps, ruby annotations, vertical writing, tables), illustrations, stylesheets and embedded fonts are carried inside the page itself so they always render, and DRM-locked books are detected and refused instead of shown as garbage. Handles both EPUB 2 (`toc.ncx`) and EPUB 3 (`nav.xhtml`) contents, declares the charset from the file itself (Shift_JIS/EUC-JP books are not mojibake), and resolves percent-encoded and non-ASCII file names.
 - **Books live in the manga library** — an `.epub` dropped into any library folder opens as a novel. Entries are auto-detected as BOOK or COMIC from the file's own content, art-book imports keep the comic reader, and a per-entry "Render as book / Render as comic" choice survives library updates; extensions can declare their entry types through a new optional API. A book's real title, author(s), description and declared cover land in the library.
 - **Continuous book reading** — a book scrolls like the continuous manga viewer: the next section flows in before you reach the end, the previous one flows back in above you when you scroll up, and pushing past the very end of a book moves to the next volume.
@@ -142,7 +142,7 @@ Pull requests are welcome. For major changes, please open an issue first to disc
 
 <details><summary>Issues</summary>
 
-1. **Before reporting a new issue, take a look at the [changelog](https://github.com/PineappleTwilight/komikku-pineapple/releases) and the already opened [issues](https://github.com/PineappleTwilight/komikku-pineapple/issues).**
+1. **Before reporting a new issue, take a look at the [changelog](https://github.com/PineappleTwilight/hyoukan/releases) and the already opened [issues](https://github.com/PineappleTwilight/hyoukan/issues).**
 2. If you are unsure, ask here: [![Discord](https://img.shields.io/discord/1540509997719355545.svg?label=&labelColor=6A7EC2&color=7389D8&logo=discord&logoColor=FFFFFF)](https://discord.gg/JcQZYvCbYH)
 
 </details>
@@ -157,7 +157,7 @@ Pull requests are welcome. For major changes, please open an issue first to disc
 * If it could be device-dependent, try reproducing on another device (if possible)
 * Don't group unrelated requests into one issue
 
-Use the [issue forms](https://github.com/PineappleTwilight/komikku-pineapple/issues/new/choose) to submit a bug.
+Use the [issue forms](https://github.com/PineappleTwilight/hyoukan/issues/new/choose) to submit a bug.
 
 </details>
 
@@ -183,8 +183,8 @@ See [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md).
 
 Thank you to all the people who have contributed!
 
-<a href="https://github.com/PineappleTwilight/komikku-pineapple/graphs/contributors">
-    <img src="https://contrib.rocks/image?repo=PineappleTwilight/komikku-pineapple" alt="Hyoukan contributors" title="Hyoukan contributors" width="800"/>
+<a href="https://github.com/PineappleTwilight/hyoukan/graphs/contributors">
+    <img src="https://contrib.rocks/image?repo=PineappleTwilight/hyoukan" alt="Hyoukan contributors" title="Hyoukan contributors" width="800"/>
 </a>
 
 ### Disclaimer

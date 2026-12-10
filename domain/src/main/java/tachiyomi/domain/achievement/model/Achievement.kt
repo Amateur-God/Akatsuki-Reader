@@ -86,7 +86,7 @@ object Achievements {
             a("five_hundred", "Marathon", "Read 500 chapters organically", AchievementTier.GOLD, AchievementCategory.READING, icon = "🏃"),
             a("thousand", "Legend", "Read 1000 chapters organically", AchievementTier.PLATINUM, AchievementCategory.READING, icon = "👑"),
             a("two_thousand", "Mythic", "Read 2000 chapters", AchievementTier.LEGENDARY, AchievementCategory.READING, icon = "🐉"),
-            a("five_thousand", "Houri Legend", "Read 5000 chapters organically", AchievementTier.LEGENDARY, AchievementCategory.READING, icon = "🌟"),
+            a("five_thousand", "Hyoukan Legend", "Read 5000 chapters organically", AchievementTier.LEGENDARY, AchievementCategory.READING, icon = "🌟"),
             a("ten_thousand", "Ink Drinker", "Read 10,000 chapters", AchievementTier.MYTHIC, AchievementCategory.READING, icon = "🩸"),
             // reading streaks & tempo
             a("streak_3", "Three Day Run", "Read 3 days in a row", AchievementTier.BRONZE, AchievementCategory.READING, icon = "🔥"),
@@ -135,7 +135,7 @@ object Achievements {
             a("library_100", "Archivist", "Add 100 manga to library", AchievementTier.GOLD, AchievementCategory.LIBRARY, icon = "🏛️"),
             a("library_250", "Hoarder", "Add 250 manga to library", AchievementTier.PLATINUM, AchievementCategory.LIBRARY, icon = "🏚️"),
             a("library_500", "Infinite Shelves", "Add 500 manga to library", AchievementTier.LEGENDARY, AchievementCategory.LIBRARY, icon = "♾️"),
-            a("library_1000", "Houri Akashic", "Add 1000 manga to library", AchievementTier.MYTHIC, AchievementCategory.LIBRARY, icon = "🌌"),
+            a("library_1000", "Hyoukan Akashic", "Add 1000 manga to library", AchievementTier.MYTHIC, AchievementCategory.LIBRARY, icon = "🌌"),
             a("category_master", "Organizer", "Create 5 categories", AchievementTier.SILVER, AchievementCategory.EXPLORATION, icon = "🗂️"),
             a("category_ten", "Mega Organizer", "Create 10 categories", AchievementTier.GOLD, AchievementCategory.LIBRARY, icon = "🗃️"),
             a("subcategory_creator", "Nester", "Create a subcategory", AchievementTier.BRONZE, AchievementCategory.LIBRARY, icon = "📁"),
@@ -278,7 +278,7 @@ object Achievements {
             a("rotating_daily_extra_11", "Lunch Break Daily", "Read at lunch today", AchievementTier.BRONZE, AchievementCategory.ROTATING, isRotating = true, icon = "🍱"),
             a("rotating_weekly_extra_10", "Manga Marathon Weekly", "Read a 50+ chapter series this week", AchievementTier.GOLD, AchievementCategory.ROTATING, isRotating = true, icon = "🏔️"),
             // === SECRET ACHIEVEMENTS ===
-            a("secret_houri", "Houri Hour", "Open the app at 03:33", AchievementTier.BRONZE, AchievementCategory.EXPLORATION, isSecret = true, icon = "🕒"),
+            a("secret_houri", "Hyoukan Hour", "Open the app at 03:33", AchievementTier.BRONZE, AchievementCategory.EXPLORATION, isSecret = true, icon = "🕒"),
             a("secret_konami", "Konami Scholar", "Enter the Konami code in settings", AchievementTier.SILVER, AchievementCategory.EXPLORATION, isSecret = true, icon = "🎮"),
             a("secret_uwu", "UwU", "Set the app language to something cursed 10 times", AchievementTier.BRONZE, AchievementCategory.SOCIAL, isSecret = true, icon = "😳"),
             a("secret_pillow", "Pillow Talk", "Trigger the moan 50 times", AchievementTier.GOLD, AchievementCategory.SOCIAL, isSecret = true, icon = "🛏️"),
@@ -301,7 +301,7 @@ object Achievements {
             a("secret_anki", "Anki Overlord", "Export 100 vocabulary words from translations", AchievementTier.GOLD, AchievementCategory.TRANSLATION, isSecret = true, icon = "🧠", requiresMtl = true),
             a("secret_all_secret", "Secret Hunter", "Unlock 10 secret achievements", AchievementTier.PLATINUM, AchievementCategory.SOCIAL, isSecret = true, icon = "🕵️"),
             a("secret_platinum_club", "Platinum Club", "Unlock every PLATINUM achievement", AchievementTier.LEGENDARY, AchievementCategory.SOCIAL, isSecret = true, icon = "🏆"),
-            a("secret_100_percent", "Houri 100%", "Unlock all non-secret achievements", AchievementTier.MYTHIC, AchievementCategory.SOCIAL, isSecret = true, icon = "🌟"),
+            a("secret_100_percent", "Hyoukan 100%", "Unlock all non-secret achievements", AchievementTier.MYTHIC, AchievementCategory.SOCIAL, isSecret = true, icon = "🌟"),
             a("secret_mythic_hoard", "Mythic Hoard", "Unlock 5 MYTHIC achievements", AchievementTier.MYTHIC, AchievementCategory.SOCIAL, isSecret = true, icon = "🐲"),
         )
         if (excludeMtlOnly) list.filterNot { it.requiresMtl } else list

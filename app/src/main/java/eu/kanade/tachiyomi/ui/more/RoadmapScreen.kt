@@ -88,7 +88,7 @@ class RoadmapViewModel : ViewModel() {
     }
 
     private suspend fun fetchTodo(): List<RoadmapItem> {
-        val url = "https://raw.githubusercontent.com/PineappleTwilight/komikku-pineapple/master/TODO.md"
+        val url = "https://raw.githubusercontent.com/PineappleTwilight/hyoukan/master/TODO.md"
         val request = Request.Builder().url(url).get().build()
         globalAppGraph.networkHelper.client.newCall(request).execute().use { resp ->
             if (!resp.isSuccessful) {

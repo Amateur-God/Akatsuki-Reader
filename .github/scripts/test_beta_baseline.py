@@ -22,6 +22,12 @@ class ReleaseNameTest(unittest.TestCase):
 
     def test_current_beta_name_is_parsed(self):
         parsed = baseline.parse_release_name(
+            "Hyoukan beta r12071 (ba05f4f468bfb278571612ad4289fd0279cbfaf5)",
+        )
+        self.assertEqual(parsed, (12071, "ba05f4f468bfb278571612ad4289fd0279cbfaf5"))
+
+    def test_legacy_houri_beta_name_is_parsed(self):
+        parsed = baseline.parse_release_name(
             "Houri beta r12071 (ba05f4f468bfb278571612ad4289fd0279cbfaf5)",
         )
         self.assertEqual(parsed, (12071, "ba05f4f468bfb278571612ad4289fd0279cbfaf5"))

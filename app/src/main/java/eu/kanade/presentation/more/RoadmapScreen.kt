@@ -31,7 +31,7 @@ import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
 
-private const val TODO_URL = "https://github.com/PineappleTwilight/komikku-pineapple/blob/master/TODO.md"
+private const val TODO_URL = "https://github.com/PineappleTwilight/hyoukan/blob/master/TODO.md"
 
 /**
  * "What's coming" screen: fetches the repo's TODO.md and lists the unchecked items

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Announce a freshly published Houri beta in Discord.
+"""Announce a freshly published Hyoukan beta in Discord.
 
 Runs after `publish-beta` in .github/workflows/build_push.yml, so a beta that
 was never published (missing BETA_RELEASE_TOKEN) never pings testers.
@@ -27,7 +27,7 @@ import urllib.request
 from datetime import datetime, timezone
 
 USER_AGENT = (
-    "Houri-Beta-Notifier/1.0 (GitHub Actions; "
+    "Hyoukan-Beta-Notifier/1.0 (GitHub Actions; "
     "+https://github.com/PineappleTwilight/hyoukan)"
 )
 MAX_ATTEMPTS = 4
@@ -122,10 +122,10 @@ def build_payload() -> dict:
 
     download_url = f"https://github.com/{beta_repo}/releases/download/{tag}"
     mtl_links = " · ".join(
-        f"[{label}]({download_url}/Houri-{abi}-{tag}.apk)" for abi, label in ASSET_SUFFIXES
+        f"[{label}]({download_url}/Hyoukan-{abi}-{tag}.apk)" for abi, label in ASSET_SUFFIXES
     )
     nomtl_links = " · ".join(
-        f"[nomtl {abi}]({download_url}/Houri-nomtl-{abi}-{tag}.apk)"
+        f"[nomtl {abi}]({download_url}/Hyoukan-nomtl-{abi}-{tag}.apk)"
         for abi in ("arm64-v8a", "armeabi-v7a")
     )
     downloads_value = (
@@ -141,11 +141,11 @@ def build_payload() -> dict:
     )
 
     embed = {
-        "author": {"name": "Houri Beta", "icon_url": avatar_url},
-        "title": f"🍍 Beta {tag} is ready",
+        "author": {"name": "Hyoukan Beta", "icon_url": avatar_url},
+        "title": f"❄️ Beta {tag} is ready",
         "url": release_url,
         "description": description,
-        "color": 0xF97316,  # houri orange
+        "color": 0x72DDF7,  # Hyoukan crystal blue
         "thumbnail": {"url": avatar_url},
         "fields": [
             {"name": "📥 Downloads", "value": downloads_value, "inline": False},
@@ -159,7 +159,7 @@ def build_payload() -> dict:
     }
 
     return {
-        "username": "Houri Betas",
+        "username": "Hyoukan Betas",
         "avatar_url": avatar_url,
         "content": f"<@&{role_id}> New beta **{tag}** is up for testing!",
         "allowed_mentions": {"parse": [], "roles": [role_id]},

@@ -242,7 +242,7 @@ jobs:
           keyStorePassword: ${{ secrets.KEY_STORE_PASSWORD }}
           keyPassword: ${{ secrets.KEY_PASSWORD }}
 
-      # Beta assets use the same shape as a stable release (Houri-<abi>-<tag>.apk), with the
+      # Beta assets use the same shape as a stable release (Hyoukan-<abi>-<tag>.apk), with the
       # commit-count tag the preview updater compares against. ReleaseServiceImpl finds the
       # matching APK by the "-<abi>-" segment, so every asset has to keep it.
       - name: Rename apk
@@ -251,17 +251,17 @@ jobs:
           set -e
           commit_count=$(git rev-list --count HEAD)
           echo "COMMIT_COUNT=$commit_count" >> $GITHUB_OUTPUT
-          mv app/build/outputs/apk/mtl/preview/app-mtl-arm64-v8a-preview-signed.apk Houri-arm64-v8a-r$commit_count.apk
-          mv app/build/outputs/apk/mtl/preview/app-mtl-armeabi-v7a-preview-signed.apk Houri-armeabi-v7a-r$commit_count.apk
-          mv app/build/outputs/apk/mtl/preview/app-mtl-x86-preview-signed.apk Houri-x86-r$commit_count.apk
-          mv app/build/outputs/apk/mtl/preview/app-mtl-x86_64-preview-signed.apk Houri-x86_64-r$commit_count.apk
-          mv app/build/outputs/apk/nomtl/preview/app-nomtl-arm64-v8a-preview-signed.apk Houri-nomtl-arm64-v8a-r$commit_count.apk
-          mv app/build/outputs/apk/nomtl/preview/app-nomtl-armeabi-v7a-preview-signed.apk Houri-nomtl-armeabi-v7a-r$commit_count.apk
+          mv app/build/outputs/apk/mtl/preview/app-mtl-arm64-v8a-preview-signed.apk Hyoukan-arm64-v8a-r$commit_count.apk
+          mv app/build/outputs/apk/mtl/preview/app-mtl-armeabi-v7a-preview-signed.apk Hyoukan-armeabi-v7a-r$commit_count.apk
+          mv app/build/outputs/apk/mtl/preview/app-mtl-x86-preview-signed.apk Hyoukan-x86-r$commit_count.apk
+          mv app/build/outputs/apk/mtl/preview/app-mtl-x86_64-preview-signed.apk Hyoukan-x86_64-r$commit_count.apk
+          mv app/build/outputs/apk/nomtl/preview/app-nomtl-arm64-v8a-preview-signed.apk Hyoukan-nomtl-arm64-v8a-r$commit_count.apk
+          mv app/build/outputs/apk/nomtl/preview/app-nomtl-armeabi-v7a-preview-signed.apk Hyoukan-nomtl-armeabi-v7a-r$commit_count.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: Houri-preview-r${{ steps.current_commit.outputs.COMMIT_COUNT }}
+          name: Hyoukan-preview-r${{ steps.current_commit.outputs.COMMIT_COUNT }}
           path: ./*.apk
 
       - name: Upload mapping
@@ -329,7 +329,7 @@ jobs:
           PREV_SHA: ${{ steps.baseline.outputs.PREV_SHA }}
         run: |
           set -euo pipefail
-          # The previous beta's source commit, read from its release name ("Houri beta r123
+          # The previous beta's source commit, read from its release name ("Hyoukan beta r123
           # (<sha>)"). The beta repository's own tags point at its own empty commit, so the
           # tag is no guide to what changed; its releases name the app commit they were built
           # from. Empty when the beta repository cannot be read.
@@ -363,9 +363,9 @@ jobs:
             echo "Built from \`master\` at [\`${GITHUB_SHA::9}\`](https://github.com/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA})."
             echo
             echo "##### Which APK?"
-            echo "- \`Houri-arm64-v8a-*\` — standard build with the on-device AI translation (MTL) engine. Pick this if unsure; it suits most modern devices."
-            echo "- \`Houri-armeabi-v7a-*\`, \`Houri-x86_64-*\`, \`Houri-x86-*\` — same MTL build for older ARM or Intel devices."
-            echo "- \`Houri-nomtl-*\` — lightweight builds without the MTL engine: smaller download, but AI translation is unavailable."
+            echo "- \`Hyoukan-arm64-v8a-*\` — standard build with the on-device AI translation (MTL) engine. Pick this if unsure; it suits most modern devices."
+            echo "- \`Hyoukan-armeabi-v7a-*\`, \`Hyoukan-x86_64-*\`, \`Hyoukan-x86-*\` — same MTL build for older ARM or Intel devices."
+            echo "- \`Hyoukan-nomtl-*\` — lightweight builds without the MTL engine: smaller download, but AI translation is unavailable."
           } >> beta_notes.md
 
           # Handed to the Discord notifier. Same file body, so the release and
@@ -439,7 +439,7 @@ jobs:
         if: steps.decision.outputs.PUBLISH == 'true'
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          name: Houri-preview-r${{ needs.build.outputs.commit_count }}
+          name: Hyoukan-preview-r${{ needs.build.outputs.commit_count }}
 
       - name: Create beta release
         id: release
@@ -448,15 +448,15 @@ jobs:
         with:
           repository: PineappleTwilight/houri-beta
           tag_name: r${{ needs.build.outputs.commit_count }}
-          name: Houri beta r${{ needs.build.outputs.commit_count }} (${{ github.sha }})
+          name: Hyoukan beta r${{ needs.build.outputs.commit_count }} (${{ github.sha }})
           body_path: beta_notes.md
           files: |
-            Houri-arm64-v8a-r${{ needs.build.outputs.commit_count }}.apk
-            Houri-armeabi-v7a-r${{ needs.build.outputs.commit_count }}.apk
-            Houri-x86-r${{ needs.build.outputs.commit_count }}.apk
-            Houri-x86_64-r${{ needs.build.outputs.commit_count }}.apk
-            Houri-nomtl-arm64-v8a-r${{ needs.build.outputs.commit_count }}.apk
-            Houri-nomtl-armeabi-v7a-r${{ needs.build.outputs.commit_count }}.apk
+            Hyoukan-arm64-v8a-r${{ needs.build.outputs.commit_count }}.apk
+            Hyoukan-armeabi-v7a-r${{ needs.build.outputs.commit_count }}.apk
+            Hyoukan-x86-r${{ needs.build.outputs.commit_count }}.apk
+            Hyoukan-x86_64-r${{ needs.build.outputs.commit_count }}.apk
+            Hyoukan-nomtl-arm64-v8a-r${{ needs.build.outputs.commit_count }}.apk
+            Hyoukan-nomtl-armeabi-v7a-r${{ needs.build.outputs.commit_count }}.apk
           draft: false
           # Must stay false: the in-app updater reads /releases/latest, and GitHub's "latest"
           # endpoint never returns a prerelease.

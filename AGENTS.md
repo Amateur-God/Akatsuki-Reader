@@ -4,7 +4,7 @@
 **Commit:** 89a39453c
 **Branch:** master
 
-Houri (`applicationId app.houri`) — Android manga reader (min SDK 26, target 36, compile 37, JVM 17 / Kotlin) forked from **Mihon** + **TachiyomiSY**. Stack: Jetpack Compose + Material3, Jetpack Navigation 3 (androidx.navigation3), SQLDelight, Metro DI (+ legacy Injekt bridge).
+Hyoukan (`applicationId app.houri`) — Android manga reader (min SDK 26, target 36, compile 37, JVM 17 / Kotlin) forked from **Mihon** + **TachiyomiSY**. Stack: Jetpack Compose + Material3, Jetpack Navigation 3 (androidx.navigation3), SQLDelight, Metro DI (+ legacy Injekt bridge).
 
 **Scale:** ~2300 files, ~190k lines Kotlin/Java.
 
@@ -299,7 +299,9 @@ arm64/armeabi no-MTL ones), which the in-app updater reads via `AppUpdateChecker
 an unminified beta starts several times slower on low-end devices (issue #78). Publishing needs
 the `BETA_RELEASE_TOKEN` repository secret (a token with release write access to `houri-beta`;
 the default `GITHUB_TOKEN` cannot reach another repository). Without it the job warns and skips
-so master stays green.
+so master stays green. Public release titles and APK filenames use **Hyoukan**; the beta repository
+name and `app.houri` remain compatibility identifiers. `beta_baseline.py` deliberately accepts both
+current `Hyoukan beta` and historical `Houri beta` release names when locating the previous baseline.
 
 **The beta change gate.** A push only earns a release when the app itself changed.
 `.github/scripts/beta_change_gate.py` compares the tree of the pushed commit with the tree the

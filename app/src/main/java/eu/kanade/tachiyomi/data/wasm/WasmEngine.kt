@@ -61,7 +61,7 @@ class WasmEngine(
     suspend fun fetchBytes(url: String, withCfCookies: Boolean = true): ByteArray? = withContext(Dispatchers.IO) {
         try {
             val req = Request.Builder().url(url).get()
-                .header("User-Agent", "Houri/${context.packageName}")
+                .header("User-Agent", "Hyoukan/${context.packageName}")
                 .build()
             val resp = client.newCall(req).execute()
             if (!resp.isSuccessful) {

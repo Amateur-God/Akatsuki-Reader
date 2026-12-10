@@ -18,7 +18,7 @@ class AnimePlanetInterceptor(
         val cookieHeader = cookieHeader()
         val authRequest = chain.request().newBuilder()
             .addHeader("Cookie", cookieHeader)
-            .header("User-Agent", "Houri v${BuildConfig.VERSION_NAME} (${BuildConfig.APPLICATION_ID})")
+            .header("User-Agent", "Hyoukan v${BuildConfig.VERSION_NAME} (${BuildConfig.APPLICATION_ID})")
             .build()
         return chain.proceed(authRequest)
     }

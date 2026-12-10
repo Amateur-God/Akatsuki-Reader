@@ -95,7 +95,7 @@ class EHConfigurator(val context: Context) {
         val resp = configuratorClient.newCall(scanReq).awaitSuccess().asJsoup()
         var lastDoc = resp
         resp.select(PROFILE_SELECTOR).forEach {
-            if (it.text() == PROFILE_NAME) {
+            if (isHyoukanProfileName(it.text())) {
                 val id = it.attr("value")
                 // Delete old profile
                 lastDoc = source.execProfileActions("delete", "", id, id.toInt()).asJsoup()
@@ -158,7 +158,6 @@ class EHConfigurator(val context: Context) {
     }
 
     companion object {
-        private const val PROFILE_NAME = "Houri"
         private const val UCONFIG_URL = "/uconfig.php"
 
         // Always use E-H here as EXH does not have a perks page

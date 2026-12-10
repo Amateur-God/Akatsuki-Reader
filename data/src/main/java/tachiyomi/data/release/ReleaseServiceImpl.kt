@@ -43,7 +43,7 @@ class ReleaseServiceImpl(
     }
 
     private fun getDownloadLink(release: GithubRelease, isFoss: Boolean, nomtl: Boolean): String? {
-        // The no-MTL variant publishes assets prefixed "nomtl" (Houri-nomtl-<abi>-<tag>.apk);
+        // The no-MTL variant publishes assets prefixed "nomtl" (Hyoukan-nomtl-<abi>-<tag>.apk);
         // each variant must only ever match its own assets.
         val assets = release.assets.filter { asset ->
             if (nomtl) "-nomtl-" in asset.name else "-nomtl-" !in asset.name

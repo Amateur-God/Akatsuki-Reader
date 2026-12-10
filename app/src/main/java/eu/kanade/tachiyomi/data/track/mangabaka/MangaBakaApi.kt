@@ -48,9 +48,9 @@ class MangaBakaApi(
             .header(
                 "User-Agent",
                 buildString {
-                    append("Houri/v${BuildConfig.VERSION_NAME} ")
+                    append("Hyoukan/v${BuildConfig.VERSION_NAME} ")
                     append("(${BuildConfig.APPLICATION_ID} ${BuildConfig.COMMIT_SHA}) ")
-                    append("(Android) (https://github.com/PineappleTwilight/komikku-pineapple)")
+                    append("(Android) (https://github.com/PineappleTwilight/hyoukan)")
                 },
             )
             .build()

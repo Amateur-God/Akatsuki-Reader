@@ -23,6 +23,14 @@ resolving.
 | `exh/uconfig/` | E-Hentai server profile auto-configuration |
 | `exh/log/` | XLog logging wrappers (KMK) |
 
+## E-Hentai profile identity
+
+`EHProfileName.kt` names newly created server-side profiles **Hyoukan**. Its predicate deliberately
+matches the legacy **Houri** name too: `EHConfigurator.configure()` recreates app-owned profiles on
+every configuration pass, so both generations must be deleted to avoid occupying the server's three
+profile slots. Matching remains exact and case-sensitive so unrelated user profiles are preserved.
+`EHProfileNameTest` and `EHProfileNameHarness` pin that compatibility contract.
+
 ## Source implementations
 
 **`EHentai.kt`** (1463 lines) – Core E-Hentai/ExHentai source:

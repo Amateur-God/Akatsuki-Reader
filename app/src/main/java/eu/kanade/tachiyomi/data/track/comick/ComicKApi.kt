@@ -60,9 +60,9 @@ class ComicKApi(
                 .header(
                     "User-Agent",
                     buildString {
-                        append("Houri/v${BuildConfig.VERSION_NAME} ")
+                        append("Hyoukan/v${BuildConfig.VERSION_NAME} ")
                         append("(${BuildConfig.APPLICATION_ID} ${BuildConfig.COMMIT_SHA}) ")
-                        append("(Android) (https://github.com/PineappleTwilight/komikku-pineapple)")
+                        append("(Android) (https://github.com/PineappleTwilight/hyoukan)")
                     },
                 )
                 .header("Accept", jsonMime.toString())
@@ -278,7 +278,7 @@ class ComicKApi(
 
     companion object {
         /**
-         * Houri's public client ID, registered at https://comick.dev/developers/apps
+         * Hyoukan's public client ID, registered at https://comick.dev/developers/apps
          * as a public "Native mobile or desktop app" client with library:write enabled
          * and these exact callbacks (single slash — no authority, per RFC 8252):
          *   app.houri:/comick-auth

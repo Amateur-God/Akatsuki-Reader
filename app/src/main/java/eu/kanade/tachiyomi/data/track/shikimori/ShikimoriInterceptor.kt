@@ -38,7 +38,7 @@ class ShikimoriInterceptor(private val shikimori: Shikimori) : Interceptor {
         val updatedAuth = oauth ?: throw Exception("Not authenticated with Shikimori")
         val authRequest = originalRequest.newBuilder()
             .addHeader("Authorization", "Bearer ${updatedAuth.accessToken}")
-            .header("User-Agent", "Houri v${BuildConfig.VERSION_NAME} (${BuildConfig.APPLICATION_ID})")
+            .header("User-Agent", "Hyoukan v${BuildConfig.VERSION_NAME} (${BuildConfig.APPLICATION_ID})")
             .build()
 
         return chain.proceed(authRequest)

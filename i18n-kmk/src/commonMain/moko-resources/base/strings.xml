@@ -328,7 +328,7 @@
   <string name="job_failed_schedule_backup_check">Failed to schedule automatic backup: %s</string>
   <string name="label_to_be_updated">To be updated</string>
   <string name="sponsor_me">Sponsor Me</string>
-  <string name="sponsor_houri">Support Houri\'s Development</string>
+  <string name="sponsor_houri">Support Hyoukan\'s Development</string>
   <string name="sponsor_original_fork">Support the Original Fork</string>
   <string name="batch_add_description">Support: E-H, ExH</string>
   <!-- Connections section -->
@@ -361,7 +361,7 @@
   <string name="discord_status_scrolling">Scrolling through</string>
   <string name="discord_status_messing">Messing around with</string>
   <string name="discord_download_button">Read on %s</string>
-  <string name="discord_app_description">Houri - a manga reader app</string>
+  <string name="discord_app_description">Hyoukan - a manga reader app</string>
   <!-- Discord RPC Customization -->
     <string name="pref_category_discord_customization">Discord Customization</string>
   <string name="pref_discord_custom_message">Custom Message</string>
@@ -761,8 +761,8 @@
   <string name="feed_action_set_category">Set category</string>
   <string name="ext_error_failed_to_load">Failed: %s</string>
   <string name="ext_error_report_title">%1$s is not working</string>
-  <string name="ext_error_report_body">An extension called \u201c%1$s\u201d (version %2$s) from the \u201c%3$s\u201d repository hit an error:\n\n%4$s\n\nThis nearly always means the site changed and the extension has not caught up yet. Only the people who maintain that extension can fix it \u2014 this app cannot.\n\nTo report it:\n1. Open the GitHub search below, which looks for \u201c%1$s\u201d.\n2. Open the extension\u2019s own repository from the results.\n3. Check whether someone already reported it. If they did, add to that report instead of opening a new one. If not, open a new issue and say what you were doing.\n\nPlease report it there rather than in Houri support, which cannot act on it. And please do not post the same problem in several places at once \u2014 one clear report is much easier to act on than ten duplicates.</string>
-  <string name="ext_error_report_no_repo">The extension \u201c%1$s\u201d hit an error:\n\n%2$s\n\nThis nearly always means a website changed and the extension has not caught up yet. Only the people who maintain that extension can fix it \u2014 this app cannot.\n\nOpen the GitHub search below to find its repository, check whether the problem is already reported, and if not open an issue there. Please do not report it in Houri support, which cannot act on it.</string>
+  <string name="ext_error_report_body">An extension called \u201c%1$s\u201d (version %2$s) from the \u201c%3$s\u201d repository hit an error:\n\n%4$s\n\nThis nearly always means the site changed and the extension has not caught up yet. Only the people who maintain that extension can fix it \u2014 this app cannot.\n\nTo report it:\n1. Open the GitHub search below, which looks for \u201c%1$s\u201d.\n2. Open the extension\u2019s own repository from the results.\n3. Check whether someone already reported it. If they did, add to that report instead of opening a new one. If not, open a new issue and say what you were doing.\n\nPlease report it there rather than in Hyoukan support, which cannot act on it. And please do not post the same problem in several places at once \u2014 one clear report is much easier to act on than ten duplicates.</string>
+  <string name="ext_error_report_no_repo">The extension \u201c%1$s\u201d hit an error:\n\n%2$s\n\nThis nearly always means a website changed and the extension has not caught up yet. Only the people who maintain that extension can fix it \u2014 this app cannot.\n\nOpen the GitHub search below to find its repository, check whether the problem is already reported, and if not open an issue there. Please do not report it in Hyoukan support, which cannot act on it.</string>
   <string name="ext_error_search_github">Open the extension\u2019s issues on GitHub</string>
   <string name="ext_error_copy_report">Copy error details</string>
   <string name="ext_watchdog_enabled">Extension error popups</string>
@@ -1070,14 +1070,14 @@
   <string name="pref_app_icon_ocean">Ocean</string>
   <string name="pref_app_icon_ember">Ember</string>
   <string name="pref_app_icon_paper">Paper</string>
-  <string name="pref_app_icon_legacy">Houri (legacy)</string>
+  <string name="pref_app_icon_legacy">Hyoukan (legacy)</string>
   <string name="pref_app_icon_applied">Launcher icon updated</string>
   <string name="pref_app_icon_failed">Could not change the launcher icon</string>
   <string name="pref_app_icon_preview">Icon preview</string>
   <string name="pref_app_name_section">Name</string>
   <string name="pref_app_name">Custom app name</string>
   <string name="pref_app_name_summary">Used by your custom home-screen shortcut and in About. Android does not allow an installed app to rename its own launcher entry.</string>
-  <string name="pref_app_name_hint">Leave empty to keep Houri</string>
+  <string name="pref_app_name_hint">Leave empty to keep Hyoukan</string>
   <string name="pref_app_custom_icon">Custom launcher icon</string>
   <string name="pref_app_custom_icon_summary">Pick any image or choose a built-in preset. Android cannot replace an installed app’s launcher icon at runtime, so this pins a home-screen shortcut using the selected artwork instead.</string>
   <string name="pref_app_custom_icon_pick">Choose image</string>

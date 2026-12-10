@@ -256,7 +256,7 @@ fun AboutScreen() {
                     LinkIcon(
                         label = "GitHub",
                         icon = CustomIcons.Github,
-                        url = "https://github.com/PineappleTwilight/komikku-pineapple",
+                        url = "https://github.com/PineappleTwilight/hyoukan",
                     )
                 }
             }

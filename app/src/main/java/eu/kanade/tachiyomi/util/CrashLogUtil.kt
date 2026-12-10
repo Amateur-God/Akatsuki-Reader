@@ -54,7 +54,7 @@ class CrashLogUtil(
 
                 out.writeText(
                     buildString {
-                        appendLine("=== HOURI LOG DUMP ===")
+                        appendLine("=== HYOUKAN LOG DUMP ===")
                         appendLine("Timestamp: ${java.time.Instant.ofEpochMilli(timestamp)}")
                         appendLine("Process: ${android.os.Process.myPid()}")
                         appendLine()

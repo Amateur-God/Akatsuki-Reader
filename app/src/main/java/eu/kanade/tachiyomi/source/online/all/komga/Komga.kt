@@ -106,7 +106,7 @@ class Komga(
     override val baseUrl: String
         get() = baseUrlValue
 
-    private val userAgent = "Houri v${BuildConfig.VERSION_NAME} (${BuildConfig.APPLICATION_ID})"
+    private val userAgent = "Hyoukan v${BuildConfig.VERSION_NAME} (${BuildConfig.APPLICATION_ID})"
 
     override val headers: Headers by lazy { KomgaClient.defaultHeaders(prefs(), userAgent) }
 

@@ -87,8 +87,8 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 ### New
 - **The EPUB reader can show whole-book progress at the top of the screen.** The read-only bar includes a percentage and stays visible while reading or using the reader controls. Turn it on or off with **Show whole-book progress** in the book-reading settings; it is on by default.
 - **The book reader's status line can show the current chapter's page count.** Enable **Chapter** and **Page count** in the reading-appearance settings to see progress such as `Chapter 43 (1/11)`. Continuous, paged, and double-page layouts are supported, and the count follows font changes, image loading, and rotation.
-- **Hyoukan has a new Frozen Book icon throughout the app.** The launcher variants, splash screen, notifications, repository artwork, and Discord presence use the new design, with the complete book-and-crystal mark optically centered for better visual balance. The original pineapple remains available as **Houri (legacy)** in the built-in launcher icon choices.
-- **Every built-in app icon can now be used for a custom home-screen shortcut.** Choose Glacier, Midnight, Sakura, Ocean, Ember, Paper, or Houri (legacy) as a preset alongside your uploaded images, optionally add a custom name, and pin the result without changing the installed app’s selected launcher icon.
+- **Hyoukan has a new Frozen Book icon throughout the app.** The launcher variants, splash screen, notifications, repository artwork, and Discord presence use the new design, with the complete book-and-crystal mark optically centered for better visual balance. The original pineapple remains available as **Hyoukan (legacy)** in the built-in launcher icon choices.
+- **Every built-in app icon can now be used for a custom home-screen shortcut.** Choose Glacier, Midnight, Sakura, Ocean, Ember, Paper, or Hyoukan (legacy) as a preset alongside your uploaded images, optionally add a custom name, and pin the result without changing the installed app’s selected launcher icon.
 ### Improve
 - **Translation contributions now go to Hyoukan's own Weblate project.** The in-app **Translate** link and contribution docs point to https://hosted.weblate.org/projects/hyoukan/ instead of upstream Komikku.
 - **The WebGPU reader now builds on Mihon's v60 reader and renderer while retaining Hyoukan's reading features.** Upstream decode-while-downloading, animated pages, HDR/gain-map input, Compose chapter pages, and configurable WGSL filters/samplers work alongside the existing upscaling, translation, spreads, position restore, memory budgeting, and diagnostics. Keeping those extensions in a separate compatibility layer also makes future upstream reader updates easier to carry forward.
@@ -481,7 +481,7 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
   The splash now clears as soon as the start screen is ready, so a cold start takes about as
   long as the app genuinely needs — several seconds faster on most devices.
 - **Faster backup restore for Mihon and older backups**: restoring a backup that carries no
-  update schedule — every backup written by Mihon itself, and Houri backups from before the
+  update schedule — every backup written by Mihon itself, and Hyoukan backups from before the
   schedule existed — made the restore re-read every chapter row it had just written, once per
   library entry, to work out each title's refresh interval. It now computes the interval from
   the chapter list the backup already carries, cutting one full chapter-table read per entry
@@ -1177,7 +1177,7 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 ## [v1.23.18] - 2026-10-13
 ### New
 - **Find duplicates:** the library overflow menu now has a **Find duplicates** screen listing every entry that has more than one copy, with how many each one has. Tap one to open the existing duplicate review, where you can open either side or jump straight to migration. Matches on shared titles and on the same entry being tracked on the same tracker
-- **FlareSolverr support:** if a site's Cloudflare check defeats the built-in solver, point Houri at your own FlareSolverr instance (Advanced -> Network), turn it on, and it will use that first - retrying with the user agent the challenge was solved under. There is a **Test FlareSolverr and update user agent** action that solves a probe page so you can confirm the setup works, and a banner naming the host and method while a challenge is being worked around. Falls back to the built-in solver whenever the instance is unreachable, and resets the user agent if it stops answering
+- **FlareSolverr support:** if a site's Cloudflare check defeats the built-in solver, point Hyoukan at your own FlareSolverr instance (Advanced -> Network), turn it on, and it will use that first - retrying with the user agent the challenge was solved under. There is a **Test FlareSolverr and update user agent** action that solves a probe page so you can confirm the setup works, and a banner naming the host and method while a challenge is being worked around. Falls back to the built-in solver whenever the instance is unreachable, and resets the user agent if it stops answering
 - **Per-category update schedules:** a category can be given its own update interval — daily, every few days, weekly, fortnightly, or monthly — from the category manager, alongside the status binding above. Entries in that category stop being checked on every global run until their interval has elapsed, and where an entry sits in several categories the shortest interval wins so a daily request is never overridden by a monthly one. Categories left on the default keep following your global library update setting exactly as before
 - **Smart categories:** a category can now be bound to a tracker status from the category manager, and entries move between those categories on their own — finish chapter 1 on a remote tracker and the entry leaves *Wish to read* and lands in *Reading* on its own, and finishing the last chapter moves it to *Completed*. Categories you have not bound are never touched, so a folder you happen to have named *Reading* is left alone. This follows a status change however it happens: while you read, when you change the status yourself, or when a tracker refresh picks up a change you made elsewhere
 ### Fix
@@ -1208,7 +1208,7 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 - **WebGPU reader:** more stable on device loss and surface resize — a lost GPU device is recovered without crashing, and rotating or resizing rebuilds the surface instead of showing a stale frame
 ### Fix
 - **Library folders:** folder tiles now render as compact rows in list display mode instead of a single oversized card that swallowed most of the screen — the grid layout is unchanged
-- **Discord rich presence:** the presence art and download button are Houri's own — it was still showing Komikku's emoji, and its download button sent you to Komikku's page instead of ours. Every screen shares the app icon for now; distinct per-screen art comes back once Houri has its own assets in the Discord developer portal
+- **Discord rich presence:** the presence art and download button are Hyoukan's own — it was still showing Komikku's emoji, and its download button sent you to Komikku's page instead of ours. Every screen shares the app icon for now; distinct per-screen art comes back once Hyoukan has its own assets in the Discord developer portal
 - **WebGPU page transitions:** turning a page no longer crashes when the GPU refuses to create a texture view — the transition cache falls back to drawing without cached art instead of failing the whole turn
 - **ComicK tracker:** rebuilt on Comick's official API — logging in opens your browser (grant "keep me signed in" and library write access), and your reading status, progress, and ratings sync properly again. Existing ComicK links need a one-time re-login and re-link to your Comick account
 - **Google Drive sync:** signing in no longer crashes or gets stuck when Google rejects the authorization code — failures now show a clear message in the app, and re-linking keeps your existing refresh token instead of silently breaking sync
@@ -1225,7 +1225,7 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 ### New
 - **Opening a category now lands on its first subcategory when the "All" subcategory is turned off.** Previously it still showed every title from every subcategory combined, with no "All" chip left to narrow it back down.
 ### Fix
-- **Fixed global search hanging the app with covers that never load.** Using global search left every result spinning and the app unusable until it was force-closed; searching a single source was unaffected. Only on Houri and Komikku previews — Mihon and Chimahon were never affected.
+- **Fixed global search hanging the app with covers that never load.** Using global search left every result spinning and the app unusable until it was force-closed; searching a single source was unaffected. Only on Hyoukan and Komikku previews — Mihon and Chimahon were never affected.
 - **A single broken page no longer stops every other page from loading.** The WebGPU reader decoded everything on one thread, with no timeout at all in the path, so a page that never finished decoding left the rest of the chapter queued behind it indefinitely.
 - Pages that arrive as something other than an image — an error or captcha page served in place of a real page — are now spotted before they reach the image decoder, and your source is asked for that page again instead of the reader giving up on it.
 
@@ -1243,7 +1243,7 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 
 ## [v1.23.13] - 2026-10-09
 ### New
-- **I'm in the thick of it and everybody knows.** Hey guys, Houri dev here. I'm in the thick of it
+- **I'm in the thick of it and everybody knows.** Hey guys, Hyoukan dev here. I'm in the thick of it
   and everybody knows. Or do they? This release answers the age-old question of "even though we can,
   should we?". Spoiler alert: the answer is **yes**.
 ### Improve
@@ -1308,7 +1308,7 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 
 ## [v1.23.12] - 2026-10-08
 ### New
-- **I'm in the thick of it and everybody knows.** Hey guys, Houri dev here. I'm in the thick of it and everybody knows. Or do they? This release answers the age-old question of "even though we can, should we?". Spoiler alert: the answer is **yes**.
+- **I'm in the thick of it and everybody knows.** Hey guys, Hyoukan dev here. I'm in the thick of it and everybody knows. Or do they? This release answers the age-old question of "even though we can, should we?". Spoiler alert: the answer is **yes**.
 ### Improve
 - **A new manga cover now shows up straight away** instead of the old one sticking around until the
   app is restarted. The details screen was holding its own copy of the series, so the change was

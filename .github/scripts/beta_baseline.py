@@ -6,9 +6,9 @@ eras:
 
   * the legacy `2.0.0-alphaN` releases, whose names carry a short commit hash
     and no usable marker, and
-  * the `Houri beta r<commit count> (<sha>)` releases this workflow creates,
-    whose names carry the master's commit count and the full sha of the commit
-    the APK was built from.
+  * the `Hyoukan beta r<commit count> (<sha>)` releases this workflow creates,
+    including older `Houri beta` names, whose names carry the master's commit
+    count and the full sha of the commit the APK was built from.
 
 The releases list is ordered by the commit the tag points at, not by when the
 release was published, so the legacy alpha releases - whose tags point at old
@@ -40,8 +40,9 @@ from typing import Any, Callable, Sequence
 BETA_REPO = "PineappleTwilight/houri-beta"
 API_ROOT = "https://api.github.com"
 
-# "Houri beta r12071 (ba05f4f468bfb278571612ad4289fd0279cbfaf5)".
-RELEASE_NAME_RE = re.compile(r"^Houri beta r(\d+) \(([0-9a-f]{40})\)$")
+# "Hyoukan beta r12071 (ba05f4f468bfb278571612ad4289fd0279cbfaf5)".
+# Keep accepting the old "Houri beta" prefix for releases already published.
+RELEASE_NAME_RE = re.compile(r"^(?:Hyoukan|Houri) beta r(\d+) \(([0-9a-f]{40})\)$")
 
 # A baseline of "no beta yet" is reported as an empty sha with count 0.
 NO_BASELINE = (0, "")

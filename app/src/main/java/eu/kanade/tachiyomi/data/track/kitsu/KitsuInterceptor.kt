@@ -39,7 +39,7 @@ class KitsuInterceptor(private val kitsu: Kitsu) : Interceptor {
         val updatedAuth = oauth ?: throw Exception("Not authenticated with Kitsu")
         val authRequest = originalRequest.newBuilder()
             .addHeader("Authorization", "Bearer ${updatedAuth.accessToken}")
-            .header("User-Agent", "Houri v${BuildConfig.VERSION_NAME} (${BuildConfig.APPLICATION_ID})")
+            .header("User-Agent", "Hyoukan v${BuildConfig.VERSION_NAME} (${BuildConfig.APPLICATION_ID})")
             .header("Accept", "application/vnd.api+json")
             .header("Content-Type", "application/vnd.api+json")
             .build()

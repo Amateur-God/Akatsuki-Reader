@@ -1,4 +1,4 @@
-# Houri TODO
+# Hyoukan TODO
 
 ## Feature Ideas
 
@@ -128,7 +128,7 @@
   - References: AniZen (https://github.com/salmanbappi/AniZen) — real-time Anime4K shaders with adaptive quality scaling and Vulkan/NPU hardware fallback (video → adapt for static manga: background/on-demand pre-processing)
   - mihon_img_upscale (https://github.com/HaoweiLi97/mihon_img_upscale) — Mihon PoC supporting multiple models (Real-CUGAN, Real-ESRGAN, Waifu2x) and backends (Vulkan, Qualcomm NPU)
   - komikku_img_upscale (https://github.com/Viel0320/komikku_img_upscale) — empty, possibly abandoned attempt for Komikku ecosystem
-  - Proposed integration for Houri: per-series or global toggle for "AI Upscaling" in reader settings; bundled inference engine (NCNN / ONNX Runtime) with Vulkan/NPU acceleration where available; quality presets Fast/Balanced/High like AniZen's Anime4K levels; cache upscaled pages to avoid repeated processing
+  - Proposed integration for Hyoukan: per-series or global toggle for "AI Upscaling" in reader settings; bundled inference engine (NCNN / ONNX Runtime) with Vulkan/NPU acceleration where available; quality presets Fast/Balanced/High like AniZen's Anime4K levels; cache upscaled pages to avoid repeated processing
   - Implemented 2026-09-09: `UpscalePreferences` (enabled/preset FAST/BALANCED/HIGH, backend AUTO/VULKAN/NPU/CPU, model REAL_CUGAN/ESRGAN/WAIFU2X, per-series `isEnabledForManga`, factor 1-4, **MTL-gated** via `TranslationPreferences.enabled()` + `BuildConfig.IS_NOMTL`) + `UpscaleEngine` (Vulkan/NPU auto-detect, ncnn/onnxruntime backend probe, 200MB LRU webp cache, scale with preset-aware factor, 16MP guard, MTL-gated early-return, background/on-demand hook)
 - [x] **Trackers**: Allow "fill metadata from tracker" to manage tags and publication status
   - Expanded `TrackMangaMetadata` with `tags` + `status`; AniList now returns genres/tags + publication status; `EditMangaDialog.autofillFromTracker` merges tags and sets status spinner
@@ -181,7 +181,7 @@
   - Should get metadata from user's preferred tracker
   - Disabled by default, can be enabled in settings
   - Should intelligently cache sequel/prequel metadata to avoid API abuse
-  - See [#6](https://github.com/PineappleTwilight/houri/issues/6)
+  - See [#6](https://github.com/PineappleTwilight/hyoukan/issues/6)
   - Implemented 2026-09-13: `MangaDexSequelPrequelProvider` (`exh/md/related/`, MangaDex relation API + cache), `RelatedMangasRow` widgets on `MangaScreen`, default OFF via `UiPreferences` + `SettingsBrowseScreen` toggle, preferred-tracker aware
 - [x] **WebGPU Reader**: Image filter system
   - Has presets of things like grayscale, sepia, and more
@@ -197,7 +197,7 @@
   - Each category gets its own library-update interval, instead of one global setting
   - A manga's interval should resolve from its category, with the global setting as the fallback for uncategorised manga
   - Subcategories should inherit from their parent unless given their own interval
-  - See [#25](https://github.com/PineappleTwilight/houri/issues/25)
+  - See [#25](https://github.com/PineappleTwilight/hyoukan/issues/25)
   - Done: `Category.updateInterval` + migration 60, `GetCategoryUpdateInterval`/`SetCategoryUpdateInterval`, picker in the category screen, shortest-bound-interval resolution in `LibraryUpdateJob`
   - 2026-11-26 (#102): subcategory inheritance added (nearest interval up the parent chain, cycle-safe); covered by `GetCategoryUpdateIntervalTest`
 
@@ -407,9 +407,9 @@
   - Fixed 2026-09-10: EH browsed trigger — `eh_browsed` + `eh_enabled` now unlock on first EH browse via `BrowseSourceScreenModel.search` (`isEhBasedSource` check) instead of toggle; added `AchievementManager.onEhBrowsed`, `onReadingTimeMinutes`, `onBacklogChanged/Cleared`, `onLtrFinished` wiring in `ReaderViewModel` (orientation + history + mangaFinished); data-saver achievement via `DataSaver.getImage` compressed success; rotating pool progress via search/data-saver hooks; achievement chimes are synthesized bell/chord/arpeggio jingles per tier (not moans)
 - [x] **App**: Fix and improve/harden data saver mode
   - Hardened 2026-09-10: `DataSaver.getImage` now validates blank/data/blob, tries compress with fallback on ANY exception, retries 403/404/429/500/502/503 to original, restores `page.imageUrl` correctly; `BandwidthHeroDataSaver` validates server URL, length guards >1800, scheme fix, quality clamp 0-100; `WsrvNlDataSaver` same guards + data/blob + length; both avoid double-compression; achievement + rotating progress unlocked on compressed success
-- [x] **MangaBaka OAuth**: Fix invalid_redirect / login not working ([#5](https://github.com/PineappleTwilight/houri/issues/5))
+- [x] **MangaBaka OAuth**: Fix invalid_redirect / login not working ([#5](https://github.com/PineappleTwilight/hyoukan/issues/5))
   - Fixed 2026-09-10: Persist PKCE `code_verifier` + `state` in `PreferenceStore` (`mangabaka_code_verifier`/`mangabaka_oauth_state`) to survive process death between `authUrl()` and callback; `persistedCodeVerifier()`/`persistedState()` fallback, `verifyOAuthState` now checks persisted, `getAccessToken` uses persisted verifier, clear prefs on success, `MangaBaka.login` now logs and rethrows instead of silent logout
-- [x] **Unified Tracker**: Preferred tracker sync + mismatch indication ([#4](https://github.com/PineappleTwilight/houri/issues/4))
+- [x] **Unified Tracker**: Preferred tracker sync + mismatch indication ([#4](https://github.com/PineappleTwilight/hyoukan/issues/4))
   - Implemented 2026-09-10: `UnifiedTrackerHelper` (mismatch detection), `TrackChapter.await` now syncs to preferred tracker (per-manga → per-category fallback via `TrackPreferences`), maxes chapter progress across trackers, auto-completes (`COMPLETED` when `lastChapterRead >= totalChapters`), `TrackInfoDialogHome` yellow `tertiaryContainer` highlight for mismatched chapter numbers
 - [x] **Library**: Remove empty subcategory chip introduced when achievements tab was added
   - Fixed 2026-09-10: `LibraryScreenModel.getSubcategoriesForCategory` now returns empty for `ACHIEVEMENTS_CATEGORY_ID=-100` and filters blank names; `LibraryContent` guards achievements tab + blank names; `LibraryTabs.LibrarySubcategoryTabs` filters blank names, uses `visibleSubcategories` for empty check/collapsed key/iteration, eliminating phantom chip
@@ -487,7 +487,7 @@
   - Fixed 2026-09-13: `LibrarySearchParser`/`LibrarySearchToken` now require uppercase operators; `SearchEngine`/`SmartLibrarySearchEngine` honor them (covered by `SearchEngineTest`)
 - [x] **Library AST Search**: Fix colon (genre, artist, etc) searches not working
   - Fixed 2026-09-13: `LibrarySearchParser` colon field tokens (`genre:`, `artist:`, etc) now parsed and applied in `SearchEngine`/`SmartLibrarySearchEngine` (covered by `SearchEngineTest`)
-- [x] **Manga Details**: Fix library search not working [#9](https://github.com/PineappleTwilight/houri/issues/9)
+- [x] **Manga Details**: Fix library search not working [#9](https://github.com/PineappleTwilight/hyoukan/issues/9)
   - Fixed 2026-09-13: `MangaScreen`/`MangaScreenModel` library search now routes through `GetSearchTitles` with the new AST parser
 - [x] **MangaTranslations.ai**: Fix login and signup not working
   - Fixed 2026-09-13: `MangaTranslatorService` token store/refresh/retry (401/429 handling) in `yakuyomi-engine` + `yakuyomi-stub`, `TranslationPreferences` token persistence
@@ -511,7 +511,7 @@
 - [x] **Manga Details**: "Fill from tracker" doesn't apply tags and publishing status from MangaBaka
   - Fixed 2026-09-13: `MangaBaka`/`MangaBakaApi`/`MangaBakaUtils`/`MangaBakaItem` now return tags + publication status for fill-from-tracker
 - [x] **Codebase**: Remove/replace ALL old Komikku icons
-  - Fixed 2026-09-18: visually inspected every raster drawable (source icons, houri, brand, mipmap) — launcher/splash/houri pineapple all Houri-branded; deleted Komikku-era `mipmap/extension.png` (blue puzzle from "repo icon for Komikku & Keiyoushi (#291)") and pointed the unknown-repo fallback in `ExtensionStoresContent.repoResId` at `R.mipmap.houri`; rebranded OpenRouter `HTTP-Referer`/`X-Title` to Houri. Remaining `komikku` hits intentionally kept: upstream docs URLs (no Houri docs site), `@since komikku/extensions-lib` ABI KDoc, `UniFile` Maven coords, `app.komikku` telemetry/benchmark package ids
+  - Fixed 2026-09-18: visually inspected every raster drawable (source icons, houri, brand, mipmap) — launcher/splash/houri pineapple all Hyoukan-branded; deleted Komikku-era `mipmap/extension.png` (blue puzzle from "repo icon for Komikku & Keiyoushi (#291)") and pointed the unknown-repo fallback in `ExtensionStoresContent.repoResId` at `R.mipmap.houri`; rebranded OpenRouter `HTTP-Referer`/`X-Title` to Hyoukan. Remaining `komikku` hits intentionally kept: upstream docs URLs (no Hyoukan docs site), `@since komikku/extensions-lib` ABI KDoc, `UniFile` Maven coords, `app.komikku` telemetry/benchmark package ids
 - [x] **Simple Upscaler**: Remove redundant algorithm selection, upscaler method already covers it
 - [x] **Chapter Blacklist**: Fix skip filtered chapters being ignored on blacklisted chapters. Blacklisted chapters still open if switching chapters inside the reader.
 - [x] **Achievements**: Fix secret achievements not showing their proper name in toasts
@@ -541,7 +541,7 @@
   - Fixed 2026-09-18: `MangaRestorer.restoreNewManga` skips the second `updateManga` write when all non-insert columns (reread/scanlator/LN flags) hold defaults — saves one write per imported manga, which dominates large-library restores
 
 ## Chores
-- [x] Replace all Komikku icons/branding with houri icons/branding
+- [x] Replace all Komikku icons/branding with Hyoukan icons/branding
 - [x] Update ancient test framework
 - [x] Streamline gradle tasks
 - [x] Update gradle plugins
@@ -578,7 +578,7 @@
 
 ## Drawing Board
 - [x] **Anizen Port**: Multi-feed — *Feasibility: investigated 2026-09-11, feasible via existing Feed SavedSearch + RecommendationBatch stack, low risk*
-  - Anizen’s multi-feed aggregates multiple `SavedSearch`/`FeedSavedSearch` tabs in a ViewPager with per-feed `PagingSource` and a unified `RecommendationSearchHelper` batch. Houri already has `exh/recs/` (`RecommendationPagingSource`, `RecommendationSearchHelper`), `domain/source/service/FeedSavedSearchRepository`, and `LibraryUpdateJob` batch infra; `Feed` screen (`FeedsScreen` + `FeedScreenModel`) already supports multiple saved searches. Port is UI glue: add `AnizenMultiFeedScreen` with `HorizontalPager` of `FeedSavedSearch` tabs, share `RecommendationSearchHelper` batch cache, reuse `LibraryPreferences` feed ordering. No DB migration, no source ABI change. Effort `~1.5d` (`0.5d` `FeedSavedSearch` tab UI + `0.5d` `ViewPager`/`TabRow` wiring + `0.5d` cache/batch polish). Reference `salmanbappi/AniZen` `app/src/main/java/com/salman/anizen/ui/anime/feed/`.
+  - Anizen’s multi-feed aggregates multiple `SavedSearch`/`FeedSavedSearch` tabs in a ViewPager with per-feed `PagingSource` and a unified `RecommendationSearchHelper` batch. Hyoukan already has `exh/recs/` (`RecommendationPagingSource`, `RecommendationSearchHelper`), `domain/source/service/FeedSavedSearchRepository`, and `LibraryUpdateJob` batch infra; `Feed` screen (`FeedsScreen` + `FeedScreenModel`) already supports multiple saved searches. Port is UI glue: add `AnizenMultiFeedScreen` with `HorizontalPager` of `FeedSavedSearch` tabs, share `RecommendationSearchHelper` batch cache, reuse `LibraryPreferences` feed ordering. No DB migration, no source ABI change. Effort `~1.5d` (`0.5d` `FeedSavedSearch` tab UI + `0.5d` `ViewPager`/`TabRow` wiring + `0.5d` cache/batch polish). Reference `salmanbappi/AniZen` `app/src/main/java/com/salman/anizen/ui/anime/feed/`.
   - Implemented 2026-09-13: `AnizenMultiFeedScreen`/`AnizenMultiFeedScreenModel`/`AnizenMultiFeedTab` (`HorizontalPager` of `FeedSavedSearch` tabs), `AnizenMultiFeedTabs` model, `BrowseTab` glue, `LibraryUpdateJob` batch reuse
 - [ ] **New**: Insert Google's fruit fly brain scan into the app to allow a fruit fly to read manga with you — *Feasibility: investigated 2026-09-11, not feasible on-device; feasible as cloud demo with heavy caveats, not recommended for production*
   - MaleCNS v1.0 (FlyWire, Princeton/Google) is `~150k` neurons / `~50M` chemical synapses + `~500k` gap junctions, ~`20 GB` raw EM + `~100 GB` mesh/synapse tables (neuroglancer precomputed, `gs://h01-release`). On-device inference impossible on Android (RAM/CPU). Inference requires spiking network simulator (Brian2/ANNarchy/NEST with `~10k` LIF neurons/sec/core, `~hours` per second of sim) or DQN policy on top of connectome embeddings. Even pruned `~3k` optic-lobe subgraph needs `~4 GB` RAM + `NPU`/`NNAPI` for `~500 ms` step.

@@ -176,7 +176,25 @@ object AkatsukiServerSource : HttpSource(), ConfigurableSource, UnmeteredSource 
             message = "For example http://192.168.1.10:4567",
         )
         editText(AkatsukiPreferences.KEY_USERNAME, "Username")
-        editText(AkatsukiPreferences.KEY_PASSWORD, "Password", password = true)
+        // The password is not persisted by the preference itself: it is stored encrypted (AkatsukiSecretStore).
+        EditTextPreference(context).apply {
+            key = "akatsuki_password_input"
+            isPersistent = false
+            title = "Password"
+            dialogMessage = "Stored encrypted on this device"
+            setOnBindEditTextListener { box ->
+                box.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                box.setText("")
+            }
+            summary = if (AkatsukiPreferences.hasPassword) "••••••" else "Not set"
+            setOnPreferenceChangeListener { pref, value ->
+                AkatsukiPreferences.password = (value as? String).orEmpty()
+                pref.summary = if (AkatsukiPreferences.hasPassword) "••••••" else "Not set"
+                scope.launch { AkatsukiSources.onSettingsChanged() }
+                false
+            }
+            screen.addPreference(this)
+        }
 
         SwitchPreferenceCompat(context).apply {
             key = AkatsukiPreferences.KEY_ENABLED
@@ -290,5 +308,7 @@ object AkatsukiServerSource : HttpSource(), ConfigurableSource, UnmeteredSource 
             downloadAll.summary = "Set the server address first"
             flareSolverr.summary = "Set the server address first"
         }
+
+        if (AkatsukiPreferences.isConfigured) AkatsukiServerExtensions(screen, scope)
     }
 }

@@ -9,8 +9,8 @@ import tachiyomi.domain.manga.model.Manga
 
 class AkatsukiLibrarySyncDiffTest {
 
-    private fun entry(url: String, categories: Set<String> = emptySet(), read: Long = 0) =
-        Key(1L, url) to Entry(Manga.create().copy(source = 1L, url = url), categories, read)
+    private fun entry(url: String, categories: Set<String> = emptySet(), read: Long = 0, id: Long = url.hashCode().toLong()) =
+        Key(1L, url) to Entry(Manga.create().copy(id = id, source = 1L, url = url), categories, read)
 
     @Test
     fun `first snapshot adds everything and nothing else`() {
@@ -21,6 +21,24 @@ class AkatsukiLibrarySyncDiffTest {
         diff.categoriesChanged.shouldBeEmpty()
         // Read state is never pushed on start, so it cannot overwrite the server.
         diff.readChanged.shouldBeEmpty()
+        diff.addedWithReads.shouldBeEmpty()
+    }
+
+    @Test
+    fun `manga added later with chapters read also sends its reads`() {
+        val before = mapOf(entry("/a"))
+        val current = mapOf(entry("/a"), entry("/b", read = 4), entry("/c"))
+        val diff = AkatsukiLibrarySync.diff(before, current)
+        diff.addedWithReads.map { it.manga.url } shouldBe listOf("/b")
+    }
+
+    @Test
+    fun `moved manga send their reads even on the first snapshot`() {
+        val current = mapOf(entry("/a", id = 1), entry("/b", id = 2))
+        AkatsukiLibrarySync.diff(null, current, pendingReads = setOf(2)).addedWithReads.map { it.manga.url } shouldBe
+            listOf("/b")
+        AkatsukiLibrarySync.diff(current, current, pendingReads = setOf(1)).addedWithReads.map { it.manga.url } shouldBe
+            listOf("/a")
     }
 
     @Test

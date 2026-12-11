@@ -109,22 +109,42 @@ object AkatsukiFilters {
             }
         }.ifEmpty { null }
         is Select -> if (filter.state != filter.default) {
-            listOf(buildJsonObject { put("position", position); put("selectState", filter.state) })
+            listOf(
+                buildJsonObject {
+                    put("position", position)
+                    put("selectState", filter.state)
+                },
+            )
         } else {
             null
         }
         is Text -> if (filter.state != filter.default) {
-            listOf(buildJsonObject { put("position", position); put("textState", filter.state) })
+            listOf(
+                buildJsonObject {
+                    put("position", position)
+                    put("textState", filter.state)
+                },
+            )
         } else {
             null
         }
         is CheckBox -> if (filter.state != filter.default) {
-            listOf(buildJsonObject { put("position", position); put("checkBoxState", filter.state) })
+            listOf(
+                buildJsonObject {
+                    put("position", position)
+                    put("checkBoxState", filter.state)
+                },
+            )
         } else {
             null
         }
         is TriState -> if (filter.state != filter.default) {
-            listOf(buildJsonObject { put("position", position); put("triState", triStateName(filter.state)) })
+            listOf(
+                buildJsonObject {
+                    put("position", position)
+                    put("triState", triStateName(filter.state))
+                },
+            )
         } else {
             null
         }

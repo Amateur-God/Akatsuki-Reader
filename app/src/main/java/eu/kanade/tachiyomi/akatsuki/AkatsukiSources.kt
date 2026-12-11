@@ -1,7 +1,6 @@
 package eu.kanade.tachiyomi.akatsuki
 
 import eu.kanade.tachiyomi.source.Source
-import tachiyomi.domain.source.model.StubSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -16,6 +15,7 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.domain.source.model.StubSource
 import java.security.MessageDigest
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds

@@ -128,7 +128,12 @@ object AkatsukiServerSource : HttpSource(), ConfigurableSource, UnmeteredSource 
 
     override suspend fun getPageList(chapter: SChapter): List<Page> {
         val (source, sourceUrl) = split(chapter.url)
-        return source.getPageList(SChapter.create().apply { url = sourceUrl; name = chapter.name })
+        return source.getPageList(
+            SChapter.create().apply {
+                url = sourceUrl
+                name = chapter.name
+            },
+        )
     }
 
     override suspend fun getImageUrl(page: Page): String = page.imageUrl ?: error("No image url")

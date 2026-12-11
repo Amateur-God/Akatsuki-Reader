@@ -9,22 +9,9 @@ import android.webkit.HttpAuthHandler
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.lifecycleScope
 import eu.kanade.tachiyomi.ui.base.activity.BaseActivity
+import eu.kanade.tachiyomi.ui.webview.CloudflareChallengeContent
 import eu.kanade.tachiyomi.util.system.WebViewUtil
 import eu.kanade.tachiyomi.util.system.setDefaultSettings
 import eu.kanade.tachiyomi.util.view.setComposeContent
@@ -80,6 +67,11 @@ class ServerChallengeActivity : BaseActivity() {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView, url: String) {
+                    // Only the streamed page is needed: drop the server page's own title, address bar and notes.
+                    view.evaluateJavascript(HIDE_SERVER_CHROME, null)
+                }
+
                 override fun onReceivedHttpAuthRequest(view: WebView, handler: HttpAuthHandler, h: String, realm: String) {
                     val user = AkatsukiPreferences.username
                     if (user.isNotBlank()) handler.proceed(user, AkatsukiPreferences.password) else handler.cancel()
@@ -91,24 +83,14 @@ class ServerChallengeActivity : BaseActivity() {
 
         setComposeContent {
             BackHandler { cancel() }
-            Surface(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Cloudflare check for $host", style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                "Runs on your Akatsuki server. Complete the check; this closes by itself.",
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
-                        TextButton(onClick = { cancel() }) { Text("Cancel") }
-                    }
-                    AndroidView(factory = { page }, modifier = Modifier.fillMaxSize())
-                }
-            }
+            CloudflareChallengeContent(
+                webView = page,
+                host = host,
+                widget = null,
+                onCancel = { cancel() },
+                onRetry = { page.reload() },
+                note = "This runs in your Akatsuki server's browser and closes by itself once it's done.",
+            )
         }
 
         lifecycleScope.launchIO {
@@ -161,6 +143,9 @@ class ServerChallengeActivity : BaseActivity() {
         const val EXTRA_HOST = "akatsuki_challenge_host"
         private const val TIMEOUT_MS = 5 * 60_000L
         private const val POLL_INTERVAL_MS = 2_000L
+        private const val HIDE_SERVER_CHROME =
+            "(function(){var h=document.querySelector('header');if(h){h.style.display='none';" +
+                "window.dispatchEvent(new Event('resize'));}})()"
 
         fun newIntent(context: Context, url: String, host: String): Intent =
             Intent(context, ServerChallengeActivity::class.java)

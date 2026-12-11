@@ -29,6 +29,10 @@ fun akatsukiSourceId(serverSourceId: String): Long {
     return (0..7).map { bytes[it].toLong() and 0xff shl 8 * (7 - it) }.reduce(Long::or) and Long.MAX_VALUE
 }
 
+/** App ids for the built-in server source plus the given server source ids. */
+fun serverSourceIds(serverSourceIds: List<String>): Set<Long> =
+    serverSourceIds.mapTo(mutableSetOf(AKATSUKI_SERVER_SOURCE_ID)) { akatsukiSourceId(it) }
+
 /**
  * Akatsuki: the server's sources as app sources.
  *
@@ -55,6 +59,21 @@ object AkatsukiSources {
     private val instances = mutableMapOf<String, SuwayomiRemoteSource>()
 
     fun byServerId(serverSourceId: String): RemoteSourceDto? = _sources.value.firstOrNull { it.id == serverSourceId }
+
+    /** App ids of everything the server provides, rebuilt only when the list changes. */
+    @Volatile
+    private var serverIds: Pair<List<RemoteSourceDto>, Set<Long>> = emptyList<RemoteSourceDto>() to setOf(AKATSUKI_SERVER_SOURCE_ID)
+
+    /** True for the built-in server source and every source the server provides; Browse groups these together. */
+    fun isServerSource(id: Long): Boolean {
+        val list = _sources.value
+        var cached = serverIds
+        if (cached.first !== list) {
+            cached = list to serverSourceIds(list.map { it.id })
+            serverIds = cached
+        }
+        return id in cached.second
+    }
 
     /**
      * Hook for AndroidSourceManager: puts the built-in server source and one source per server source into the

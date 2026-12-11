@@ -147,6 +147,8 @@ class SourcesViewModel(
                     d2 == LAST_USED_KEY && d1 != LAST_USED_KEY -> 1
                     d1 == PINNED_KEY && d2 != PINNED_KEY -> -1
                     d2 == PINNED_KEY && d1 != PINNED_KEY -> 1
+                    d1 == AKATSUKI_SERVER_KEY && d2 != AKATSUKI_SERVER_KEY -> -1 // Akatsuki
+                    d2 == AKATSUKI_SERVER_KEY && d1 != AKATSUKI_SERVER_KEY -> 1 // Akatsuki
                     // SY -->
                     d1.startsWith(CATEGORY_KEY_PREFIX) && !d2.startsWith(CATEGORY_KEY_PREFIX) -> -1
                     d2.startsWith(CATEGORY_KEY_PREFIX) && !d1.startsWith(CATEGORY_KEY_PREFIX) -> 1
@@ -163,6 +165,7 @@ class SourcesViewModel(
                     // SY <--
                     it.isUsedLast -> LAST_USED_KEY
                     Pin.Actual in it.pin -> PINNED_KEY
+                    eu.kanade.tachiyomi.akatsuki.AkatsukiSources.isServerSource(it.id) -> AKATSUKI_SERVER_KEY // Akatsuki
                     else -> it.lang
                 }
             }
@@ -268,6 +271,7 @@ class SourcesViewModel(
     companion object {
         const val PINNED_KEY = "pinned"
         const val LAST_USED_KEY = "last_used"
+        const val AKATSUKI_SERVER_KEY = "akatsuki_server" // Akatsuki
 
         // SY -->
         const val CATEGORY_KEY_PREFIX = "category-"

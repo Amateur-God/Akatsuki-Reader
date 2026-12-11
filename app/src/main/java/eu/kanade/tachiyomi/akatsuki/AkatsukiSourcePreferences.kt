@@ -32,13 +32,22 @@ import tachiyomi.core.common.util.system.logcat
  */
 object AkatsukiSourcePreferences {
 
+    // `currentValue` and `default` differ in type between preference types, and GraphQL rejects same-named fields
+    // of different types in one selection, so they are aliased by type: Boolean, String or list of String.
     val SELECTION = """
         __typename
-        ... on SwitchPreference { key title summary visible enabled currentValue default }
-        ... on CheckBoxPreference { key title summary visible enabled currentValue default }
-        ... on EditTextPreference { key title summary visible enabled currentValue default dialogTitle dialogMessage text }
-        ... on ListPreference { key title summary visible enabled currentValue default entries entryValues }
-        ... on MultiSelectListPreference { key title summary visible enabled currentValue default entries entryValues dialogTitle dialogMessage }
+        ... on SwitchPreference { key title summary visible enabled boolValue: currentValue boolDefault: default }
+        ... on CheckBoxPreference { key title summary visible enabled boolValue: currentValue boolDefault: default }
+        ... on EditTextPreference {
+          key title summary visible enabled stringValue: currentValue stringDefault: default dialogTitle dialogMessage text
+        }
+        ... on ListPreference {
+          key title summary visible enabled stringValue: currentValue stringDefault: default entries entryValues
+        }
+        ... on MultiSelectListPreference {
+          key title summary visible enabled listValue: currentValue listDefault: default entries entryValues
+          dialogTitle dialogMessage
+        }
     """.trimIndent()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -63,15 +72,15 @@ object AkatsukiSourcePreferences {
             val obj = element.jsonObject
             val pref: Preference = when (obj.str("__typename")) {
                 "SwitchPreference" -> SwitchPreferenceCompat(context).apply {
-                    isChecked = obj.bool("currentValue") ?: obj.bool("default") ?: false
+                    isChecked = obj.bool("boolValue") ?: obj.bool("boolDefault") ?: false
                     onChange { value -> send(serverSourceId, position) { put("switchState", value as Boolean) } }
                 }
                 "CheckBoxPreference" -> CheckBoxPreference(context).apply {
-                    isChecked = obj.bool("currentValue") ?: obj.bool("default") ?: false
+                    isChecked = obj.bool("boolValue") ?: obj.bool("boolDefault") ?: false
                     onChange { value -> send(serverSourceId, position) { put("checkBoxState", value as Boolean) } }
                 }
                 "EditTextPreference" -> EditTextPreference(context).apply {
-                    text = obj.str("currentValue") ?: obj.str("text") ?: obj.str("default")
+                    text = obj.str("stringValue") ?: obj.str("text") ?: obj.str("stringDefault")
                     dialogTitle = obj.str("dialogTitle")
                     dialogMessage = obj.str("dialogMessage")
                     onChange { value -> send(serverSourceId, position) { put("editTextState", value as String) } }
@@ -79,13 +88,13 @@ object AkatsukiSourcePreferences {
                 "ListPreference" -> ListPreference(context).apply {
                     entries = obj.strings("entries").orEmpty().toTypedArray()
                     entryValues = obj.strings("entryValues").orEmpty().toTypedArray()
-                    value = obj.str("currentValue") ?: obj.str("default")
+                    value = obj.str("stringValue") ?: obj.str("stringDefault")
                     onChange { value -> send(serverSourceId, position) { put("listState", value as String) } }
                 }
                 "MultiSelectListPreference" -> MultiSelectListPreference(context).apply {
                     entries = obj.strings("entries").orEmpty().toTypedArray()
                     entryValues = obj.strings("entryValues").orEmpty().toTypedArray()
-                    values = (obj.strings("currentValue") ?: obj.strings("default")).orEmpty().toSet()
+                    values = (obj.strings("listValue") ?: obj.strings("listDefault")).orEmpty().toSet()
                     dialogTitle = obj.str("dialogTitle")
                     onChange { value ->
                         @Suppress("UNCHECKED_CAST")

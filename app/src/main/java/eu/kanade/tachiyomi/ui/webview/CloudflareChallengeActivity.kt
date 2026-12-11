@@ -185,12 +185,13 @@ class CloudflareChallengeActivity : BaseActivity() {
 
 // KMK -->
 @Composable
-private fun CloudflareChallengeContent(
+internal fun CloudflareChallengeContent( // Akatsuki: shared with the server challenge screen
     webView: WebView,
     host: String,
     widget: CloudflareWidgetBounds?,
     onCancel: () -> Unit,
     onRetry: () -> Unit,
+    note: String? = null, // Akatsuki
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     val landscape = LocalConfiguration.current.screenWidthDp > LocalConfiguration.current.screenHeightDp
@@ -255,8 +256,18 @@ private fun CloudflareChallengeContent(
                     text = stringResource(KMR.strings.cloudflare_verification_subtitle, host),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
+                    modifier = Modifier.padding(top = 4.dp, bottom = if (note == null) 12.dp else 2.dp),
                 )
+                // Akatsuki -->
+                if (note != null) {
+                    Text(
+                        text = note,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 12.dp),
+                    )
+                }
+                // Akatsuki <--
 
                 val webViewModifier = if (widgetHeight != null && !expanded) {
                     Modifier.fillMaxWidth().height(widgetHeight)

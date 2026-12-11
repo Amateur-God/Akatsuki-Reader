@@ -446,6 +446,7 @@ nested class through a type alias - so `PageKey.Reader` does not compile.
 | Online pages never stream even with upscaling off | `requiresWholeFile` must be evaluated per page, not from static extension registration |
 | The same page pays native upscaling repeatedly | Inspect cache hits and `UpscalePageCache`: PNG output must pass cache-header validation instead of being deleted on every read |
 | A Vulkan screenshot is black even though decode succeeded | Not output evidence by itself. Inspect the cached image bytes and DecodeTrace/draw diagnostics; direct GPU presentation is not always captured |
+| `WebGPU error ... usage ... doesn't include TextureUsage::CopySrc` and a dropped frame | `Mipmap` tile textures must be created with `CopySrc`: the one-shot `RenderProbe` readback copies from them, and a missing usage bit invalidates the whole command buffer at submit |
 | Restored paged enhancement stays stuck while other pages fill the upscale cache | Check `executePrefetch` enablement and `processStep` single-flight. Opted-out prefetch used to build the backlog; display/prefetch used to repeat the same cache key. Do not change decode geometry for this |
 
 ## Update discipline

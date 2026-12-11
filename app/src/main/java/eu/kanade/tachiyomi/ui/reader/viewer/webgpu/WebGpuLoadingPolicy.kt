@@ -46,6 +46,17 @@ internal data class ContinuousLoadingLayout(
     val contentScale: Float,
 )
 
+/**
+ * The loading chrome's frame height: the page's first viewport once it is measured, or the
+ * viewport itself while the page is still unsized. A zero-height frame clipped the icon,
+ * percentage and stage away exactly while a new page had nothing else on screen.
+ */
+internal fun loadingChromeHeight(layout: ContinuousLoadingLayout, viewportHeight: Float): Float {
+    val known = layout.firstViewportHeight
+    if (known.isFinite() && known > 0f) return known
+    return viewportHeight.takeIf { it.isFinite() && it > 0f } ?: 0f
+}
+
 /** Resolve the viewport width that actually fits the continuous content column. */
 internal fun continuousLoadingViewportWidth(
     screenWidth: Float,

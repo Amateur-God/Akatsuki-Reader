@@ -8,7 +8,7 @@
         "upstream": "app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webgpu/ReaderChromePages.kt",
         "local": "app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webgpu/upstream/ReaderChromePages.kt",
         "baseSha256": "65057750b0a4a00f4ca50dbe2d07b52473a115c89dc0af6d688448018b0aaa4b",
-        "overlaySha256": "3ac52cefecf84d93dd657b7e83ec25c662f76e0db6b0e6fa195b141a499d960d"
+        "overlaySha256": "c9b84feceba5c885281706ad5b5b935102ba7f86caeeedfda7d2d8665a6c4292"
       },
       {
         "upstream": "app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webgpu/WebGpuLongStripSettings.kt",
@@ -119,6 +119,12 @@
         "local": "library/src/main/java/ca/mpreg/webgpuviewer/renderer/Image.kt",
         "baseSha256": "7bf05da983599b4fcb7d913a7235e9009a2a7f53d825573c23800362e4fe4b30",
         "overlaySha256": "16f6662078e8441ac283e467ac96c6e06de25b8eba6484ea88ceac0a930cc5c5"
+      },
+      {
+        "upstream": "library/src/main/java/ca/mpreg/webgpuviewer/renderer/Mipmap.kt",
+        "local": "library/src/main/java/ca/mpreg/webgpuviewer/renderer/Mipmap.kt",
+        "baseSha256": "c973322e3e270b64bb36e2cbd09ad4ca0233150dfadaf70feaa9757acf5ef527",
+        "overlaySha256": "db8135c0eddfd42f0f4422fb4f38504478921fc41e58e079a5fb43011df5b0b9"
       },
       {
         "upstream": "library/src/main/java/ca/mpreg/webgpuviewer/renderer/RenderPage.kt",

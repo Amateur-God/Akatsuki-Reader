@@ -192,12 +192,15 @@ class ProgressPage(
                 ),
                 viewportHeight = configuration.screenHeightDp.toFloat(),
             )
+            // An unmeasured page has no first viewport yet; the chrome still needs a frame, or the
+            // icon, percentage and stage are clipped to nothing while the page loads.
+            val chromeHeight = loadingChromeHeight(layout, configuration.screenHeightDp.toFloat())
             Box(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
-                    .height(layout.firstViewportHeight.dp)
-                    .padding(top = layout.firstViewportHeight.dp * STRIP_PROGRESS_TOP_FRACTION),
+                    .height(chromeHeight.dp)
+                    .padding(top = chromeHeight.dp * STRIP_PROGRESS_TOP_FRACTION),
                 contentAlignment = Alignment.Center,
             ) {
                 Box(

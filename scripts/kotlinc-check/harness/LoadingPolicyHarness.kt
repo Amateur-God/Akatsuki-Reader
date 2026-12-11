@@ -2,6 +2,7 @@ import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.LOADING_ICON_RESOURCE_NAME
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.LOADING_SPIN_PERIOD_MS
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.continuousLoadingLayout
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.continuousLoadingViewportWidth
+import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.loadingChromeHeight
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.loadingProgressPercent
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.loadingSpinEase
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.predictedLoadingFootprint
@@ -96,7 +97,12 @@ fun main() {
         "app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webgpu/upstream/ReaderChromePages.kt",
     ).readText()
     check("continuous page consumes the loading geometry", "continuousLoadingLayout(" in chrome)
-    check("continuous page caps chrome height", ".height(layout.firstViewportHeight.dp)" in chrome)
+    check("continuous page caps chrome height", ".height(chromeHeight.dp)" in chrome)
+    check("continuous page resolves the chrome frame", "loadingChromeHeight(" in chrome)
+    check("unsized loader still frames the chrome in the viewport", loadingChromeHeight(unsized, 1920f) == 1920f)
+    val shortPage = continuousLoadingLayout(1080f, 800f, 1080f, 1920f)
+    check("measured loader keeps its first viewport", loadingChromeHeight(shortPage, 1920f) == 800f)
+    check("missing viewport keeps the chrome frameless", loadingChromeHeight(unsized, 0f) == 0f)
     check("continuous page inverse-scales chrome", "scaleX = layout.contentScale" in chrome)
     check("continuous chrome measures before inverse scaling", ".wrapContentSize(unbounded = true)" in chrome)
     check("continuous chrome follows the content column", "continuousLoadingViewportWidth(" in chrome)
@@ -117,7 +123,7 @@ fun main() {
     val decode = File(
         "app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webgpu/upstream/WebGpuViewer.kt",
     ).readText()
-    val streaming = decode.substringAfter("private fun startStreamDecode").substringBefore("private suspend fun buildPage")
+    val streaming = decode.substringAfter("private suspend fun startStreamDecode").substringBefore("private suspend fun buildPage")
     check(
         "streaming header validation reserves the decoded aspect before final adoption",
         "reserveFeatureImageSize(page, width, height)" in streaming,

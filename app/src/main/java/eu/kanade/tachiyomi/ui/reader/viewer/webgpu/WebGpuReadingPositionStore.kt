@@ -91,6 +91,14 @@ class WebGpuReadingPositionStore(
         }
     }
 
+    /** Forgets [chapterId]'s anchor: a completed chapter restarts at its first page. */
+    fun clear(chapterId: Long) {
+        try {
+            prefs.edit().remove(key(chapterId)).apply()
+        } catch (_: Exception) {
+        }
+    }
+
     private fun pruneIfNeeded(isNewEntry: Boolean) {
         try {
             if (entryCount < 0) {

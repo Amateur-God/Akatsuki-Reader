@@ -24,4 +24,11 @@ internal fun restoreTargetReady(
     pageWidth: Int,
     pageHeight: Int,
 ): Boolean = decoded || error || (continuous && pageWidth > 0 && pageHeight > 0)
+
+/**
+ * Whether a fresh open should restore the fine-grained anchor. A chapter already marked read
+ * restarts at its first page, so its stored end-of-chapter anchor is not a resume point.
+ */
+internal fun shouldRestoreFeaturePosition(chapterRead: Boolean, hasStoredPosition: Boolean): Boolean =
+    !chapterRead && hasStoredPosition
 // KMK <--

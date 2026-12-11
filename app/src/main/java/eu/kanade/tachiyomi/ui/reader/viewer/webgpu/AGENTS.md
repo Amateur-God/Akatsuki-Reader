@@ -281,7 +281,9 @@ otherwise bypass `ReaderViewModel`'s database guard and resume a later ordinary 
 private session's position. Leaving the old record untouched deliberately restores the pre-incognito
 anchor. Explicit jumps, Activity stop and destroy force the final write through the throttle.
 `WebGpuRestoreHarness`, `WebGpuRestorePolicyTest`, `WebGpuIncognitoPolicyTest` and
-`ReadingPositionSaveGateTest` cover these rules.
+`ReadingPositionSaveGateTest` cover these rules. A chapter already marked read never restores its
+fine-grained anchor - it restarts at its first page, and the stored entry is cleared
+(`shouldRestoreFeaturePosition`).
 
 Continuous progress has two clocks: the current anchor owns chapter transitions, while read-through
 owns ordinary intra-chapter progress. `WebGpuContinuousProgress` reports the anchor immediately when

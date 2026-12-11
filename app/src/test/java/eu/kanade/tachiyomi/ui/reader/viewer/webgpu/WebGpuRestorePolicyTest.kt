@@ -67,4 +67,11 @@ class WebGpuRestorePolicyTest {
             pageHeight = 1920,
         ) shouldBe false
     }
+
+    @Test
+    fun `a completed chapter does not resume from its stored anchor`() {
+        shouldRestoreFeaturePosition(chapterRead = true, hasStoredPosition = true) shouldBe false
+        shouldRestoreFeaturePosition(chapterRead = false, hasStoredPosition = true) shouldBe true
+        shouldRestoreFeaturePosition(chapterRead = false, hasStoredPosition = false) shouldBe false
+    }
 }

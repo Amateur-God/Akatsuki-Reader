@@ -224,6 +224,7 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
             }
         }
         // KMK <--
+        eu.kanade.tachiyomi.akatsuki.Akatsuki.init(this) // Akatsuki
 
         // KMK --> The update APK used to survive every install, because nothing ever removed it and
         // a release APK is tens of megabytes. Start is the only point where "is this still needed?"

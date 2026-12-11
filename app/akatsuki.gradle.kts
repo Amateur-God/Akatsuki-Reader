@@ -1,0 +1,24 @@
+// Akatsuki fork: app identity, name and version, applied from app/build.gradle.kts.
+//
+// Runs through the variant API, which applies after the android {} DSL, so it overrides upstream's values
+// without touching them. Flavour/build-type suffixes (.nomtl, .foss, .dev) are kept.
+
+val akatsukiApplicationId = providers.gradleProperty("akatsuki.applicationId").orNull ?: "app.akatsuki"
+val akatsukiVersionName = providers.gradleProperty("akatsuki.versionName").orNull
+val akatsukiVersionCode = providers.gradleProperty("akatsuki.versionCode").orNull?.toInt()
+val akatsukiAppName = providers.gradleProperty("akatsuki.appName").orNull ?: "Akatsuki Reader"
+
+extensions.configure<com.android.build.api.variant.ApplicationAndroidComponentsExtension>("androidComponents") {
+    onVariants { variant ->
+        val upstreamId = variant.applicationId.get()
+        variant.applicationId.set(upstreamId.replaceFirst("app.houri", akatsukiApplicationId))
+        variant.outputs.forEach { output ->
+            akatsukiVersionName?.let { output.versionName.set(it) }
+            akatsukiVersionCode?.let { output.versionCode.set(it) }
+        }
+        variant.resValues.put(
+            variant.makeResValueKey("string", "app_name"),
+            com.android.build.api.variant.ResValue(akatsukiAppName, "Akatsuki fork app name"),
+        )
+    }
+}

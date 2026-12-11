@@ -140,16 +140,36 @@ jobs:
           pip3 install --upgrade meson
           bash llamatik-native/wsl-setup.sh --headers-only || true
 
+      # The system disk is small: remove preinstalled tools the build never uses, so the NDK and the build fit.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost \
+            /opt/hostedtoolcache/CodeQL /usr/local/lib/node_modules /usr/share/swift || true
+          df -h / /mnt || true
+
       # The runner has 16 GB; the Gradle daemon, the Kotlin daemon and the native builds together come close.
+      # The swap file goes on the large /mnt disk when the runner has one, not on the system disk.
       - name: Add swap space (12GB)
         run: |
           sudo swapoff -a || true
           sudo rm -f /swapfile /mnt/swapfile || true
-          sudo fallocate -l 12G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile || true
+          SWAP=/swapfile
+          if mountpoint -q /mnt; then SWAP=/mnt/swapfile; fi
+          sudo fallocate -l 12G $SWAP && sudo chmod 600 $SWAP && sudo mkswap $SWAP && sudo swapon $SWAP || true
           free -h
+          df -h / /mnt || true
 
-      - name: Install Android SDK CMake 3.22.1
-        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "cmake;3.22.1" > /dev/null
+      # Installed here, with retries, rather than by Gradle mid-configuration, where a bad download fails the build.
+      - name: Install Android SDK components
+        run: |
+          for package in "cmake;3.22.1" "ndk;28.2.13676358"; do
+            for attempt in 1 2 3; do
+              yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "$package" > /dev/null && break
+              echo "Installing $package failed (attempt $attempt), retrying"
+              sleep 15
+            done
+          done
+          df -h / || true
 
       - uses: gradle/actions/setup-gradle@v5
 

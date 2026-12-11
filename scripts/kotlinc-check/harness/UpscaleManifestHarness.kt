@@ -2,8 +2,11 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import upscale.model.UpscaleArtifact
 import upscale.model.UpscaleBorderCrop
+import upscale.model.UpscaleModelFormat
 import upscale.model.UpscaleModelSpec
+import upscale.model.ResolvedUpscaleModel
 import java.io.File
 
 /**
@@ -123,6 +126,36 @@ fun main() {
             .getValue("artifacts").jsonArray
             .count { it.jsonObject.getValue("format").jsonPrimitive.content == "ONNX" }
         check("waifu2x-2x ships no fixed-shape ONNX artifact", waifuOnnx == 0)
+
+        // 5) Channel order is per artifact format. The NCNN and ONNX weights of one model
+        //    disagree (NCNN commonly emits BGR), and resolving the first declared order
+        //    regardless of backend swapped red and blue on NCNN devices.
+        val artifacts = models.associate { m ->
+            m.getValue("id").jsonPrimitive.content to m.getValue("artifacts").jsonArray.map { a ->
+                val o = a.jsonObject
+                UpscaleArtifact(
+                    format = o.getValue("format").jsonPrimitive.content,
+                    role = o.getValue("role").jsonPrimitive.content,
+                    name = o.getValue("name").jsonPrimitive.content,
+                    url = o.getValue("url").jsonPrimitive.content,
+                    size = o.getValue("size").jsonPrimitive.content.toLong(),
+                    sha256 = o.getValue("sha256").jsonPrimitive.content,
+                    inputOrder = o["inputOrder"]?.jsonPrimitive?.content?.toIntOrNull(),
+                    outputOrder = o["outputOrder"]?.jsonPrimitive?.content?.toIntOrNull(),
+                )
+            }
+        }
+        val realcugan = ResolvedUpscaleModel(
+            UpscaleModelSpec(
+                id = "realcugan-2x", family = "REAL_CUGAN", label = "", nativeScale = 2, padding = 18,
+            ),
+            UpscaleModelFormat.NCNN,
+            artifacts.getValue("realcugan-2x"),
+        )
+        check("realcugan-2x NCNN input stays RGB", realcugan.inputOrder(UpscaleModelFormat.NCNN) == 0)
+        check("realcugan-2x NCNN output stays BGR", realcugan.outputOrder(UpscaleModelFormat.NCNN) == 1)
+        check("realcugan-2x ONNX input stays RGB", realcugan.inputOrder(UpscaleModelFormat.ONNX) == 0)
+        check("realcugan-2x ONNX output stays RGB", realcugan.outputOrder(UpscaleModelFormat.ONNX) == 0)
     }
 
     if (failures > 0) {

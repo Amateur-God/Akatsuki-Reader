@@ -13,6 +13,7 @@
 // be asserted here instead of inferred from a log on a phone.
 
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.STUCK_LOAD_DEADLINE_MS
+import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.stuckStageIsUninterruptible
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.STUCK_REDRIVE_COOLDOWN_MS
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.STUCK_REDRIVE_FRESH_WINDOW_MS
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.STUCK_REDRIVE_HARD_LIMIT
@@ -100,6 +101,12 @@ fun main() {
         rungs.count { it == StuckLadderAction.REBUILD } == STUCK_REDRIVE_HARD_LIMIT - STUCK_REDRIVE_SOFT_LIMIT,
     )
     check("the ladder never gives up twice", rungs.count { it == StuckLadderAction.GIVE_UP } == 1)
+
+    // Native stages cannot be cancelled, so re-driving them only discards work in flight.
+    check("the upscale stage is uninterruptible", stuckStageIsUninterruptible("upscale"))
+    check("the native decode stage is uninterruptible", stuckStageIsUninterruptible("decoderInit"))
+    check("a network read is interruptible", !stuckStageIsUninterruptible("readBytes"))
+    check("an unknown stage is interruptible", !stuckStageIsUninterruptible("something-new"))
 
     if (failures == 0) {
         println("ALL PASS")

@@ -55,6 +55,11 @@ class UpscaleStatusHub {
             val prefetched: Boolean,
             /** The plan step's accelerator preference, e.g. VULKAN/NPU — drives achievement unlocks. */
             val backendPref: String? = null,
+            /**
+             * Served from the page cache rather than inference. Cache hits must not count as
+             * upscales: re-serving one page inflated the served totals and the same-page secret.
+             */
+            val fromCache: Boolean = false,
         ) : Event
 
         data class Failed(

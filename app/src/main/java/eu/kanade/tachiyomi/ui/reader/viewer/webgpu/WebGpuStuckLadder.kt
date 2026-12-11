@@ -112,4 +112,17 @@ internal fun stuckRetryDemandReset(nowMs: Long, lastDemandAtMs: Long, lastAttemp
     lastDemandAtMs > 0L &&
         nowMs - lastDemandAtMs > STUCK_REDRIVE_FRESH_WINDOW_MS &&
         stuckRetryBudgetReset(nowMs, lastAttemptAtMs)
+
+/**
+ * Stages whose work runs inside a native call the app cannot cancel.
+ *
+ * Re-driving one is strictly worse than waiting: the native call keeps the decode worker and keeps
+ * writing into its own buffers, while the rebuilt shell has already thrown the result away. A large
+ * page's upscale legitimately holds for minutes on a slow device, so the watchdog leaves these
+ * stages alone instead of escalating on them.
+ */
+internal fun stuckStageIsUninterruptible(stage: String): Boolean = when (stage) {
+    "upscale", "decoderInit" -> true
+    else -> false
+}
 // KMK <--

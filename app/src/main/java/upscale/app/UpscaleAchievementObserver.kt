@@ -50,7 +50,7 @@ class UpscaleAchievementObserver(
     }
 
     private fun onServed(event: UpscaleStatusHub.Event.Served) {
-        if (event.prefetched) return
+        if (!event.countsAsUpscale()) return
         try {
             achievementManager.tryUnlockDirect("upscale_first")
             val total = achievementPrefs.incrementUpscalesServed()
@@ -74,3 +74,10 @@ class UpscaleAchievementObserver(
         const val SECRET_SAME_PAGE_THRESHOLD = 5
     }
 }
+
+/**
+ * Whether a served page counts as an upscale for achievements. Speculative and cached pages do
+ * not: counting them inflated the served totals and unlocked the same-page secret just by
+ * re-reading a cached page.
+ */
+internal fun UpscaleStatusHub.Event.Served.countsAsUpscale(): Boolean = !prefetched && !fromCache

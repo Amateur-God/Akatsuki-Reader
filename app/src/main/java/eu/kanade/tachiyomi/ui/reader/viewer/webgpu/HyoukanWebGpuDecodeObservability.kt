@@ -172,6 +172,9 @@ internal fun WebGpuViewer.startFeatureDecodeWatchdog() {
                 }
                 delay(DECODE_WATCHDOG_TICK_MS)
                 snapshotActiveDecodes().forEach { trace ->
+                    // Native inference cannot be cancelled: re-driving it discards the result
+                    // while the worker stays blocked in the same call.
+                    if (stuckStageIsUninterruptible(trace.stage)) return@forEach
                     if (trace.reportStallIfDue(System.currentTimeMillis(), { "depth=${featureDecodeQueueDepth()}" })) {
                         WebGpuDiagnostics.recordStall()
                         val viewer = this@startFeatureDecodeWatchdog

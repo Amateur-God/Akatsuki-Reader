@@ -119,7 +119,7 @@ class UpscaleController(
                     status.tryEmit(
                         UpscaleStatusHub.Event.Served(
                             mangaId, chapterId, pageIndex, backend.id, modelId, cacheKey, 0,
-                            prefetched = false, backendPref = stepBackendPref(step),
+                            prefetched = false, backendPref = stepBackendPref(step), fromCache = true,
                         ),
                     )
                     return cached

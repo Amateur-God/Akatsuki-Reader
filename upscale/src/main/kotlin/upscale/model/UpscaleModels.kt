@@ -90,11 +90,21 @@ data class ResolvedUpscaleModel(
     val tileSize: Int get() = spec.tileSize
     val padding: Int get() = spec.padding
 
-    val inputOrder: Int
-        get() = artifacts.firstOrNull { it.inputOrder != null }?.inputOrder ?: spec.inputOrder
+    /**
+     * Channel order of the artifact actually being run. Orders are per artifact because the
+     * backends disagree: a model's NCNN weights commonly emit BGR while its ONNX export emits RGB.
+     * Resolving the first declared order regardless of format fed the NCNN path the ONNX answer,
+     * swapping red and blue (blue-skinned characters) on devices where NCNN serves the page.
+     */
+    fun inputOrder(format: UpscaleModelFormat): Int =
+        artifacts.firstOrNull {
+            it.inputOrder != null && it.format.equals(format.name, ignoreCase = true)
+        }?.inputOrder ?: spec.inputOrder
 
-    val outputOrder: Int
-        get() = artifacts.firstOrNull { it.outputOrder != null }?.outputOrder ?: spec.outputOrder
+    fun outputOrder(format: UpscaleModelFormat): Int =
+        artifacts.firstOrNull {
+            it.outputOrder != null && it.format.equals(format.name, ignoreCase = true)
+        }?.outputOrder ?: spec.outputOrder
 
     fun artifact(role: String): UpscaleArtifact? = artifacts.firstOrNull { it.role == role }
 }

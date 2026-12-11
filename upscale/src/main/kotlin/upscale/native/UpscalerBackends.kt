@@ -203,8 +203,8 @@ class NcnnUpscalerBackend(
                     NcnnUpscaler.Backend.CPU
                 },
                 nativeScale = resolved.nativeScale,
-                inputOrder = resolved.inputOrder,
-                outputOrder = resolved.outputOrder,
+                inputOrder = resolved.inputOrder(UpscaleModelFormat.NCNN),
+                outputOrder = resolved.outputOrder(UpscaleModelFormat.NCNN),
             )
         }
         session as NcnnSession
@@ -266,8 +266,8 @@ class OrtUpscalerBackend(
                     nativeScale = resolved.nativeScale,
                     tileSize = resolved.tileSize,
                     padding = resolved.padding,
-                    inputOrder = resolved.inputOrder,
-                    outputOrder = resolved.outputOrder,
+                    inputOrder = resolved.inputOrder(UpscaleModelFormat.ONNX),
+                    outputOrder = resolved.outputOrder(UpscaleModelFormat.ONNX),
                 ),
                 preferNnapi = request.target.backend == BackendPref.NPU,
             )

@@ -309,6 +309,9 @@ object AkatsukiServerSource : HttpSource(), ConfigurableSource, UnmeteredSource 
             flareSolverr.summary = "Set the server address first"
         }
 
-        if (AkatsukiPreferences.isConfigured) AkatsukiServerExtensions(screen, scope)
+        if (AkatsukiPreferences.isConfigured) {
+            addLibraryMovePreference(screen, scope)
+            AkatsukiServerExtensions(screen, scope)
+        }
     }
 }

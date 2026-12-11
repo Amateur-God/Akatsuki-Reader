@@ -40,6 +40,8 @@ import kotlin.time.Duration.Companion.seconds
  *
  * Calls are idempotent, so the first emission after start re-sends library and categories harmlessly and repairs
  * anything missed while offline. Read state is only sent on change, so it never overwrites the server on start.
+ * A manga added while the app runs (for example moved from a restored backup) also sends the chapters it has
+ * read, but never marks a server chapter unread.
  */
 object AkatsukiLibrarySync {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -55,15 +57,22 @@ object AkatsukiLibrarySync {
         val removed: List<Entry>,
         val categoriesChanged: List<Entry>,
         val readChanged: List<Entry>,
+        /** Added while running with chapters already read: their read chapters are sent too. */
+        val addedWithReads: List<Entry> = emptyList(),
     )
 
-    internal fun diff(before: Map<Key, Entry>?, current: Map<Key, Entry>): Diff {
+    /**
+     * @param pendingReads app manga ids whose read chapters must be sent even on the first snapshot (manga moved
+     * from a restored backup; the list survives a restart, so a move interrupted by one still sends its reads).
+     */
+    internal fun diff(before: Map<Key, Entry>?, current: Map<Key, Entry>, pendingReads: Set<Long> = emptySet()): Diff {
         if (before == null) {
             return Diff(
                 added = current.values.toList(),
                 removed = emptyList(),
                 categoriesChanged = emptyList(),
                 readChanged = emptyList(),
+                addedWithReads = current.values.filter { it.manga.id in pendingReads },
             )
         }
         val added = current.filterKeys { it !in before }.values.toList()
@@ -74,6 +83,8 @@ object AkatsukiLibrarySync {
             removed = removed,
             categoriesChanged = kept.filter { (k, v) -> before.getValue(k).categories != v.categories }.values.toList(),
             readChanged = kept.filter { (k, v) -> before.getValue(k).readCount != v.readCount }.values.toList(),
+            addedWithReads = added.filter { it.readCount > 0 } +
+                kept.values.filter { it.manga.id in pendingReads },
         )
     }
 
@@ -98,8 +109,13 @@ object AkatsukiLibrarySync {
                     // Let bursts (bulk add, migration, reading) settle into one sync.
                     delay(3.seconds)
                     val before = previous
-                    val change = diff(before, current)
+                    val change = diff(before, current, AkatsukiPreferences.pendingReadPush)
                     try {
+                        // Reads first, so the server has them before the manga enters its library.
+                        change.addedWithReads.forEach {
+                            syncReadState(it.manga, onlyMarkRead = true)
+                            AkatsukiPreferences.removePendingReadPush(it.manga.id)
+                        }
                         setInLibrary(change.added, inLibrary = true)
                         if (AkatsukiPreferences.mirrorRemovals) setInLibrary(change.removed, inLibrary = false)
                         syncCategories(change.added + change.categoriesChanged)
@@ -210,7 +226,7 @@ object AkatsukiLibrarySync {
 
     // ------------------------------------------------------------ read progress
 
-    private suspend fun syncReadState(manga: Manga) {
+    private suspend fun syncReadState(manga: Manga, onlyMarkRead: Boolean = false) {
         val serverMangaId = serverId(manga) ?: return
         val appRead = globalAppGraph.getChaptersByMangaId.await(manga.id).associate { it.url to it.read }
         if (appRead.isEmpty()) return
@@ -229,7 +245,7 @@ object AkatsukiLibrarySync {
             val serverRead = obj["isRead"]?.jsonPrimitive?.booleanOrNull ?: false
             val read = appRead[url] ?: return@forEach
             if (read && !serverRead) toRead += id
-            if (!read && serverRead) toUnread += id
+            if (!read && serverRead && !onlyMarkRead) toUnread += id
         }
         for ((list, read) in listOf(toRead to true, toUnread to false)) {
             list.chunked(200).forEach { chunk ->

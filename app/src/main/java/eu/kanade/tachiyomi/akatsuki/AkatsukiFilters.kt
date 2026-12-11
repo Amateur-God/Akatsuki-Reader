@@ -21,16 +21,18 @@ import kotlinx.serialization.json.put
 object AkatsukiFilters {
 
     /** GraphQL selection for a source's filters, two levels deep for groups. */
+    // `default` has a different type on each filter type, and GraphQL rejects same-named fields of different
+    // types in one selection, so each type's `default` gets its own alias.
     val SELECTION: String = run {
         val leaf = """
             __typename
             ... on HeaderFilter { name }
             ... on SeparatorFilter { name }
-            ... on SelectFilter { name values default }
-            ... on TextFilter { name default }
-            ... on CheckBoxFilter { name default }
-            ... on TriStateFilter { name default }
-            ... on SortFilter { name values default { index ascending } }
+            ... on SelectFilter { name values selectDefault: default }
+            ... on TextFilter { name textDefault: default }
+            ... on CheckBoxFilter { name checkBoxDefault: default }
+            ... on TriStateFilter { name triStateDefault: default }
+            ... on SortFilter { name values sortDefault: default { index ascending } }
         """.trimIndent()
         """
             $leaf
@@ -73,13 +75,13 @@ object AkatsukiFilters {
             "SelectFilter" -> Select(
                 name,
                 obj["values"]?.jsonArray?.map { it.jsonPrimitive.content }?.toTypedArray() ?: emptyArray(),
-                obj["default"]?.jsonPrimitive?.intOrNull ?: 0,
+                obj["selectDefault"]?.jsonPrimitive?.intOrNull ?: 0,
             )
-            "TextFilter" -> Text(name, obj.string("default").orEmpty())
-            "CheckBoxFilter" -> CheckBox(name, obj["default"]?.jsonPrimitive?.booleanOrNull ?: false)
-            "TriStateFilter" -> TriState(name, triStateOf(obj.string("default")))
+            "TextFilter" -> Text(name, obj.string("textDefault").orEmpty())
+            "CheckBoxFilter" -> CheckBox(name, obj["checkBoxDefault"]?.jsonPrimitive?.booleanOrNull ?: false)
+            "TriStateFilter" -> TriState(name, triStateOf(obj.string("triStateDefault")))
             "SortFilter" -> {
-                val default = (obj["default"] as? JsonObject)?.let {
+                val default = (obj["sortDefault"] as? JsonObject)?.let {
                     Filter.Sort.Selection(
                         it["index"]?.jsonPrimitive?.intOrNull ?: 0,
                         it["ascending"]?.jsonPrimitive?.booleanOrNull ?: true,

@@ -337,6 +337,11 @@
             android:configChanges="uiMode|orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|density"
             android:exported="false"
             android:theme="@style/Theme.Tachiyomi.CloudflareChallenge" />
+        <!-- Akatsuki: Cloudflare challenge solved in the server's browser -->
+        <activity
+            android:name=".akatsuki.ServerChallengeActivity"
+            android:configChanges="uiMode|orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|density"
+            android:exported="false" />
 
         <activity
             android:name=".extension.util.ExtensionInstallActivity"

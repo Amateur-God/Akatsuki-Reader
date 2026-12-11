@@ -48,8 +48,8 @@ val GITHUB_REPO: String by lazy { getGithubRepo() }
 // that repository instead of the stable one. Pointing both at the same place meant the beta
 // updater read stable tags and never saw a newer beta (issue #80), and the stable check relied on
 // GitHub's rename redirect to find the real repository.
-private const val STABLE_REPO = "PineappleTwilight/hyoukan"
-private const val BETA_REPO = "PineappleTwilight/houri-beta"
+private const val STABLE_REPO = "Amateur-God/Akatsuki-Reader" // Akatsuki
+private const val BETA_REPO = "Amateur-God/Akatsuki-Reader" // Akatsuki
 // KMK <--
 
 fun getGithubRepo(peekIntoPreview: Boolean = false): String =

@@ -13,7 +13,9 @@ import eu.kanade.tachiyomi.source.sourcePreferences
 object AkatsukiPreferences {
     const val KEY_SERVER_URL = "akatsuki_server_url"
     const val KEY_USERNAME = "akatsuki_username"
+    /** Legacy plain-text key; only read once to migrate. */
     const val KEY_PASSWORD = "akatsuki_password"
+    const val KEY_PASSWORD_ENCRYPTED = "akatsuki_password_enc"
     const val KEY_ENABLED = "akatsuki_enabled"
     const val KEY_MIRROR_REMOVALS = "akatsuki_mirror_removals"
     const val KEY_ACCESS_TOKEN = "akatsuki_access_token"
@@ -27,7 +29,27 @@ object AkatsukiPreferences {
         get() = normalizeUrl(prefs.getString(KEY_SERVER_URL, "").orEmpty())
 
     val username: String get() = prefs.getString(KEY_USERNAME, "").orEmpty()
-    val password: String get() = prefs.getString(KEY_PASSWORD, "").orEmpty()
+    /**
+     * The password is kept encrypted under [KEY_PASSWORD_ENCRYPTED]. A plain value left under [KEY_PASSWORD] by
+     * an earlier build is encrypted and removed the first time it is read.
+     */
+    var password: String
+        get() {
+            prefs.getString(KEY_PASSWORD, null)?.let { legacy ->
+                password = legacy
+                return legacy
+            }
+            val stored = prefs.getString(KEY_PASSWORD_ENCRYPTED, "").orEmpty()
+            return AkatsukiSecretStore.decrypt(stored).orEmpty()
+        }
+        set(value) = prefs.edit {
+            putString(KEY_PASSWORD_ENCRYPTED, AkatsukiSecretStore.encrypt(value))
+            remove(KEY_PASSWORD)
+        }
+
+    val hasPassword: Boolean
+        get() = prefs.getString(KEY_PASSWORD_ENCRYPTED, "").orEmpty().isNotEmpty() ||
+            !prefs.getString(KEY_PASSWORD, null).isNullOrEmpty()
 
     val enabled: Boolean get() = prefs.getBoolean(KEY_ENABLED, true)
 

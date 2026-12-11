@@ -140,9 +140,12 @@ jobs:
           pip3 install --upgrade meson
           bash llamatik-native/wsl-setup.sh --headers-only || true
 
-      - name: Add swap space (8GB)
+      # The runner has 16 GB; the Gradle daemon, the Kotlin daemon and the native builds together come close.
+      - name: Add swap space (12GB)
         run: |
-          sudo fallocate -l 8G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile || true
+          sudo swapoff -a || true
+          sudo rm -f /swapfile /mnt/swapfile || true
+          sudo fallocate -l 12G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile || true
           free -h
 
       - name: Install Android SDK CMake 3.22.1
@@ -150,11 +153,11 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v5
 
+      # Two workers: with four, the runner ran out of memory and lost contact mid-build.
       - name: Build Akatsuki Reader
-        env:
-          JAVA_TOOL_OPTIONS: -Xmx4g
         run: >-
-          ./gradlew assembleNomtlRelease -Penable-updater --max-workers=4
+          ./gradlew assembleNomtlRelease -Penable-updater --max-workers=2 -Dorg.gradle.workers.max=2
+          -Pkotlin.daemon.jvmargs=-Xmx3g
           -Pakatsuki.versionName=${{ steps.version.outputs.name }}
           -Pakatsuki.versionCode=${{ steps.version.outputs.code }}
 

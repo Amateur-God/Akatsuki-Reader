@@ -104,6 +104,7 @@ class AndroidSourceManager(
                 .combine(globalAppGraph.novelPluginRepository.plugins) { triple, plugins ->
                     triple to plugins
                 }
+                .combine(eu.kanade.tachiyomi.akatsuki.AkatsukiSources.sourcesFlowForManager) { value, _ -> value } // Akatsuki
                 // KMK <--
                 .collectLatest { (triple, novelPlugins) ->
                     val (extensions, enableExhentai, isHentaiEnabled) = triple
@@ -153,6 +154,7 @@ class AndroidSourceManager(
                             // instance shows "Set the server address" on first browse, which is the
                             // same answer every other self-hosted source gives.
                             put(KOMGA_SOURCE_ID, Komga(context, KOMGA_SOURCE_ID))
+                            eu.kanade.tachiyomi.akatsuki.AkatsukiSources.registerInto(this, ::registerStubSource) // Akatsuki
                             // KMK <--
                             // KMK --> User-installed novel plugins (#104). Their ids come from a
                             // range no extension uses; a deleted plugin leaves a stub behind so

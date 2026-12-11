@@ -8,6 +8,11 @@ val akatsukiVersionName = providers.gradleProperty("akatsuki.versionName").orNul
 val akatsukiVersionCode = providers.gradleProperty("akatsuki.versionCode").orNull?.toInt()
 val akatsukiAppName = providers.gradleProperty("akatsuki.appName").orNull ?: "Akatsuki Reader"
 
+// resValues are off by default in recent AGP; without this the app_name override below is silently dropped.
+extensions.configure<com.android.build.api.dsl.ApplicationExtension>("android") {
+    buildFeatures.resValues = true
+}
+
 extensions.configure<com.android.build.api.variant.ApplicationAndroidComponentsExtension>("androidComponents") {
     onVariants { variant ->
         val upstreamId = variant.applicationId.get()

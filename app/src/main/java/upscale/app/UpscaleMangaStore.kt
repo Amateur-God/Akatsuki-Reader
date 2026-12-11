@@ -35,6 +35,11 @@ class UpscaleMangaStore(
 
     fun isEnabled(mangaId: Long): Boolean = pref(mangaId).get()
 
+    /** The stored choice, or null when this entry has never been toggled. */
+    fun storedOverride(mangaId: Long): Boolean? = pref(mangaId).let { preference ->
+        if (preference.isSet()) preference.get() else null
+    }
+
     fun setEnabled(mangaId: Long, enabled: Boolean) {
         pref(mangaId).set(enabled)
     }

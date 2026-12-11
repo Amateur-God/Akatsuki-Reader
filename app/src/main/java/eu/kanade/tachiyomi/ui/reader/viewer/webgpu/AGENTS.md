@@ -63,6 +63,12 @@ closing a reader drops that buffer, not the HTTP download.
    input. Both whole-file and streaming header validation reserve the decoded aspect immediately.
    Partial previews and whole-file fallback remain upstream behavior. The loader never cuts a tall
    source image into reader pages; `Mipmap` owns GPU texture tiling.
+   Whole-file eligibility is per page, not a static property of extension registration:
+   `WebGpuExtension.requiresWholeFile(context)` defaults to `transformsBytes`, while the upscaler
+   asks `isUpscaleActive` for the current manga. `startStreamDecode` is suspend and evaluates the
+   active extensions in order, short-circuiting on the first whole-file requirement. Inactive
+   upscaling therefore retains streaming; active upscaling uses complete source bytes.
+   `WebGpuExtensionsTest` pins the default, context, ordering, short-circuit, and switched-off cases.
 5. Still images arrive with EXIF already applied by decoder v18. Dual-page rotate-to-fit uses
    `ImageUtil.rotateQuarter`; `downsampleTargetForDisplay` uses `WebGpuMemoryBudget.maxDecodedPixels`.
    `ImageUtil.resize`/`resizeF16` is the only resize path.
@@ -203,6 +209,14 @@ actually measured. Prewarm is diagnostic only, not a substitute for invalidation
 `enabled = false` synchronously calls `invalidate()`, and doing that before those fields exist crashes
 cache-disabled/PowerVR viewer construction. `ImageViewerStateConstructionHarness` executes this real
 path with only platform/GPU boundaries replaced.
+
+Page-turn springs use `PageTurnMotion.OFFSET_VISIBILITY_THRESHOLD` (0.0001 viewport), not the 0.002
+used by pan/zoom motion. Offset is measured in whole viewports: the old threshold let the final frame
+sit several physical pixels from rest before the page-change snap, which presented as a directional
+jump in Basic, flip and cube transitions. Both gesture release and `animatePageTurn` use the constant;
+`PageTurnMotionTest` keeps the residual below half a pixel even at 4096 px. The renderer's mixed JUnit
+4/Jupiter suite runs as `:webgpuviewer:library:testDebugUnitTest` (63 tests), with default Android
+stub return values enabled because pure page-policy tests initialize `WebGpuRenderer` and `Log`.
 
 `ImageViewerState` registers rebuild/loss listeners. Its tile renderer is **abandoned**, not cleaned
 through dead handles: worker jobs are cancelled, references dropped, and a fresh `TileRenderer` gets
@@ -424,8 +438,15 @@ nested class through a type alias - so `PageKey.Reader` does not compile.
 | Continuous progress stays on the old chapter or jumps back | `ContinuousChapterProgressHarness`: the anchor owns chapter changes; only same-chapter read-through owns ordinary progress |
 | Disable zoom out is ignored in continuous mode | `WebGpuRestoreHarness` zoom policy checks: enabling `webtoonDisableZoomOut` sets the fitted-width floor and pulls an already-zoomed-out strip home; disabling it allows the 0.1 floor |
 | WebGPU paged RTL taps or chapter edges move opposite the tapped side | `WebGpuTapNavigationHarness`; route zones through shared `actionOf` to `moveForward`/`moveBackward`, with no second raw-zone `isReversed` reversal in `onTap` |
+| Basic/flip/cube page turns jump a few pixels as they settle | `PageTurnMotionTest`; both page-turn springs must use the sub-pixel `PageTurnMotion` threshold, not the pan/zoom threshold |
 | Translation appears then disappears | Compare selection, translated-image ownership, spread invalidation and eviction cleanup |
 | ArtCNN does nothing | Whether tiles are enabled, whether the filter is in `imageFilters`, and its backoff/log line |
+| `nativeProcess$upscale` / `nativeDestroy$upscale` is missing on ARM | `upscale/AGENTS.md`: pin the internal JNI methods with `@JvmName`; a loaded library/session is not proof of inference |
+| Per-manga upscale opt-out is ignored with default-on | `UpscaleMangaStore.storedOverride` must distinguish unset from explicit false; global/per-manga/category/default order belongs to `UpscaleEnablement` |
+| Online pages never stream even with upscaling off | `requiresWholeFile` must be evaluated per page, not from static extension registration |
+| The same page pays native upscaling repeatedly | Inspect cache hits and `UpscalePageCache`: PNG output must pass cache-header validation instead of being deleted on every read |
+| A Vulkan screenshot is black even though decode succeeded | Not output evidence by itself. Inspect the cached image bytes and DecodeTrace/draw diagnostics; direct GPU presentation is not always captured |
+| Restored paged enhancement stays stuck while other pages fill the upscale cache | Check `executePrefetch` enablement and `processStep` single-flight. Opted-out prefetch used to build the backlog; display/prefetch used to repeat the same cache key. Do not change decode geometry for this |
 
 ## Update discipline
 

@@ -60,6 +60,8 @@ data class PolicyInput(
     val nativeAvailable: Boolean,
     val vulkanAvailable: Boolean,
     val npuAvailable: Boolean,
+    val ncnnAvailable: Boolean,
+    val onnxAvailable: Boolean,
     /**
      * The catalog's candidates for a family + format, nearest-scale-first. The model layer
      * decides what exists; the policy decides what runs.
@@ -148,7 +150,7 @@ object UpscalePolicy {
             val backendUsable = when (backend) {
                 BackendPref.VULKAN -> input.vulkanAvailable
                 BackendPref.NPU -> input.npuAvailable
-                else -> true
+                else -> if (format == "NCNN") input.ncnnAvailable else input.onnxAvailable
             }
             if (!backendUsable) return@mapNotNull null
             val candidate = input.modelsFor(config.modelFamily, format)

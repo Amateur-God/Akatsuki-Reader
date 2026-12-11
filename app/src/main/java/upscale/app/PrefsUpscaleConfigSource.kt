@@ -70,7 +70,7 @@ class PrefsUpscaleConfigSource(
             prefetchDepth = prefs.prefetchDepth().get().coerceIn(0, 5),
             tileRefinement = prefs.tileRefinement().get(),
             defaultForNewEntries = prefs.defaultForNewEntries().get(),
-            perMangaEnabled = { mangaId -> store.isEnabled(mangaId) },
+            perMangaOverride = { mangaId -> store.storedOverride(mangaId) },
         )
     }
 

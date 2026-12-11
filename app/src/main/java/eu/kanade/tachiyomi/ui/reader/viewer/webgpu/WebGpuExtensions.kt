@@ -81,6 +81,12 @@ interface WebGpuExtension {
     val transformsBytes: Boolean get() = false
 
     /**
+     * Whether this page must be fully available before decoding starts. Defaults to [transformsBytes]
+     * so existing extensions keep their behavior; page-specific features can answer per manga.
+     */
+    suspend fun requiresWholeFile(context: WebGpuPageContext): Boolean = transformsBytes
+
+    /**
      * Called once a page has a finished image, with the bytes it was decoded from.
      *
      * [sourceBytes] are the page's own bytes rather than any extension's output, so a consumer sees
@@ -184,6 +190,20 @@ object WebGpuExtensions {
     }
 
     fun hasByteTransforms(): Boolean = active().any { it.transformsBytes }
+}
+
+/**
+ * Answers whether any active extension requires complete source bytes for this page, short-circuiting
+ * on the first affirmative answer so no later extension pays for an eligibility check it cannot change.
+ */
+internal suspend fun requiresWholeFile(
+    extensions: List<WebGpuExtension>,
+    context: WebGpuPageContext,
+): Boolean {
+    for (extension in extensions) {
+        if (extension.requiresWholeFile(context)) return true
+    }
+    return false
 }
 
 /**

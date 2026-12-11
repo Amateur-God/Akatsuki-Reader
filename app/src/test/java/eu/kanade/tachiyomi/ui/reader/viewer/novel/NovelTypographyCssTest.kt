@@ -38,4 +38,21 @@ class NovelTypographyCssTest {
         css.contains("td, th").shouldBeTrue()
         css.contains("line-height: var(--kmk-line) !important;").shouldBeTrue()
     }
+
+    @Test
+    fun `unbroken prose and preformatted text wrap inside the column`() {
+        val css = NovelTypographyCss.stylesheet(NovelTypography())
+
+        css shouldContain "overflow-wrap: anywhere !important;"
+        css shouldContain "pre { white-space: pre-wrap !important; }"
+        css.contains("word-break: break-word") shouldBe false
+    }
+
+    @Test
+    fun `overflow protection survives custom CSS mode`() {
+        val css = NovelTypographyCss.stylesheet(NovelTypography(), customCssActive = true)
+
+        css shouldContain "overflow-wrap: anywhere !important;"
+        css shouldContain "pre { white-space: pre-wrap !important; }"
+    }
 }

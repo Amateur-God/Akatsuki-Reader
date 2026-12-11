@@ -30,6 +30,6 @@ data class UpscaleConfig(
     val tileRefinement: Boolean = true,
     /** Whether a NEW library entry defaults to opted-in (per-manga store still overrides). */
     val defaultForNewEntries: Boolean = false,
-    /** Whether the manga itself is opted in (the per-manga store's stored value). */
-    val perMangaEnabled: (mangaId: Long) -> Boolean = { false },
+    /** The manga's stored choice, or null when it has never been toggled. */
+    val perMangaOverride: (mangaId: Long) -> Boolean? = { null },
 )

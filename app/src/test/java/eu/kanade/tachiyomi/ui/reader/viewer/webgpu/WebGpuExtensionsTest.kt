@@ -216,7 +216,7 @@ class WebGpuExtensionsTest {
     }
 
     @Test
-    fun `only an active byte transformer disables streaming`() = runTest {
+    fun `default whole-file requirement preserves the byte-transform flag`() = runTest {
         val postOnly = object : WebGpuExtension {
             override val id = "t.post-only"
         }
@@ -224,13 +224,45 @@ class WebGpuExtensionsTest {
             override val id = "t.transforming"
             override val transformsBytes = true
         }
+        val context = WebGpuPageRef(mangaId = 42L)
+
+        postOnly.requiresWholeFile(context) shouldBe false
+        transforming.requiresWholeFile(context) shouldBe true
+    }
+
+    @Test
+    fun `whole-file requirement follows page context and short-circuits`() = runTest {
+        val calls = mutableListOf<String>()
+        fun extension(id: String, answer: Boolean) = object : WebGpuExtension {
+            override val id = id
+            override val transformsBytes = true
+
+            override suspend fun requiresWholeFile(context: WebGpuPageContext): Boolean {
+                calls += "$id:${context.mangaId}"
+                return answer
+            }
+        }
+        val inactive = extension("t.inactive", false)
+        val active = extension("t.active", true)
+        val unread = extension("t.unread", true)
+
+        requiresWholeFile(listOf(inactive, active, unread), WebGpuPageRef(mangaId = 42L)) shouldBe true
+        calls shouldBe listOf("t.inactive:42", "t.active:42")
+    }
+
+    @Test
+    fun `switched-off extensions do not require whole-file bytes`() = runTest {
+        val transforming = object : WebGpuExtension {
+            override val id = "t.transforming"
+            override val transformsBytes = true
+        }
+        val context = WebGpuPageRef(mangaId = 42L)
         try {
-            WebGpuExtensions.install(postOnly)
-            WebGpuExtensions.hasByteTransforms() shouldBe false
             WebGpuExtensions.install(transforming)
-            WebGpuExtensions.hasByteTransforms() shouldBe true
+            requiresWholeFile(WebGpuExtensions.active(), context) shouldBe true
+
             WebGpuExtensions.setEnabled("t.transforming", false)
-            WebGpuExtensions.hasByteTransforms() shouldBe false
+            requiresWholeFile(WebGpuExtensions.active(), context) shouldBe false
         } finally {
             restore()
         }

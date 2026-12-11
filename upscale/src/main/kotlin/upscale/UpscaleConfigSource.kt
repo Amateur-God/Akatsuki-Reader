@@ -15,7 +15,7 @@ interface UpscaleConfigSource {
     /**
      * The enablement override for [mangaId] from categories, or null when no category carries an
      * opinion (the per-manga stored value is NOT read here — the spine consults
-     * [UpscaleConfig.perMangaEnabled] first).
+     * [UpscaleConfig.perMangaOverride] first).
      */
     suspend fun overrideForManga(mangaId: Long): Boolean?
 }

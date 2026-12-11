@@ -20,7 +20,8 @@ internal suspend fun WebGpuViewer.transformFeatureBytes(
     sourceBytes: ByteArray,
 ): ByteArray = applyByteTransforms(WebGpuExtensions.active(), featurePageContext(page), sourceBytes)
 
-internal fun WebGpuViewer.bypassStreamingForFeatures(): Boolean = WebGpuExtensions.hasByteTransforms()
+internal suspend fun WebGpuViewer.bypassStreamingForFeatures(page: ViewerReaderPage): Boolean =
+    requiresWholeFile(WebGpuExtensions.active(), featurePageContext(page))
 
 internal fun WebGpuViewer.displayFeaturePage(page: ViewerReaderPage, original: ImagePage): ImagePage =
     displayTranslationPage(page, original)

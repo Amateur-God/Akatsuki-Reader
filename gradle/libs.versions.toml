@@ -31,7 +31,7 @@ mlkit_text_chinese = "16.0.1"
 mlkit_text_japanese = "16.0.1"
 mlkit_text_korean = "16.0.1"
 mlkit_genai_prompt = "1.0.0-beta4"
-onnxruntime = "1.20.0"
+onnxruntime = "1.23.2"
 # llamatik is built locally from the external/llamatik fork (see llamatik-native/) — no version catalog entry
 
 [libraries]

@@ -10,6 +10,7 @@ import upscale.core.UpscalePreset
 import upscale.identity.UpscaleIdentity
 import upscale.policy.ModelCandidate
 import upscale.policy.PolicyInput
+import upscale.policy.UpscaleEnablement
 import upscale.policy.UpscaleConfig
 import upscale.policy.UpscalePlan
 import upscale.policy.UpscalePolicy
@@ -49,6 +50,8 @@ fun main() {
         native: Boolean = true,
         vulkan: Boolean = true,
         npu: Boolean = false,
+        ncnn: Boolean = true,
+        onnx: Boolean = true,
         models: List<ModelCandidate> = listOf(ModelCandidate("realcugan-2x", 2, "NCNN")),
         ready: (String) -> Boolean = { true },
     ) = PolicyInput(
@@ -61,7 +64,9 @@ fun main() {
         nativeAvailable = native,
         vulkanAvailable = vulkan,
         npuAvailable = npu,
-        modelsFor = { _, _ -> models },
+        ncnnAvailable = ncnn,
+        onnxAvailable = onnx,
+        modelsFor = { _, format -> models.filter { it.format == format } },
         modelReady = ready,
     )
 
@@ -69,6 +74,64 @@ fun main() {
     val disabledPlan = UpscalePolicy.plan(disabled, input())
     check("disabled plan is empty", disabledPlan.isEmpty)
     check("disabled plan carries the reason", disabledPlan.skipReason == "upscaling disabled")
+
+    // ---- enablement: global -> per-manga -> category -> default ----
+    check(
+        "global off wins over every opt-in",
+        !UpscaleEnablement.resolve(
+            UpscaleConfig(enabled = false, defaultForNewEntries = true, perMangaOverride = { true }),
+            mangaId = 1L,
+            categoryOverride = true,
+        ),
+    )
+    check(
+        "per-manga opt-in beats category opt-out and default off",
+        UpscaleEnablement.resolve(
+            UpscaleConfig(enabled = true, defaultForNewEntries = false, perMangaOverride = { true }),
+            mangaId = 1L,
+            categoryOverride = false,
+        ),
+    )
+    check(
+        "per-manga opt-out beats category opt-in and default on",
+        !UpscaleEnablement.resolve(
+            UpscaleConfig(enabled = true, defaultForNewEntries = true, perMangaOverride = { false }),
+            mangaId = 1L,
+            categoryOverride = true,
+        ),
+    )
+    check(
+        "category opt-in beats default off",
+        UpscaleEnablement.resolve(
+            UpscaleConfig(enabled = true, defaultForNewEntries = false, perMangaOverride = { null }),
+            mangaId = 1L,
+            categoryOverride = true,
+        ),
+    )
+    check(
+        "category opt-out beats default on",
+        !UpscaleEnablement.resolve(
+            UpscaleConfig(enabled = true, defaultForNewEntries = true, perMangaOverride = { null }),
+            mangaId = 1L,
+            categoryOverride = false,
+        ),
+    )
+    check(
+        "unset overrides inherit default on",
+        UpscaleEnablement.resolve(
+            UpscaleConfig(enabled = true, defaultForNewEntries = true, perMangaOverride = { null }),
+            mangaId = 1L,
+            categoryOverride = null,
+        ),
+    )
+    check(
+        "unset overrides inherit default off",
+        !UpscaleEnablement.resolve(
+            UpscaleConfig(enabled = true, defaultForNewEntries = false, perMangaOverride = { null }),
+            mangaId = 1L,
+            categoryOverride = null,
+        ),
+    )
 
     val enabledConfig = UpscaleConfig(enabled = true)
     val animatedPlan = UpscalePolicy.plan(enabledConfig, input(animated = true))
@@ -109,6 +172,27 @@ fun main() {
     val noVulkanBackends = noVulkan.steps.filterIsInstance<UpscalePlan.Step.Native>().map { it.backendPref }
     check("no-vulkan plan skips VULKAN", BackendPref.VULKAN !in noVulkanBackends)
     check("no-vulkan plan keeps CPU", BackendPref.CPU in noVulkanBackends)
+
+    val bothModelFormats = listOf(
+        ModelCandidate("realcugan-2x", 2, "NCNN"),
+        ModelCandidate("realcugan-2x-onnx", 2, "ONNX"),
+    )
+    val x86Auto = UpscalePolicy.plan(
+        UpscaleConfig(enabled = true, mode = UpscaleMode.AUTO, backendPref = BackendPref.AUTO),
+        input(vulkan = false, npu = false, ncnn = false, onnx = true, models = bothModelFormats),
+    )
+    val x86Native = x86Auto.steps.filterIsInstance<UpscalePlan.Step.Native>()
+    check("x86 Auto goes directly to CPU ONNX", x86Native.map { it.format } == listOf("ONNX"))
+    check("x86 Auto does not plan a dead NCNN step", x86Native.none { it.format == "NCNN" })
+    check("x86 Auto retains simple fallback", x86Auto.steps.last() is UpscalePlan.Step.Simple)
+
+    val armAuto = UpscalePolicy.plan(
+        UpscaleConfig(enabled = true, mode = UpscaleMode.AUTO, backendPref = BackendPref.AUTO),
+        input(vulkan = false, npu = false, ncnn = true, onnx = false, models = bothModelFormats),
+    )
+    val armNative = armAuto.steps.filterIsInstance<UpscalePlan.Step.Native>()
+    check("ARM Auto retains CPU NCNN", armNative.map { it.format } == listOf("NCNN"))
+    check("ARM Auto does not plan an absent ONNX step", armNative.none { it.format == "ONNX" })
 
     val npuPlan = UpscalePolicy.plan(
         UpscaleConfig(enabled = true, mode = UpscaleMode.NATIVE, backendPref = BackendPref.NPU),

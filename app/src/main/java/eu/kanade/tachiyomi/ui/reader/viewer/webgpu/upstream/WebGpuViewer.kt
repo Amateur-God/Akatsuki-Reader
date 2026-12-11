@@ -1708,9 +1708,9 @@ open class WebGpuViewer(
     }
 
     /** Decodes [page] while it downloads; on failure the whole-file decode takes over. */
-    private fun startStreamDecode(page: ViewerReaderPage, live: DownloadStream) {
-        // KMK --> Byte transforms need a complete source; post-decode-only extensions keep streaming.
-        if (bypassStreamingForFeatures()) return
+    // KMK --> Page-specific byte transforms need a complete source; inactive ones keep streaming.
+    private suspend fun startStreamDecode(page: ViewerReaderPage, live: DownloadStream) {
+        if (bypassStreamingForFeatures(page)) return
         // KMK <--
         synchronized(lock) {
             if (!pageInCache(page) || page.isDecoded || page.streamedFrom?.get() === live) return

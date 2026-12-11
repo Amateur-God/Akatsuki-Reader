@@ -37,9 +37,19 @@ backends it drives.
   (`realcugan-2x-denoise2x.onnx(.data)`, `realesrgan-anime-fast.onnx(.data)`). A fixed-shape
   ONNX (e.g. waifu2x's 90×90 export) cannot serve the tiler and must not be shipped as an
   artifact. Harness-pinned.
+- **ONNX Runtime is pinned to 1.23.2 because its JNI wrapper is 16 KB-aligned.** The 1.20.0
+  wrapper had 4096-byte `LOAD` alignment and failed on 16 KB devices even though the large ORT
+  library was already aligned. `python3 scripts/test_onnx_elf_alignment.py` parses the resolved
+  AAR's ELF headers for ARM64 and x86_64; run `:upscale:compileDebugKotlin` first when the AAR is
+  not cached. Do not patch the ELF headers or turn off the app's incremental packaging.
+- **Kotlin `internal external` JNI methods are module-mangled.** `nativeProcess` and
+  `nativeDestroy` must keep their `@JvmName` annotations: without them the JVM looks for
+  `nativeProcess$upscale`/`nativeDestroy$upscale`, which the C++ library does not export. Session
+  creation and a successful `System.loadLibrary` are not proof of inference; ARM64 verification
+  must run a real page. `NcnnJniAbiTest` pins the exact JVM names.
 - **The spine never reads a pref store or an Android class.** `UpscaleConfig` + resolver
   lambdas in, plan out; that is what makes the policy assertable offline
-  (`scripts/kotlinc-check/run-harness.sh UpscaleSpineHarness`, 48 assertions).
+  (`scripts/kotlinc-check/run-harness.sh UpscaleSpineHarness`, 60 assertions).
 - **Plans are chains, not choices.** `plan()` returns every step that MAY serve the page
   (e.g. VULKAN→NPU→CPU→Simple); the executor records demotions and falls through. Never
   collapse to one step at plan time — availability is per-session and racy.
@@ -54,11 +64,34 @@ backends it drives.
 - **MTL is decoupled by design.** `UpscalePreferences` has no `TranslationPreferences`
   dependency and no MTL gate; the per-manga toggle on MangaScreen shows whenever the global
   switch is on. Do not reintroduce the gate.
-- **Enablement ladder order:** global switch → per-manga store → category overrides (any
-  opt-in wins, else explicit opt-out) → default-for-new-entries. Lived in the spine so it is
-  one implementation.
-- **Cache identity:** `nativeKey` includes factor + modelId + preset + backend + format +
-  artifact hashes; `simpleKey` includes algo + mode. Model/backend changes self-invalidate.
+- **Enablement ladder order:** global switch → per-manga stored override → category overrides
+  (any opt-in wins, else explicit opt-out) → default-for-new-entries. The per-manga override is
+  tri-state: unset, true, or false. `Preference.isSet()` distinguishes an explicit false from an
+  unset preference, so default-on cannot override a user's explicit opt-out. The global check
+  returns before page-bound parsing or the category/database lookup.
+- **Runtime planning is format-specific as well as accelerator-specific.** CPU/NCNN requires
+  `ncnnAvailable`; CPU/ONNX requires `onnxAvailable`. x86 Auto therefore skips its absent NCNN
+  runtime instead of recording the same expected demotion on every page, while ARM keeps NCNN.
+  A runtime that exists but fails during session creation or inference still demotes and logs;
+  the policy must never hide that genuine failure.
+- **Cache identity and encoding must agree.** `nativeKey` includes factor + modelId + preset +
+  backend + format + artifact hashes; `simpleKey` includes algo + mode. Model/backend changes
+  self-invalidate. `PageBitmap.compressForCache` returns PNG before trying WebP, so
+  `UpscalePageCache.hasCompleteImageHeader` must accept the PNG signature as well as JPEG/WebP.
+  Rejecting PNG deletes every ordinary cache entry on read and silently repeats the entire native
+  inference; `UpscalePageCacheTest` covers PNG readback. Verify cache hits on-device when measuring
+  speed — a screenshot cannot establish whether inference ran again.
+- **Emulator CPU inference is not a hardware benchmark.** ARM64 translated execution took roughly
+  a minute for one small NCNN page during the JNI investigation. Use the DecodeTrace outcome,
+  backend/cache status, and output-byte inspection to establish correctness; do not extrapolate
+  those emulator timings to a physical ARM device.
+- **Prefetch obeys display enablement and shares work.** `executePrefetch` must check
+  `isEnabledForManga` before invoking the byte provider; an opted-out reader must never build a
+  native-inference backlog. `processStep` deduplicates a cache key across display and prefetch,
+  writes the cache before releasing waiters, completes the deferred on every outcome, and removes
+  failures so the next call can retry. `UpscaleControllerConcurrencyTest` pins opt-out gating,
+  display/prefetch single-flight, and failure cleanup. The earlier restored-paged stall came from
+  opted-out prefetch plus duplicate same-key work, not from the renderer's decode geometry.
 - **A coroutine launched from `init` can run before the constructor returns.** Kotlin
   initializes properties in declaration order, so a collector that touches a property declared
   *below* the `init` block sees it as `null`. `PrefsUpscaleConfigSource` crashed the reader this

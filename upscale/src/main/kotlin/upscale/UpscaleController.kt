@@ -1,5 +1,6 @@
 package upscale
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
@@ -21,11 +22,13 @@ import upscale.native.DeviceProbe
 import upscale.policy.ModelCandidate
 import upscale.policy.PolicyInput
 import upscale.policy.UpscaleConfig
+import upscale.policy.UpscaleEnablement
 import upscale.policy.UpscalePlan
 import upscale.policy.UpscalePolicy
 import upscale.sched.PrefetchScheduler
 import upscale.status.UpscaleStatusHub
 import upscale.store.UpscalePageCache
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * The app-facing facade over the upscaling spine: gates and API shape live here, every decision
@@ -59,6 +62,9 @@ class UpscaleController(
         executePrefetch(work)
     }
 
+    /** One computation per cache key across reader display and speculative prefetch. */
+    private val stepInFlight = ConcurrentHashMap<String, CompletableDeferred<UpscaleOutcome?>>()
+
     fun config(): UpscaleConfig = configSource.current()
 
     fun isEnabled(): Boolean = configSource.current().enabled
@@ -67,9 +73,10 @@ class UpscaleController(
     suspend fun isEnabledForManga(mangaId: Long): Boolean {
         if (mangaId <= 0) return false
         val config = configSource.current()
-        if (config.perMangaEnabled(mangaId)) return true
-        configSource.overrideForManga(mangaId)?.let { return it }
-        return config.defaultForNewEntries
+        // Avoid the category/database leg entirely when the global switch or a stored choice can answer.
+        if (!config.enabled) return false
+        config.perMangaOverride(mangaId)?.let { return it }
+        return UpscaleEnablement.resolve(config, mangaId, configSource.overrideForManga(mangaId))
     }
 
     /** Whether the WebGPU viewer's ArtCNN tile sampler is active under the current config. */
@@ -125,26 +132,22 @@ class UpscaleController(
             }
             status.markRunning(mangaId, chapterId, pageIndex, backend.id)
             val start = System.currentTimeMillis()
-            val outcome = runCatching {
-                backend.process(
-                    UpscaleRequest(
-                        mangaId = mangaId,
-                        chapterId = chapterId,
-                        pageIndex = pageIndex,
-                        sourceBytes = bytes,
-                        reason = UpscaleReason.DISPLAY,
-                        target = step.toTarget(plan),
-                    ),
-                )
-            }.getOrElse { error ->
-                if (error is kotlinx.coroutines.CancellationException) throw error
-                logcat(LogPriority.WARN) { "Upscale ${backend.id}/$modelId failed: ${error.message}" }
-                null
-            }
+            val outcome = processStep(
+                cacheKey = cacheKey,
+                cacheEnabled = config.cacheEnabled,
+                backend = backend,
+                request = UpscaleRequest(
+                    mangaId = mangaId,
+                    chapterId = chapterId,
+                    pageIndex = pageIndex,
+                    sourceBytes = bytes,
+                    reason = UpscaleReason.DISPLAY,
+                    target = step.toTarget(plan),
+                ),
+            )
             val elapsed = System.currentTimeMillis() - start
             when (outcome) {
                 is UpscaleOutcome.Served -> {
-                    if (config.cacheEnabled) cache.putCached(cacheKey, outcome.bytes)
                     status.markDone(mangaId, chapterId, pageIndex, backend.id, outcome.modelId, elapsed, fromCache = false)
                     status.tryEmit(
                         UpscaleStatusHub.Event.Served(
@@ -205,6 +208,9 @@ class UpscaleController(
     fun cancelPrefetch(mangaId: Long, chapterId: Long) = prefetch.cancelChapter(mangaId, chapterId)
 
     private suspend fun executePrefetch(work: PrefetchScheduler.PrefetchWork) {
+        // Display enablement applies to speculative work too, or an opted-out reader builds a
+        // native-inference backlog that later blocks the pages it is trying to display.
+        if (!isEnabledForManga(work.mangaId)) return
         val bytes = runCatching { work.bytesProvider() }.getOrNull() ?: return
         val config = configSource.current()
         val plan = UpscalePolicy.plan(config, buildPolicyInput(config, bytes, ReaderKind.PAGER))
@@ -219,25 +225,22 @@ class UpscaleController(
             if (backend.readiness.value is Readiness.Unavailable) continue
             status.markRunning(work.mangaId, work.chapterId, work.pageIndex, backend.id)
             val start = System.currentTimeMillis()
-            val outcome = runCatching {
-                backend.process(
-                    UpscaleRequest(
-                        mangaId = work.mangaId,
-                        chapterId = work.chapterId,
-                        pageIndex = work.pageIndex,
-                        sourceBytes = bytes,
-                        reason = UpscaleReason.PREFETCH,
-                        target = step.toTarget(plan),
-                    ),
-                )
-            }.getOrElse { error ->
-                if (error is kotlinx.coroutines.CancellationException) throw error
-                null
-            }
+            val outcome = processStep(
+                cacheKey = cacheKey,
+                cacheEnabled = config.cacheEnabled,
+                backend = backend,
+                request = UpscaleRequest(
+                    mangaId = work.mangaId,
+                    chapterId = work.chapterId,
+                    pageIndex = work.pageIndex,
+                    sourceBytes = bytes,
+                    reason = UpscaleReason.PREFETCH,
+                    target = step.toTarget(plan),
+                ),
+            )
             val elapsed = System.currentTimeMillis() - start
             when (outcome) {
                 is UpscaleOutcome.Served -> {
-                    if (config.cacheEnabled) cache.putCached(cacheKey, outcome.bytes)
                     status.markDone(work.mangaId, work.chapterId, work.pageIndex, backend.id, outcome.modelId, elapsed, fromCache = false)
                     status.tryEmit(
                         UpscaleStatusHub.Event.Served(
@@ -289,6 +292,41 @@ class UpscaleController(
 
     // ---- internals ----
 
+    /**
+     * Runs a plan step once for all callers waiting on the same cache key. The owner writes the
+     * cache before releasing waiters; both display and prefetch therefore share the native call
+     * instead of sequentially repeating it after the inference semaphore is released.
+     */
+    private suspend fun processStep(
+        cacheKey: String,
+        cacheEnabled: Boolean,
+        backend: UpscalerBackend,
+        request: UpscaleRequest,
+    ): UpscaleOutcome? {
+        val new = CompletableDeferred<UpscaleOutcome?>()
+        val existing = stepInFlight.putIfAbsent(cacheKey, new)
+        if (existing != null) return existing.await()
+        try {
+            val outcome = runCatching { backend.process(request) }.getOrElse { error ->
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                logcat(LogPriority.WARN) {
+                    "Upscale ${backend.id}/${request.target.modelId} failed: ${error.message}"
+                }
+                null
+            }
+            if (outcome is UpscaleOutcome.Served && cacheEnabled) {
+                cache.putCached(cacheKey, outcome.bytes)
+            }
+            new.complete(outcome)
+            return outcome
+        } catch (error: Throwable) {
+            new.completeExceptionally(error)
+            throw error
+        } finally {
+            stepInFlight.remove(cacheKey, new)
+        }
+    }
+
     private fun buildPolicyInput(
         config: UpscaleConfig,
         bytes: ByteArray,
@@ -306,6 +344,8 @@ class UpscaleController(
             nativeAvailable = probe.isAvailable(),
             vulkanAvailable = probe.isVulkanAvailable(),
             npuAvailable = probe.isNpuAvailable(),
+            ncnnAvailable = probe.isNcnnAvailable(),
+            onnxAvailable = probe.isOrtRuntimeAvailable(),
             modelsFor = { family, format ->
                 val modelFormat = if (format == "ONNX") UpscaleModelFormat.ONNX else UpscaleModelFormat.NCNN
                 models.candidateModels(family.name, modelFormat, scale).map { (id, nativeScale) ->

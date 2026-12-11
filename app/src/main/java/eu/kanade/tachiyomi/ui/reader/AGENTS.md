@@ -261,6 +261,13 @@ inside tables: `NovelTypographyCss` emits a later zero-margin rule for prose ele
 so every one-line row does not inherit the same tall paragraph block. Font size and line height still
 apply there, and active custom CSS keeps ownership of table margins. `TypographyHarness` covers it.
 
+Long unbroken prose and `<pre>` content use `overflow-wrap: anywhere`; preformatted blocks also use
+`white-space: pre-wrap`, preserving whitespace without letting a line escape the column and disappear
+under the paged view's `overflow: hidden`. Do not replace this with unconditional
+`word-break: break-word`, which breaks CJK and ruby layout. The rules remain present in custom-CSS
+mode, with the reader's later custom sheet still able to override them deliberately.
+`NovelTypographyCssTest` covers default and custom-CSS emission.
+
 **The base URL is per document, and it is the highest-consequence detail in the folder.** For an EPUB
 it comes from `TextPage.baseHref` through `TextBaseUrlSource`, which maps the spine item to the
 *directory* containing it — not the archive root. With the root as the base, a document at

@@ -33,6 +33,8 @@ class DeviceProbe(private val context: Context) {
 
     fun isVulkanAvailable(): Boolean = snapshot().vulkanDevices > 0
 
+    fun isNcnnAvailable(): Boolean = snapshot().ncnnLoaded
+
     fun isNpuAvailable(): Boolean = snapshot().nnapiAvailable
 
     fun isOrtRuntimeAvailable(): Boolean = snapshot().ortRuntimeAvailable || snapshot().nnapiAvailable

@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.os.Build
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
+import kotlin.jvm.JvmName
 
 /** ARM/Vulkan is optional; x86 keeps the bitmap fallback available. */
 internal fun supportsNativeUpscalerAbi(): Boolean =
@@ -77,6 +78,7 @@ object NcnnUpscaler {
         threads: Int,
     ): Long
 
+    @JvmName("nativeProcess")
     internal external fun nativeProcess(
         handle: Long,
         inputPixels: IntArray,
@@ -89,6 +91,7 @@ object NcnnUpscaler {
         outputPixels: IntArray,
     ): Int
 
+    @JvmName("nativeDestroy")
     internal external fun nativeDestroy(handle: Long)
 }
 

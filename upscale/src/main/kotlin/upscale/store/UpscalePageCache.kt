@@ -61,6 +61,9 @@ class UpscalePageCache(
         ) {
             return true
         }
+        if (bytes.size >= PNG_HEADER.size && PNG_HEADER.indices.all { bytes[it] == PNG_HEADER[it] }) {
+            return true
+        }
         if (bytes.size < 12) return false
         return bytes[0] == 'R'.code.toByte() && bytes[1] == 'I'.code.toByte() &&
             bytes[2] == 'F'.code.toByte() && bytes[3] == 'F'.code.toByte() &&
@@ -225,6 +228,7 @@ class UpscalePageCache(
         private const val JPEG_SOI_0 = 0xFF
         private const val JPEG_SOI_1 = 0xD8
         private const val JPEG_MARKER_3 = 0xFF
+        private val PNG_HEADER = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
 
         fun formatBytes(bytes: Long): String {
             if (bytes <= 0) return "0 MB"

@@ -50,6 +50,11 @@ class UpscalePageCacheTest {
         magic.copyInto(it)
     }
 
+    private fun pngPayload(size: Int = 64): ByteArray = ByteArray(size).also {
+        val magic = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
+        magic.copyInto(it)
+    }
+
     /** The old 3-arg `cacheKey`: blank extras are the same as none. */
     private fun cacheKey(bytes: ByteArray, factor: Float, model: String): String =
         UpscaleIdentity.key(bytes, factor, model, "", "")
@@ -102,6 +107,17 @@ class UpscalePageCacheTest {
         val payload = jpegPayload()
         manager.putCached(key, payload)
         manager.getCached(key) shouldBe payload
+    }
+
+    @Test
+    fun `PNG encoded pages survive cache readback`(@TempDir root: Path) {
+        val manager = UpscalePageCache(root.toFile())
+        val key = "a".repeat(64)
+        val payload = pngPayload()
+        manager.putCached(key, payload)
+
+        manager.getCached(key) shouldBe payload
+        assertTrue(File(cacheDir(root), "$key.webp").exists(), "a valid PNG entry must not be deleted")
     }
 
     // ---------- reads: missing, empty, corrupt and expired entries ----------

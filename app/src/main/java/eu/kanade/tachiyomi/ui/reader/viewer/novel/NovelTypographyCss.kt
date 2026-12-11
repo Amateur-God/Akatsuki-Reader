@@ -131,6 +131,16 @@ object NovelTypographyCss {
             // colour and the sizing yield to active custom CSS (see [yieldsFlow]).
             if (!yieldsFlow) appendLine(elementsRule(t, reassertedColour))
 
+            // A long URL, identifier or preformatted line must not escape the column and disappear
+            // under `overflow: hidden`. `anywhere` breaks only content that cannot fit otherwise,
+            // unlike the CJK-unsafe unconditional `word-break: break-word`. Preformatted blocks
+            // keep their whitespace but wrap at the column edge. This stays present with custom
+            // CSS; the reader's later stylesheet can still override it deliberately.
+            appendLine("body, p, div, span, li, td, th, blockquote, dd, dt, section, article, h1, h2, h3, h4, h5, h6, figcaption, small, pre {")
+            appendLine("  overflow-wrap: anywhere !important;")
+            appendLine("}")
+            appendLine("pre { white-space: pre-wrap !important; }")
+
             if (!yieldsFlow) {
                 appendLine("p, div, blockquote, li, dd, section, article {")
                 appendLine("  margin-top: 0 !important;")

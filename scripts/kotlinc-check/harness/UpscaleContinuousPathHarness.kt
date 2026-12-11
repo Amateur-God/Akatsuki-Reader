@@ -48,6 +48,8 @@ fun main() {
             nativeAvailable = true,
             vulkanAvailable = true,
             npuAvailable = false,
+            ncnnAvailable = true,
+            onnxAvailable = true,
             modelsFor = { _, _ -> listOf(ModelCandidate("realcugan-2x", 2, "NCNN")) },
             modelReady = { _: String -> true },
         ),

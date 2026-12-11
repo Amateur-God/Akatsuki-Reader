@@ -37,6 +37,7 @@ object LocaleHelper {
         return when (lang) {
             SourcesViewModel.LAST_USED_KEY -> context.stringResource(MR.strings.last_used_source)
             SourcesViewModel.PINNED_KEY -> context.stringResource(MR.strings.pinned_sources)
+            SourcesViewModel.AKATSUKI_SERVER_KEY -> "Akatsuki Server" // Akatsuki
             "other" -> context.stringResource(MR.strings.other_source)
             "all" -> context.stringResource(MR.strings.multi_lang)
             else -> getLocalizedDisplayName(lang)

@@ -92,7 +92,9 @@ fun WebView.setDefaultSettings() {
         displayZoomControls = false
     }
 
-    CookieManager.getInstance().acceptThirdPartyCookies(this)
+    // Akatsuki: acceptThirdPartyCookies(view) only reads the setting. Cloudflare's checkbox runs in a
+    // third-party frame, and without its cookies the check comes back again and again.
+    CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
 }
 
 private fun WebView.getWebViewMajorVersion(): Int {

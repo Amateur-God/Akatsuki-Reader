@@ -17,14 +17,14 @@ class AkatsukiFiltersTest {
         """
         [
           { "__typename": "HeaderFilter", "name": "Note" },
-          { "__typename": "SelectFilter", "name": "Status", "values": ["Any", "Ongoing", "Completed"], "default": 0 },
-          { "__typename": "TextFilter", "name": "Author", "default": "" },
-          { "__typename": "CheckBoxFilter", "name": "Adult", "default": false },
-          { "__typename": "TriStateFilter", "name": "Colour", "default": "IGNORE" },
-          { "__typename": "SortFilter", "name": "Sort", "values": ["Name", "Date"], "default": { "index": 0, "ascending": true } },
+          { "__typename": "SelectFilter", "name": "Status", "values": ["Any", "Ongoing", "Completed"], "selectDefault": 0 },
+          { "__typename": "TextFilter", "name": "Author", "textDefault": "" },
+          { "__typename": "CheckBoxFilter", "name": "Adult", "checkBoxDefault": false },
+          { "__typename": "TriStateFilter", "name": "Colour", "triStateDefault": "IGNORE" },
+          { "__typename": "SortFilter", "name": "Sort", "values": ["Name", "Date"], "sortDefault": { "index": 0, "ascending": true } },
           { "__typename": "GroupFilter", "name": "Genres", "filters": [
-              { "__typename": "TriStateFilter", "name": "Action", "default": "IGNORE" },
-              { "__typename": "TriStateFilter", "name": "Drama", "default": "IGNORE" }
+              { "__typename": "TriStateFilter", "name": "Action", "triStateDefault": "IGNORE" },
+              { "__typename": "TriStateFilter", "name": "Drama", "triStateDefault": "IGNORE" }
           ] },
           { "__typename": "SomethingNew", "name": "Ignored" }
         ]

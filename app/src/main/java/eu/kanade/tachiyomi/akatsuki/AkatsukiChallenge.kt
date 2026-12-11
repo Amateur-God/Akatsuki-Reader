@@ -45,6 +45,10 @@ object AkatsukiChallenge {
 
     private val notifiedHosts = ConcurrentHashMap.newKeySet<String>()
 
+    /** When the screen was last closed unsolved, per host: a library refresh must not reopen it for every manga. */
+    private val cancelledAt = ConcurrentHashMap<String, Long>()
+    private const val CANCEL_COOLDOWN_MS = 60_000L
+
     fun init(context: Context) {
         appContext = context.applicationContext
     }
@@ -55,6 +59,8 @@ object AkatsukiChallenge {
             notify(url, host)
             return false
         }
+        val lastCancel = cancelledAt[host]
+        if (lastCancel != null && System.currentTimeMillis() - lastCancel < CANCEL_COOLDOWN_MS) return false
         var created = false
         val session = sessions.computeIfAbsent(host) {
             created = true
@@ -71,7 +77,9 @@ object AkatsukiChallenge {
     /** Called by the challenge screen when it closes. */
     fun finish(host: String, solved: Boolean) {
         sessions.remove(host)?.complete(solved)
+        if (!solved) cancelledAt[host] = System.currentTimeMillis()
         if (solved) {
+            cancelledAt.remove(host)
             notifiedHosts.remove(host)
             if (::appContext.isInitialized) NotificationManagerCompat.from(appContext).cancel(notificationId(host))
         }

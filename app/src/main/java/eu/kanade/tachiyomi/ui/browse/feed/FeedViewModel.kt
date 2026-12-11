@@ -426,9 +426,11 @@ open class FeedViewModel(
                     }
                 }.mangas
             } else {
+                logcat(LogPriority.WARN) { "Feed: source ${itemUI.feed.source} is not available" } // Akatsuki
                 emptyList()
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            logcat(LogPriority.ERROR, e) { "Feed: ${itemUI.source?.name} (${itemUI.feed.source})" } // Akatsuki
             // KMK -->
             // Keep stale results on failure so the row doesn't blank out.
             return itemUI.copy(failed = true)

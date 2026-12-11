@@ -38,6 +38,13 @@ import tachiyomi.core.common.util.lang.withUIContext
 import java.net.URLEncoder
 
 /**
+ * The server's web view page. It lives under the API (`/api/v1/webview`); a bare `/webview` falls through to the
+ * web UI, which just shows the library. The page reads the site to open from the fragment.
+ */
+fun challengePageUrl(server: String, url: String): String =
+    server.trimEnd('/') + "/api/v1/webview#" + URLEncoder.encode(url, Charsets.UTF_8.name()).replace("+", "%20")
+
+/**
  * Akatsuki: solve a Cloudflare challenge in the server's own browser.
  *
  * FlareSolverr on the server could not get past the check, so a human has to. The page shown here is the server's
@@ -78,7 +85,7 @@ class ServerChallengeActivity : BaseActivity() {
                     if (user.isNotBlank()) handler.proceed(user, AkatsukiPreferences.password) else handler.cancel()
                 }
             }
-            loadUrl("$server/webview#" + URLEncoder.encode(url, Charsets.UTF_8.name()).replace("+", "%20"))
+            loadUrl(challengePageUrl(server, url))
         }
         webView = page
 

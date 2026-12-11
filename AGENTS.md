@@ -47,6 +47,10 @@ Hyoukan (`applicationId app.houri`) — Android manga reader (min SDK 26, target
 
 Report the expected result alongside the change so it can be checked in one pass. Only run a build when the user explicitly requests it in that request.
 
+### Verify on-device
+
+**Every change is verified on a running device before it is called done** — the emulator or a physical device connected over adb, driven through mobile MCP (never adb for what the MCP can do). Unit tests and offline harnesses are the first pass, not the verdict: exercise the real app for the affected flow (reader, upscaling, MTL, settings, library), and confirm the observable behavior actually changed. If no device is available, say so explicitly instead of implying the change was verified.
+
 ### Fast offline syntax check (agents may run this)
 
 For fast feedback before a full build, `scripts/kotlinc-check/` closes the gap where a few hundred new lines of Kotlin get zero compiler feedback — typos, JVM signature clashes and receiver-type mistakes — **without** invoking `./gradlew`. Use it as the first pass; a real build goes through `scripts/bugsanitizer/run.sh`.

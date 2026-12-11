@@ -15,6 +15,8 @@ import ca.mpreg.webgpuviewer.viewer.ImageViewerContinuousState
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.viewer.mouseWheelPaging
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlin.math.max
 
@@ -57,6 +59,12 @@ class WebGpuViewerContinuous(activity: ReaderActivity, val useGap: Boolean = fal
         applyContinuousFeatureSettings()
         // KMK <--
         state.backgroundColor = readerBackgroundColor()
+        // KMK --> Entry style follows its setting live.
+        state.entryAnimation = pageEntryAnimationOf(readerPreferences.pageEntryAnimation().get())
+        readerPreferences.pageEntryAnimation().changes()
+            .onEach { state.entryAnimation = pageEntryAnimationOf(it) }
+            .launchIn(scope)
+        // KMK <--
 
         state.onViewport = { readThrough ->
             val pageChanged = readThrough !== lastReadThrough

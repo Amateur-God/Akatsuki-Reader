@@ -18,15 +18,20 @@ die() { echo "run-harness: $*" >&2; exit 1; }
 
 find_jar() {
     local jar
+    local root="$CACHE/$1/$2"
+    # A named version keeps the compiler and its stdlib on the same release: the cache can hold
+    # several Kotlin versions, and mixing a newer stdlib with an older compiler breaks resolution.
+    [ -n "${3:-}" ] && root="$root/$3"
     # Exclude -sources and -javadoc: sort -V can put the javadoc jar last, and codegen then
     # crashes with NoClassDefFoundError for org.jetbrains.annotations.NotNull.
-    jar=$(find "$CACHE/$1/$2" -name '*.jar' 2>/dev/null | grep -vE -- '-(sources|javadoc)\.jar$' | sort -V | tail -1)
-    [ -n "$jar" ] || die "could not find $1:$2 in the Gradle cache"
+    jar=$(find "$root" -name '*.jar' 2>/dev/null | grep -vE -- '-(sources|javadoc)\.jar$' | sort -V | tail -1)
+    [ -n "$jar" ] || die "could not find $1:$2${3:+:$3} in the Gradle cache"
     echo "$jar"
 }
 
-COMPILER=$(find_jar org.jetbrains.kotlin kotlin-compiler-embeddable)
-STDLIB=$(find_jar org.jetbrains.kotlin kotlin-stdlib)
+KOTLIN_VERSION=${KOTLIN_VERSION:-$(ls "$CACHE/org.jetbrains.kotlin/kotlin-compiler-embeddable" 2>/dev/null | sort -V | tail -1)}
+COMPILER=$(find_jar org.jetbrains.kotlin kotlin-compiler-embeddable "$KOTLIN_VERSION")
+STDLIB=$(find_jar org.jetbrains.kotlin kotlin-stdlib "$KOTLIN_VERSION")
 REFLECT=$(find_jar org.jetbrains.kotlin kotlin-reflect)
 COROUTINES=$(find_jar org.jetbrains.kotlinx kotlinx-coroutines-core-jvm)
 ANNOTATIONS=$(find_jar org.jetbrains annotations)

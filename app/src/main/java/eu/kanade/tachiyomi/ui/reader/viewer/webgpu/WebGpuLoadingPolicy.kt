@@ -23,6 +23,12 @@ internal fun loadingProgressPercent(progress: Float): Int =
 
 internal data class LoadingPageFootprint(val width: Int, val height: Int)
 
+/** First-viewport loading chrome geometry, in the Compose page's own units. */
+internal data class ContinuousLoadingLayout(
+    val firstViewportHeight: Float,
+    val contentScale: Float,
+)
+
 /**
  * Aspect-preserving page dimensions for a continuous placeholder. The capture is capped, while
  * v60's width-fit slot math restores the true display height instead of reflowing on decode.
@@ -39,12 +45,6 @@ internal fun predictedLoadingFootprint(
         (imageHeight * scale).roundToInt().coerceIn(1, maxCaptureSide),
     )
 }
-
-/** First-viewport loading chrome geometry, in the Compose page's own units. */
-internal data class ContinuousLoadingLayout(
-    val firstViewportHeight: Float,
-    val contentScale: Float,
-)
 
 /**
  * The loading chrome's frame height: the page's first viewport once it is measured, or the

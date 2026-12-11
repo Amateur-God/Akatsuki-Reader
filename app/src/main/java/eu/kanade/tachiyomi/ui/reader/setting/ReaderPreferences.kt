@@ -280,6 +280,10 @@ class ReaderPreferences(
 
     fun webgpuPerfHud() = preferenceStore.getBoolean("webgpu_perf_hud", false)
 
+    // KMK --> How continuous pages enter the viewport (see PageEntryAnimation).
+    fun pageEntryAnimation() = preferenceStore.getString("pref_page_entry_animation", "CONNECTED_TILE")
+    // KMK <--
+
     fun webgpuEinkPreset() = preferenceStore.getBoolean("webgpu_eink_preset", false)
     // KMK <--
 

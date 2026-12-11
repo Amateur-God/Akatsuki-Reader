@@ -26,6 +26,19 @@ import ca.mpreg.webgpuviewer.viewer.ComposePageSize
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.ui.reader.model.PredictedImageSize
 
+/**
+ * Black or white, whichever the page background can show. The loading chrome sits on the
+ * reader's own background colour, chosen independently of the app theme, so the ambient
+ * theme's content colour can be dark-on-dark.
+ */
+internal fun loadingChromeContentColor(background: Int): Int {
+    val r = (background shr 16) and 0xff
+    val g = (background shr 8) and 0xff
+    val b = background and 0xff
+    val luminance = (r * 299 + g * 587 + b * 114) / 1000
+    return if (luminance >= 128) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()
+}
+
 private val LoadingSpinEasing = Easing(::loadingSpinEase)
 
 /** The fork's loading screen on Mihon's Compose page host: icon, percentage and current stage. */
@@ -75,9 +88,8 @@ internal fun WebGpuViewer.reserveFeatureImageSize(page: ViewerReaderPage, width:
     synchronized(lock) {
         if (!pageInCache(page)) return
         val previous = page.imagePage as? ProgressPage ?: return
-        val replacement = ProgressPage(viewer, predicted)
-        replacement.progress = previous.progress
-        replacement.stageText = previous.stageText
+        // Same chrome state, not a copy: the loader keeps writing to the page it started with.
+        val replacement = ProgressPage(viewer, predicted, previous.chrome)
         page.imagePage = replacement
         cleanupImage(previous)
         viewerState.invalidate()

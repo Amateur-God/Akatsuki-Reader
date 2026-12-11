@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Animation
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material3.AlertDialog
@@ -286,6 +287,59 @@ internal fun GeneralPage(screenModel: ReaderSettingsViewModel) {
             label = stringResource(SYMR.strings.auto_webtoon_mode),
             pref = screenModel.preferences.useAutoWebtoon(),
         )
+
+        // KMK --> How continuous pages enter the viewport.
+        val entryAnimation by screenModel.preferences.pageEntryAnimation().collectAsState()
+        var showEntryAnimationDialog by remember { mutableStateOf(false) }
+        val entryAnimationLabel = stringResource(
+            when (entryAnimation) {
+                "NONE" -> KMR.strings.pref_page_entry_animation_none
+                "FADE_IN" -> KMR.strings.pref_page_entry_animation_fade_in
+                "GROW_IN" -> KMR.strings.pref_page_entry_animation_grow_in
+                "SLIDE_SIDE" -> KMR.strings.pref_page_entry_animation_slide_side
+                else -> KMR.strings.pref_page_entry_animation_connected_tile
+            },
+        )
+        IconItem(
+            label = stringResource(KMR.strings.pref_page_entry_animation, entryAnimationLabel),
+            icon = Icons.Outlined.Animation,
+            onClick = { showEntryAnimationDialog = true },
+        )
+        if (showEntryAnimationDialog) {
+            val options = listOf(
+                "CONNECTED_TILE" to KMR.strings.pref_page_entry_animation_connected_tile,
+                "FADE_IN" to KMR.strings.pref_page_entry_animation_fade_in,
+                "GROW_IN" to KMR.strings.pref_page_entry_animation_grow_in,
+                "SLIDE_SIDE" to KMR.strings.pref_page_entry_animation_slide_side,
+                "NONE" to KMR.strings.pref_page_entry_animation_none,
+            )
+            AlertDialog(
+                onDismissRequest = { showEntryAnimationDialog = false },
+                title = { Text(text = stringResource(KMR.strings.pref_page_entry_animation_title)) },
+                text = {
+                    Column {
+                        options.forEach { (value, labelRes) ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .clickable {
+                                        screenModel.preferences.pageEntryAnimation().set(value)
+                                        showEntryAnimationDialog = false
+                                    },
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RadioButton(selected = entryAnimation == value, onClick = null)
+                                Spacer(Modifier.width(MaterialTheme.padding.extraSmall))
+                                Text(text = stringResource(labelRes))
+                            }
+                        }
+                    }
+                },
+                confirmButton = {},
+            )
+        }
+        // KMK <--
     }
     // KMK <--
     // SY <--

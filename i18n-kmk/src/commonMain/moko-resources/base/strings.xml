@@ -1255,4 +1255,11 @@
   <string name="page_bookmarks">Page bookmarks</string>
   <string name="page_bookmarks_empty">No bookmarked pages</string>
   <string name="page_bookmark_chapter_page">%1$s · Page %2$d</string>
+  <string name="pref_page_entry_animation">Page entry animation: %1$s</string>
+  <string name="pref_page_entry_animation_title">Page entry animation</string>
+  <string name="pref_page_entry_animation_connected_tile">Connected tile</string>
+  <string name="pref_page_entry_animation_fade_in">Fade in</string>
+  <string name="pref_page_entry_animation_grow_in">Grow in</string>
+  <string name="pref_page_entry_animation_slide_side">Slide from side</string>
+  <string name="pref_page_entry_animation_none">None</string>
 </resources>

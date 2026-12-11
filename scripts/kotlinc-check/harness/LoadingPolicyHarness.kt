@@ -103,6 +103,7 @@ fun main() {
     val shortPage = continuousLoadingLayout(1080f, 800f, 1080f, 1920f)
     check("measured loader keeps its first viewport", loadingChromeHeight(shortPage, 1920f) == 800f)
     check("missing viewport keeps the chrome frameless", loadingChromeHeight(unsized, 0f) == 0f)
+
     check("continuous page inverse-scales chrome", "scaleX = layout.contentScale" in chrome)
     check("continuous chrome measures before inverse scaling", ".wrapContentSize(unbounded = true)" in chrome)
     check("continuous chrome follows the content column", "continuousLoadingViewportWidth(" in chrome)

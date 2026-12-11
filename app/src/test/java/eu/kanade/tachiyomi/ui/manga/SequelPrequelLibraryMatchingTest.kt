@@ -209,4 +209,20 @@ class SequelPrequelLibraryMatchingTest {
     fun `render key uses relation and url identity never title`() {
         sequelPrequelEntryKey("PREQUEL", "/manga/42") shouldBe "PREQUEL\u0000/manga/42"
     }
+
+    @Test
+    fun `a library entry opens even when the entry is a web novel`() {
+        sequelPrequelAction(inLibrary = true, isWebNovel = true) shouldBe SequelPrequelAction.OPEN_LIBRARY
+        sequelPrequelAction(inLibrary = true, isWebNovel = false) shouldBe SequelPrequelAction.OPEN_LIBRARY
+    }
+
+    @Test
+    fun `a web novel outside the library opens in the browser`() {
+        sequelPrequelAction(inLibrary = false, isWebNovel = true) shouldBe SequelPrequelAction.OPEN_BROWSER
+    }
+
+    @Test
+    fun `an ordinary entry outside the library goes to global search`() {
+        sequelPrequelAction(inLibrary = false, isWebNovel = false) shouldBe SequelPrequelAction.GLOBAL_SEARCH
+    }
 }

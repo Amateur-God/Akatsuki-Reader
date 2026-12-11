@@ -63,3 +63,26 @@ fun matchingSequelPrequelMangaId(
 
 /** Stable render key; title is intentionally not part of identity for the in-library check. */
 fun sequelPrequelEntryKey(relationName: String, url: String): String = "$relationName\u0000$url"
+
+/** What tapping a sequel/prequel entry on the details screen does. */
+enum class SequelPrequelAction {
+    /** Resolve the entry and open its manga screen. */
+    OPEN_LIBRARY,
+
+    /** Open the entry's URL in the browser. */
+    OPEN_BROWSER,
+
+    /** Look the title up in global search. */
+    GLOBAL_SEARCH,
+}
+
+/**
+ * A library entry wins over the web-novel shortcut: an entry already in the library is openable
+ * however its source serves it, and the browser is only the fallback for a web novel that is
+ * not in the library.
+ */
+fun sequelPrequelAction(inLibrary: Boolean, isWebNovel: Boolean): SequelPrequelAction = when {
+    inLibrary -> SequelPrequelAction.OPEN_LIBRARY
+    isWebNovel -> SequelPrequelAction.OPEN_BROWSER
+    else -> SequelPrequelAction.GLOBAL_SEARCH
+}

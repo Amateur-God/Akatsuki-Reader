@@ -449,21 +449,26 @@ private fun MangaDetailContent(
         onRelatedMangaLongClick = { bulkFavoriteScreenModel.addRemoveManga(it, haptic) },
         // KMK -->
         onSequelPrequelClick = { entry ->
-            // KMK --> web novels are unreadable in the reader; open in browser directly.
-            if (entry.isWebNovel) {
-                entry.url.takeIf { it.startsWith("http") }?.let { context.openInBrowser(it) }
-                // KMK --> stubs that aren't in the library go straight to a global
-                // search for the title instead of opening an add-to-library stub screen.
-            } else if (sequelPrequelEntryKey(entry.relation.name, entry.url) !in successState.sequelPrequelInLibraryKeys) {
-                backStack.add(GlobalSearchRoute(entry.title))
-                // KMK <--
-            } else {
-                scope.launch {
+            when (
+                sequelPrequelAction(
+                    inLibrary = sequelPrequelEntryKey(entry.relation.name, entry.url) in
+                        successState.sequelPrequelInLibraryKeys,
+                    isWebNovel = entry.isWebNovel,
+                )
+            ) {
+                // A library entry opens even for a web novel; the browser is not a substitute.
+                SequelPrequelAction.OPEN_LIBRARY -> scope.launch {
                     screenModel.resolveSequelPrequel(entry)?.let { backStack.add(MangaRoute(it, true)) }
                         // Tracker-sourced entries (e.g. AniList siteUrl) don't resolve
                         // in-source: open them in the browser instead of no-op.
                         ?: entry.url.takeIf { it.startsWith("http") }?.let { context.openInBrowser(it) }
                 }
+                // Web novels are unreadable in the reader when they are not in the library.
+                SequelPrequelAction.OPEN_BROWSER ->
+                    entry.url.takeIf { it.startsWith("http") }?.let { context.openInBrowser(it) }
+                // Stubs that aren't in the library go to a global search for the title instead of
+                // opening an add-to-library stub screen.
+                SequelPrequelAction.GLOBAL_SEARCH -> backStack.add(GlobalSearchRoute(entry.title))
             }
         },
         // KMK <--

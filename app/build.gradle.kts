@@ -13,6 +13,10 @@ plugins {
     alias(libs.plugins.metro)
 }
 
+// Akatsuki: identity and version are supplied by CI (-Pakatsuki.applicationId / versionName / versionCode), so the
+// fork never edits upstream's defaultConfig lines, which change on every Hyoukan release.
+apply(from = "akatsuki.gradle.kts")
+
 if (Config.includeTelemetry) {
     pluginManager.apply {
         apply(libs.plugins.google.services.get().pluginId)

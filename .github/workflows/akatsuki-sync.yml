@@ -1,0 +1,188 @@
+# Akatsuki fork: follow Hyoukan releases automatically.
+#
+# Every 6 hours: if Hyoukan published a newer release, replay the Akatsuki commits onto it, then build, sign and
+# release Akatsuki Reader. A push to the akatsuki branch (new Akatsuki changes) releases too. On a rebase conflict
+# nothing is released and an issue is opened instead.
+#
+# One-time setup in the repository settings (see AKATSUKI.md):
+#   secrets SIGNING_KEY (base64 keystore), ALIAS, KEY_STORE_PASSWORD, KEY_PASSWORD, SYNC_TOKEN (PAT with
+#   contents + workflows write); make "akatsuki" the default branch; disable the upstream workflows.
+name: Akatsuki sync and release
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  push:
+    branches: [akatsuki]
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+    inputs:
+      force-release:
+        description: Build and release even if nothing changed
+        type: boolean
+        default: false
+
+concurrency:
+  group: akatsuki-sync
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  issues: write
+
+env:
+  UPSTREAM_URL: https://github.com/PineappleTwilight/hyoukan.git
+  BRANCH: akatsuki
+
+jobs:
+  sync:
+    runs-on: ubuntu-24.04
+    outputs:
+      changed: ${{ steps.sync.outputs.changed }}
+      tag: ${{ steps.sync.outputs.tag }}
+      has_pat: ${{ steps.pat.outputs.has_pat }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BRANCH }}
+          fetch-depth: 0
+          token: ${{ secrets.SYNC_TOKEN || github.token }}
+
+      - name: Check for SYNC_TOKEN
+        id: pat
+        env:
+          SYNC_TOKEN: ${{ secrets.SYNC_TOKEN }}
+        run: echo "has_pat=$([ -n "$SYNC_TOKEN" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Rebase onto the newest Hyoukan release
+        id: sync
+        run: |
+          set +e
+          .github/akatsuki/sync.sh
+          code=$?
+          set -e
+          if [ "$code" = "2" ]; then echo "conflict=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          exit $code
+
+      - name: Push the rebased branch
+        if: steps.sync.outputs.changed == 'true'
+        run: git push --force-with-lease origin "HEAD:${BRANCH}"
+
+      - name: Report a conflict
+        if: steps.sync.outputs.conflict == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.sync.outputs.tag }}
+          FILES: ${{ steps.sync.outputs.conflicts }}
+        run: |
+          title="Akatsuki: rebase onto Hyoukan $TAG needs a manual fix"
+          if gh issue list --state open --search "$title in:title" --json number --jq 'length' | grep -q '^0$'; then
+            gh issue create --title "$title" --body "Replaying the Akatsuki commits onto upstream \`$TAG\` conflicted in:
+
+          \`$FILES\`
+
+          Nothing was released. Resolve it locally:
+          \`\`\`
+          git fetch https://github.com/PineappleTwilight/hyoukan.git --tags
+          git rebase --onto $TAG \$(cut -d' ' -f1 .akatsuki/upstream-base) akatsuki
+          # fix, then: echo \"\$(git rev-list -n1 $TAG) $TAG\" > .akatsuki/upstream-base && git commit -am 'Akatsuki: rebase onto upstream $TAG'
+          git push --force-with-lease origin akatsuki
+          \`\`\`"
+          fi
+
+  release:
+    needs: sync
+    # A push made with SYNC_TOKEN starts its own run (event "push"), which releases; without the PAT the push
+    # cannot start a run, so this run releases.
+    if: >-
+      (needs.sync.outputs.changed == 'true' && needs.sync.outputs.has_pat != 'true') ||
+      github.event_name == 'push' ||
+      (github.event_name == 'workflow_dispatch' && inputs.force-release)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BRANCH }}
+          fetch-depth: 0
+          submodules: recursive
+
+      - name: Work out the version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          upstream_name=$(sed -nE 's/^\s*versionName = "([^"]+)".*/\1/p' app/build.gradle.kts | head -n1)
+          upstream_code=$(sed -nE 's/^\s*versionCode = ([0-9]+).*/\1/p' app/build.gradle.kts | head -n1)
+          existing=$(gh release list --limit 200 --json tagName --jq ".[].tagName" | grep -cE "^v${upstream_name//./\\.}\.[0-9]+$" || true)
+          n=$((existing + 1))
+          echo "name=${upstream_name}.${n}" >> "$GITHUB_OUTPUT"
+          echo "code=$((upstream_code * 100 + n))" >> "$GITHUB_OUTPUT"
+          echo "Akatsuki Reader ${upstream_name}.${n} (code $((upstream_code * 100 + n)))"
+
+      - uses: actions/setup-java@v4
+        with:
+          java-version-file: .github/.java-version
+          distribution: temurin
+
+      - name: Install native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential autoconf automake libtool pkg-config ninja-build cmake python3 python3-pip nasm gperf libltdl-dev libglib2.0-dev texinfo glslc
+          pip3 install --upgrade meson
+          bash llamatik-native/wsl-setup.sh --headers-only || true
+
+      - name: Add swap space (8GB)
+        run: |
+          sudo fallocate -l 8G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile || true
+          free -h
+
+      - name: Install Android SDK CMake 3.22.1
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "cmake;3.22.1" > /dev/null
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build Akatsuki Reader
+        env:
+          JAVA_TOOL_OPTIONS: -Xmx4g
+        run: >-
+          ./gradlew assembleNomtlRelease -Penable-updater --max-workers=4
+          -Pakatsuki.versionName=${{ steps.version.outputs.name }}
+          -Pakatsuki.versionCode=${{ steps.version.outputs.code }}
+
+      - name: Sign
+        uses: ./.github/actions/sign-apk
+        with:
+          releaseDirectory: app/build/outputs/apk/nomtl/release
+          signingKeyBase64: ${{ secrets.SIGNING_KEY }}
+          alias: ${{ secrets.ALIAS }}
+          keyStorePassword: ${{ secrets.KEY_STORE_PASSWORD }}
+          keyPassword: ${{ secrets.KEY_PASSWORD }}
+
+      - name: Name the APKs
+        id: apks
+        run: |
+          v="v${{ steps.version.outputs.name }}"
+          mkdir -p out
+          for apk in app/build/outputs/apk/nomtl/release/*-signed.apk; do
+            abi=$(basename "$apk" | sed -E 's/^app-nomtl-(.*)-release-unsigned-signed\.apk$/\1/')
+            if [ "$abi" = "$(basename "$apk")" ] || [ "$abi" = "universal" ]; then
+              cp "$apk" "out/Akatsuki-nomtl-$v.apk"
+            else
+              cp "$apk" "out/Akatsuki-nomtl-$abi-$v.apk"
+            fi
+          done
+          ls -l out
+          echo "tag=$v" >> "$GITHUB_OUTPUT"
+
+      - name: Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.apks.outputs.tag }}
+          target_commitish: ${{ env.BRANCH }}
+          name: Akatsuki Reader ${{ steps.apks.outputs.tag }}
+          body: |
+            Akatsuki Reader, based on Hyoukan (upstream base: `${{ needs.sync.outputs.tag }}`).
+
+            Not sure which file to pick? Most phones: `Akatsuki-nomtl-arm64-v8a-${{ steps.apks.outputs.tag }}.apk`.
+          files: out/*.apk

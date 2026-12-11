@@ -220,7 +220,7 @@
         "upstream": "library/src/main/java/ca/mpreg/webgpuviewer/viewer/ImageViewerContinuousState.kt",
         "local": "library/src/main/java/ca/mpreg/webgpuviewer/viewer/ImageViewerContinuousState.kt",
         "baseSha256": "aa60b05a8c51c9cd944b9651cd925b3fa6718534dc003315cbc4f30d38c3427c",
-        "overlaySha256": "b82f940e19573b58de6c4e58153eaebe092a54aa27544467e2a5598660b4bcbc"
+        "overlaySha256": "1e15b82a01a0c8e265e549299322439fc8b50688a536954dd0fc08cf56fd1f41"
       },
       {
         "upstream": "library/src/main/java/ca/mpreg/webgpuviewer/viewer/ImageViewerState.kt",

@@ -21,6 +21,7 @@ object AkatsukiPreferences {
     const val KEY_ACCESS_TOKEN = "akatsuki_access_token"
     const val KEY_REFRESH_TOKEN = "akatsuki_refresh_token"
     const val KEY_CACHED_SOURCES = "akatsuki_cached_sources"
+    const val KEY_PENDING_READ_PUSH = "akatsuki_pending_read_push"
 
     val prefs: SharedPreferences by lazy { sourcePreferences("source_$AKATSUKI_SERVER_SOURCE_ID") }
 
@@ -69,6 +70,21 @@ object AkatsukiPreferences {
     var cachedSources: String?
         get() = prefs.getString(KEY_CACHED_SOURCES, null)
         set(value) = prefs.edit { putString(KEY_CACHED_SOURCES, value) }
+
+    /** App manga ids moved onto a server source whose read chapters still have to be marked read on the server. */
+    val pendingReadPush: Set<Long>
+        get() = prefs.getStringSet(KEY_PENDING_READ_PUSH, emptySet()).orEmpty().mapNotNull { it.toLongOrNull() }.toSet()
+
+    @Synchronized
+    fun addPendingReadPush(ids: Collection<Long>) {
+        if (ids.isEmpty()) return
+        prefs.edit { putStringSet(KEY_PENDING_READ_PUSH, (pendingReadPush + ids).map { it.toString() }.toSet()) }
+    }
+
+    @Synchronized
+    fun removePendingReadPush(id: Long) {
+        prefs.edit { putStringSet(KEY_PENDING_READ_PUSH, (pendingReadPush - id).map { it.toString() }.toSet()) }
+    }
 
     fun clearTokens() {
         prefs.edit {

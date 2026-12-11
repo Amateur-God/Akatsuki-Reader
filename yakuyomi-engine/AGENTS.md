@@ -7,6 +7,10 @@ Machina service, MLKit/llama.cpp providers in `flavor/`); the native vision pipe
 Detector/Ocr/Inpainter/Grouping/Renderer/Pipeline) lives in `external/yakuyomi-engine`,
 a git **submodule** (PineappleTwilight/houri-engine, branch `main`) — commit the submodule
 pointer BEFORE the main repo. ABIs: arm64 + armeabi-v7a (x86 degrades to "not ready").
+Testing on the 16 KB x86_64 emulator: the x86_64 APK reports "NCNN native library not loaded"
+for MTL, while the arm64-v8a APK runs through the emulator's ARM translation and executes the
+vision stages (detection/OCR completed for a page in about two minutes). The text provider is
+still required: with no API key and no local LLM the pipeline holds at the translate stage.
 
 ## Pipeline (per page)
 

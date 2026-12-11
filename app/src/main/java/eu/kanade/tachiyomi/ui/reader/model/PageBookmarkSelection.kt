@@ -15,5 +15,13 @@ object PageBookmarkSelection {
         return pages.firstOrNull { it !is InsertPage && it.index == sourcePageIndex }
             ?: pages.firstOrNull { it.index == sourcePageIndex }
     }
+
+    /**
+     * The chapter bookmark after toggling one of its page bookmarks. Adding a page bookmark
+     * implies the chapter, so the chapter list and the Bookmarked filter surface it; removing
+     * one never clears a chapter bookmark the reader set on purpose.
+     */
+    fun chapterBookmarkAfterPageToggle(chapterBookmarked: Boolean, pageBookmarkAdded: Boolean): Boolean =
+        chapterBookmarked || pageBookmarkAdded
 }
 // KMK <--

@@ -106,6 +106,8 @@ fun MangaToolbar(
     val libraryPreferences = remember { globalAppGraph.libraryPreferences }
     val smartScanlatorMerge by libraryPreferences.smartScanlatorMerge().collectAsState()
     val showSmartScanlator by libraryPreferences.showSmartScanlatorInDetails().collectAsState()
+    val basePreferences = remember { globalAppGraph.basePreferences }
+    val incognitoMode by basePreferences.incognitoMode().collectAsState()
     // KMK <--
 
     val isActionMode = actionModeCounter > 0
@@ -220,6 +222,15 @@ fun MangaToolbar(
                         AppBar.OverflowAction(
                             title = stringResource(MR.strings.action_reading_stats),
                             onClick = onClickReadingStats,
+                        ),
+                    )
+                    // KMK <--
+                    // KMK --> The More tab's incognito switch, reachable from the series page.
+                    add(
+                        AppBar.OverflowAction(
+                            title = stringResource(MR.strings.pref_incognito_mode),
+                            checked = incognitoMode,
+                            onClick = { basePreferences.incognitoMode().toggle() },
                         ),
                     )
                     // KMK <--

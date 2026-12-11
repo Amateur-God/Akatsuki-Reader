@@ -1448,6 +1448,7 @@ class ReaderViewModel(
                 pageBookmarkRepository.delete(bookmark.mangaId, bookmark.chapterId, bookmark.pageIndex)
             } else {
                 pageBookmarkRepository.insert(bookmark)
+                bookmarkChapterForPage(bookmark.chapterId)
             }
             mutableState.update { state ->
                 val dialog = state.dialog
@@ -1458,6 +1459,19 @@ class ReaderViewModel(
                 }
             }
         }
+    }
+
+    /**
+     * A bookmarked page makes its chapter bookmarked too. Only ever adds: removing a page
+     * bookmark must not clear a chapter bookmark the reader set on purpose.
+     */
+    private suspend fun bookmarkChapterForPage(chapterId: Long) {
+        val chapter = chapterList.firstOrNull { it.chapter.id == chapterId }?.chapter
+            ?: getCurrentChapter()?.chapter?.takeIf { it.id == chapterId }
+            ?: return
+        if (!PageBookmarkSelection.chapterBookmarkAfterPageToggle(chapter.bookmark, pageBookmarkAdded = true)) return
+        chapter.bookmark = true
+        updateChapter.await(ChapterUpdate(id = chapterId, bookmark = true))
     }
 
     fun openPageBookmarks() {

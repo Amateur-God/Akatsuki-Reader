@@ -31,6 +31,7 @@ import eu.kanade.tachiyomi.source.text.TextPage
 import eu.kanade.tachiyomi.source.text.TextResourceSource
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
 import eu.kanade.tachiyomi.ui.reader.loader.TextPageLoader
+import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.model.ViewerChapters
 import eu.kanade.tachiyomi.ui.reader.setting.NovelTypographyPreferences
@@ -47,6 +48,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.isActive
@@ -148,6 +150,9 @@ internal class NovelWebViewer(
 
     /** The in-flight document read, cancelled by the next [showDocument]. */
     private var documentLoadJob: Job? = null
+
+    /** Renders a chapter whose pages were still loading when it was switched to. */
+    private var pendingChapterJob: Job? = null
 
     /**
      * Character length of each document, for [NovelProgress.chapterPercent] and for turning a scroll
@@ -1210,21 +1215,39 @@ internal class NovelWebViewer(
             useCharacterWeightedProgress = NovelProgress.hasCompleteCharacterWeights(lengths)
         }
 
-        val pages = chapters.currChapter.pages ?: return
-        if (pages.isEmpty()) return
+        val pages = chapters.currChapter.pages
+        if (pages.isNullOrEmpty()) {
+            // A switch can land before the chapter's pages are read. Render when they arrive:
+            // nothing else republishes the chapters, so returning here left the previous
+            // chapter's document on screen.
+            pendingChapterJob?.cancel()
+            pendingChapterJob = activity.lifecycleScope.launch {
+                chapters.currChapter.stateFlow.first { it is ReaderChapter.State.Loaded }
+                if (this@NovelWebViewer.chapters !== chapters) return@launch
+                val loaded = chapters.currChapter.pages
+                if (!loaded.isNullOrEmpty()) showDocument(loaded[targetFor(loaded, chapters)])
+            }
+            return
+        }
+        showDocument(pages[targetFor(pages, chapters)])
+    }
 
-        // Prefer the stored document over the chapter's resume index: this viewer can restore the
-        // position *within* a document, which is strictly better information than "page 3 of 12".
-        // Both are coerced, because a chapter can have grown shorter since it was saved — a deleted
-        // file, a re-import — and resolved by URL when the stored entry carries one, because the
-        // list may have been renumbered since (a cover page toggled on shifts every document).
+    /**
+     * Document to open for a freshly switched chapter: its stored position, else the resume index.
+     *
+     * The stored document is preferred because this viewer can restore the position *within* a
+     * document, which is strictly better information than "page 3 of 12". Both are coerced,
+     * because a chapter can have grown shorter since it was saved - a deleted file, a re-import -
+     * and resolved by URL when the stored entry carries one, because the list may have been
+     * renumbered since (a cover page toggled on shifts every document).
+     */
+    private fun targetFor(pages: List<ReaderPage>, chapters: ViewerChapters): Int {
         val stored = novelPrefs.position(chapters.currChapter.chapter.url)
-        val target = if (stored != null) {
+        return if (stored != null) {
             resolveStoredDocument(pages, stored)
         } else {
             chapters.currChapter.requestedPage.coerceIn(0, pages.lastIndex)
         }
-        showDocument(pages[target])
     }
 
     override fun moveToPage(page: ReaderPage) {
@@ -1242,6 +1265,8 @@ internal class NovelWebViewer(
         // KMK -->
         tocLabelsJob?.cancel()
         tocLabelsJob = null
+        pendingChapterJob?.cancel()
+        pendingChapterJob = null
         pageModeJob?.cancel()
         pageModeJob = null
         rebuildJob?.cancel()

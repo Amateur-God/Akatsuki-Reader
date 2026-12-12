@@ -109,7 +109,12 @@ object AkatsukiClient {
             var authRetried = false
             var challengeRetried = false
             while (true) {
-                val result = execute(query, variables)
+                AkatsukiBypassWatch.begin()
+                val result = try {
+                    execute(query, variables)
+                } finally {
+                    AkatsukiBypassWatch.end()
+                }
                 val errors = result["errors"]?.takeIf { it !is JsonNull }?.jsonArray.orEmpty()
                 if (errors.isEmpty()) {
                     return@withIOContext result["data"]?.takeIf { it !is JsonNull }?.jsonObject ?: JsonObject(emptyMap())
@@ -157,6 +162,19 @@ object AkatsukiClient {
     }
 
     private val CHALLENGE_MARKER = Regex("""AKATSUKI_CF_CHALLENGE url=(\S+)""")
+
+    /** Hosts the server is getting past Cloudflare for right now; null when the server can't tell. */
+    internal suspend fun cloudflareBypasses(): List<String>? {
+        val result = execute("{ akatsukiCloudflareBypasses }", JsonObject(emptyMap()))
+        val errors = result["errors"]?.takeIf { it !is JsonNull }?.toString()
+        if (errors != null) {
+            // An older server does not know the query; anything else (a login refresh) is tried again later.
+            if (errors.contains("akatsukiCloudflareBypasses")) return null
+            throw AkatsukiException(errors.take(200))
+        }
+        return result["data"]?.jsonObject?.get("akatsukiCloudflareBypasses")?.jsonArray
+            ?.mapNotNull { it.jsonPrimitive.contentOrNull }
+    }
 
     private suspend fun execute(query: String, variables: JsonObject): JsonObject {
         val body = buildJsonObject {

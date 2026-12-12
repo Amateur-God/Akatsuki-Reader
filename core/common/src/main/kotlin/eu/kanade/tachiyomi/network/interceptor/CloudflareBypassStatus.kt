@@ -18,6 +18,18 @@ object CloudflareBypassStatus {
     private val _active = MutableStateFlow<List<Bypass>>(emptyList())
     val active: StateFlow<List<Bypass>> = _active.asStateFlow()
 
+    // Akatsuki -->
+    private var remote: List<Bypass> = emptyList()
+
+    /** Bypasses the Akatsuki server is running for this app right now; replaces the previous list. */
+    @Synchronized
+    fun setRemote(bypasses: List<Bypass>) {
+        val old = remote
+        remote = bypasses
+        _active.update { current -> current.filterNot { it in old } + bypasses }
+    }
+    // Akatsuki <--
+
     fun <T> track(host: String, method: Method, block: () -> T): T {
         val bypass = Bypass(host, method)
         _active.update { it + bypass }

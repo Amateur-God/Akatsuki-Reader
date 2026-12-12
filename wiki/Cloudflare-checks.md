@@ -15,6 +15,10 @@ notification and the WebUI banner still work in the meantime.
 
 The WebUI shows the same check as a banner, with a **Solve** button.
 
+While FlareSolverr on the server is getting past a site for something you opened, the app shows **Bypassing
+Cloudflare via FlareSolverr** with the site's name (if **Settings → Advanced → Network → Cloudflare bypass banner** is
+on). The app's Cloudflare popup setting doesn't affect server checks: they always open.
+
 ## "has blocked this server"
 
 Cloudflare refused the server's IP outright. There is nothing to solve. See the server wiki's

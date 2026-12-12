@@ -147,4 +147,45 @@ class AkatsukiLibraryReconcileTest {
         repairPairs(library, since = 200).shouldBeEmpty()
         repairPairs(library, since = 50) shouldBe listOf(1L to 2L)
     }
+
+    @Test
+    fun `the repair finds the original among entries removed from the library`() {
+        val all = listOf(
+            // the WebUI migration target, pulled into the app empty
+            Candidate(1, "Series", onServerSource = true, empty = true),
+            // the old MadaraDex entry, removed from the library, history kept
+            Candidate(2, "Series", onServerSource = false, empty = false, inLibrary = false, lastRead = 500),
+            // read once long ago on yet another source
+            Candidate(3, "Series", onServerSource = true, empty = false, inLibrary = false, lastRead = 100),
+        )
+        repairPairs(all) shouldBe listOf(2L to 1L)
+    }
+
+    @Test
+    fun `an original in the library wins over removed entries, and ties are left alone`() {
+        repairPairs(
+            listOf(
+                Candidate(1, "S", onServerSource = true, empty = true),
+                Candidate(2, "S", onServerSource = true, empty = false),
+                Candidate(3, "S", onServerSource = false, empty = false, inLibrary = false, lastRead = 900),
+            ),
+        ) shouldBe listOf(2L to 1L)
+        repairPairs(
+            listOf(
+                Candidate(1, "S", onServerSource = true, empty = true),
+                Candidate(2, "S", onServerSource = false, empty = false, inLibrary = false, lastRead = 5),
+                Candidate(3, "S", onServerSource = false, empty = false, inLibrary = false, lastRead = 5),
+            ),
+        ).shouldBeEmpty()
+    }
+
+    @Test
+    fun `a removed entry is never taken as the copy`() {
+        repairPairs(
+            listOf(
+                Candidate(1, "S", onServerSource = true, empty = true, inLibrary = false),
+                Candidate(2, "S", onServerSource = true, empty = false),
+            ),
+        ).shouldBeEmpty()
+    }
 }

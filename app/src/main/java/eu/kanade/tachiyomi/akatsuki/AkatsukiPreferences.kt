@@ -24,7 +24,7 @@ object AkatsukiPreferences {
     const val KEY_PENDING_READ_PUSH = "akatsuki_pending_read_push"
     const val KEY_LIBRARY_BASELINE = "akatsuki_library_baseline"
     const val KEY_LIBRARY_BASELINE_SERVER = "akatsuki_library_baseline_server"
-    const val KEY_DUPLICATE_REPAIR_DONE = "akatsuki_duplicate_repair_done"
+    const val KEY_DUPLICATE_REPAIR_DONE = "akatsuki_duplicate_repair_v2_done"
 
     val prefs: SharedPreferences by lazy { sourcePreferences("source_$AKATSUKI_SERVER_SOURCE_ID") }
 

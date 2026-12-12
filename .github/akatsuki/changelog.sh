@@ -26,6 +26,22 @@ if [[ -n "$prev" ]] && git rev-parse -q --verify "refs/tags/$prev" >/dev/null; t
   prev_base="$(git show "$prev:$BASE_FILE" 2>/dev/null | cut -d' ' -f1 || true)"
 fi
 
+# Upstream release notes without what only fits upstream's own release: its download count, which of its APKs to
+# pick, and the download tip (our APKs are named differently)
+upstream_notes() {
+  awk '
+    /^<!--/ { exit }
+    /img\.shields\.io\/github\/downloads/ { next }
+    /^#+[[:space:]]/ {
+      title = tolower($0); sub(/^#+[[:space:]]+/, "", title); sub(/[[:space:]]+$/, "", title)
+      skip = (title ~ /^which apk/ || title ~ /^download/)
+      if (skip || title == "based on") next
+    }
+    /^>.*[Ww]hich version to download/ { next }
+    !skip { print }
+  '
+}
+
 # The fork's own commits on top of an upstream base, oldest first
 ours() { git log --no-merges --reverse --format='%s' "$1..$2"; }
 
@@ -62,7 +78,8 @@ capped() {
       echo "## Upstream $base_ref"
       echo
       # Upstream's own headings sit one level below ours
-      sed -E 's/^(#+) /\1# /' <<<"$notes"
+      # names stay, without the @ that would notify upstream's developers from our releases
+      upstream_notes <<<"$notes" | sed -E -e 's/^(#+) /\1# /' -e 's/(^|[^[:alnum:]`])@([[:alnum:]-]+)/\1\2/g'
     else
       echo "## Upstream changes"
       git log --no-merges --format='%s' "$prev_base..$base" | capped

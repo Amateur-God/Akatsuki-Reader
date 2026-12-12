@@ -147,15 +147,26 @@ object AkatsukiServerSource : HttpSource(), ConfigurableSource, UnmeteredSource 
      * Points the app's SyncYomi sync at this server: the server hosts SyncYomi's API at /api/sync with its own API key.
      */
     private suspend fun setUpServerSync() {
-        val key = AkatsukiClient
-            .query("{ akatsukiSyncHost { apiKey } }")["akatsukiSyncHost"]
+        val data = AkatsukiClient.query("{ akatsukiSyncHost { apiKey } akatsukiCapabilities { features } }")
+        val key = data["akatsukiSyncHost"]
             ?.jsonObject?.get("apiKey")?.jsonPrimitive?.contentOrNull
             ?: error("this server has no sync yet; update it")
+        // Servers with "sync-v2" merge item by item, so devices only send and receive what changed.
+        val v2 = data["akatsukiCapabilities"]?.jsonObject?.get("features")?.jsonArray
+            ?.any { it.jsonPrimitive.contentOrNull == "sync-v2" } == true
         val sync = mihon.app.di.globalAppGraph.syncPreferences
         val host = AkatsukiPreferences.serverUrl.trimEnd('/')
-        if (sync.clientHost().get() != host) sync.lastSyncEtag().set("")
+        val hostChanged = sync.clientHost().get() != host
+        if (hostChanged) sync.lastSyncEtag().set("")
+        if (hostChanged || sync.useProtocolV2().get() != v2) {
+            // Probe the server again and start from a full sync, as the cursor belongs to the old setup.
+            sync.v2ProbedHost().set("")
+            sync.syncCursor().set(0L)
+            sync.fullSyncRequested().set(true)
+        }
         sync.clientHost().set(host)
         sync.clientAPIKey().set(key)
+        sync.useProtocolV2().set(v2)
         sync.syncService().set(eu.kanade.tachiyomi.data.sync.SyncManager.SyncService.SYNCYOMI.value)
     }
 

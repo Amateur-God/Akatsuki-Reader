@@ -1,16 +1,18 @@
 export const meta = {
   name: "fix-open-github-issues",
-  description: "Triage open Hyoukan issues, implement eligible fixes, and verify the combined diff.",
-  phases: ["Triage", "Implement", "Verify"],
+  description: "Triage open Hyoukan issues, implement eligible fixes, verify the combined diff, then publish verified fixes and close their issues.",
+  phases: ["Triage", "Implement", "Verify", "Publish", "Close"],
   args: {
     maxIssues: { type: "integer", default: 5, description: "Maximum eligible issues to attempt." },
-    runBuild: { type: "boolean", default: true, description: "Run bugsanitizer and attempt device verification; otherwise use offline checks only." }
+    runBuild: { type: "boolean", default: true, description: "Run bugsanitizer and attempt device verification; otherwise use offline checks only." },
+    publish: { type: "boolean", default: true, description: "Commit and push a fully verified batch to master, then close the fixed issues." }
   }
 };
 
 const repo = "PineappleTwilight/hyoukan";
 const limit = Math.max(1, Math.min(20, args.maxIssues ?? 5));
 const build = args.runBuild !== false;
+const publishRequested = args.publish !== false;
 const cheap = "opencode/muse-ember-1.1-free#low";
 const strong = "nvidia/minimaxai/minimax-m3.1-flash#thinking";
 const webgpu = "console-nvidia/moonshotai/kimi-k3.1-pro";
@@ -37,6 +39,63 @@ const schema = {
     skipped: { type: "array", items: { type: "string" } }
   },
   required: ["clean", "status", "error", "issues", "skipped"]
+};
+
+const verifySchema = {
+  type: "object",
+  properties: {
+    overall: { type: "string", enum: ["verified", "offline-only", "failed"] },
+    build: { type: "string", enum: ["green", "failed", "not-run"] },
+    device: { type: "string", enum: ["exercised", "unavailable", "failed", "not-run"] },
+    summary: { type: "string" },
+    issues: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          number: { type: "integer" },
+          status: { type: "string", enum: ["fixed", "offline-only", "unresolved", "skipped"] },
+          note: { type: "string" }
+        },
+        required: ["number", "status", "note"]
+      }
+    },
+    filesChanged: { type: "array", items: { type: "string" } },
+    remainingRisks: { type: "string" }
+  },
+  required: ["overall", "build", "device", "summary", "issues", "filesChanged", "remainingRisks"]
+};
+
+const publishSchema = {
+  type: "object",
+  properties: {
+    pushed: { type: "boolean" },
+    commit: { type: "string" },
+    subject: { type: "string" },
+    error: { type: "string" },
+    summary: { type: "string" }
+  },
+  required: ["pushed", "commit", "subject", "error", "summary"]
+};
+
+const closeSchema = {
+  type: "object",
+  properties: {
+    closed: { type: "array", items: { type: "integer" } },
+    failed: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          number: { type: "integer" },
+          error: { type: "string" }
+        },
+        required: ["number", "error"]
+      }
+    },
+    summary: { type: "string" }
+  },
+  required: ["closed", "failed", "summary"]
 };
 
 phase("Triage");
@@ -93,15 +152,83 @@ Run applicable offline checks: scripts/kotlinc-check/check.sh <changed Kotlin fi
 Build authorization: ${build ? "AUTHORIZED" : "NOT AUTHORIZED"}.
 ${build ? `Run scripts/bugsanitizer/run.sh --agent. Its complete expected sweep is spotlessApply, spotlessCheck, compileDebugUnitTestKotlin, app:testMtlDebugUnitTest, app:compileNomtlDebugUnitTestKotlin, and app:assembleDebug. Inspect formatting changes and rerun the full sweep after any later edit. Then use mobile MCP to find a running device, install the debug build through the normal Gradle path if needed, and exercise every affected flow. Mobile MCP is authoritative over adb; never reconfigure the emulator. Report exactly anything that cannot be device-verified.` : `Do not invoke Gradle, spotless, assemble, install, or any build. Explicitly report Gradle, formatting/build, and device verification as unrun.`}
 
-Call the work verified only if the requested build is green and every fix was exercised on a running device. Otherwise clearly label it offline-only, unverified, or failed. Return exact commands/results, review edits, device results, files changed, and remaining risks. Do not commit or push.`, {
-  model: usesWebGpu ? webgpu : strong
+Classify every attempted issue number in issues:
+- fixed: the final change is correct, the requested build is green, and the affected flow was exercised on a running device.
+- offline-only: the final change is correct and checks are green, but device verification was impossible or not done.
+- unresolved: the fix is wrong or incomplete, tests are missing or failing, or the build failed.
+- skipped: no net change remains for the issue because it was ineligible or its edit was intentionally dropped.
+Set overall=verified only when the requested build is green and every issue is fixed or skipped with at least one fixed. Set overall=offline-only when checks are green but at least one issue is offline-only and none is unresolved. Otherwise set overall=failed. Never claim unrun checks passed. Return exactly the JSON schema.`, {
+  model: usesWebGpu ? webgpu : strong,
+  schema: verifySchema
 });
 
+const verified = !!verification && verification.overall === "verified";
+const verifyStatus = {};
+if (verification && Array.isArray(verification.issues)) {
+  for (const entry of verification.issues) verifyStatus[entry.number] = entry;
+}
+const fixedIssues = verified
+  ? issues
+      .map(issue => {
+        const entry = verifyStatus[issue.number];
+        return entry && entry.status === "fixed" ? { number: issue.number, title: issue.title, note: entry.note } : null;
+      })
+      .filter(Boolean)
+  : [];
+
+let publishNote = "";
+if (!publishRequested) publishNote = "Publishing was disabled for this run.";
+else if (!verified) publishNote = "Nothing was published or closed because verification was not fully green.";
+else if (!fixedIssues.length) publishNote = "Nothing was published because no issue was marked fixed.";
+
+let publishResult = null;
+if (publishRequested && verified && fixedIssues.length) {
+  phase("Publish");
+  const issueLines = fixedIssues.map(i => `#${i.number} ${i.title}: ${i.note}`).join("\n");
+  const filesLine = (verification.filesChanged || []).join(", ") || "(not reported)";
+  publishResult = await agent(`Publish the verified fixes for ${repo} to master. Do not edit source files, issues, or pull requests in this phase.
+Verified issues:
+${issueLines}
+Verification summary: ${verification.summary}
+Files changed per verification: ${filesLine}
+
+1. Run git status --short and git branch --show-current. The branch must be master. Review every changed and untracked path and stage only intended source, test, and documentation changes with explicit git add paths. Never stage build outputs, logs, local.properties, secrets, or unrelated files. If a path looks unrelated to this run, stop and report instead of committing.
+2. Run git fetch origin master and stop if it fails. Run git rev-list --count origin/master..HEAD. If it is not 0, stop and report the existing unpushed commits: never push work that this run did not create.
+3. Commit with a conventional-commit message: fix: or feat: plus an optional scope, an imperative subject of at most 72 characters, and a body that summarises the fixes and lists every issue as Refs #N. Do not use auto-close keywords such as Fixes or Closes because issues are closed in the next phase. Do not add co-author or tool attribution.
+4. Run git rev-list --count HEAD..origin/master. If it is not 0, run git rebase origin/master. On conflict run git rebase --abort and stop without pushing. If the rebase changed files (git diff --stat ORIG_HEAD HEAD), rerun scripts/kotlinc-check/check.sh on changed Kotlin files, scripts/kotlinc-check/run-harness.sh, and scripts/bugsanitizer/run.sh --agent; stop without pushing if any fails.
+5. Run git push origin master. Never force push, never reset, never checkout another branch. If the push is rejected, stop and report; never retry with --force.
+6. Report the pushed commit with git rev-parse HEAD and git log -1 --oneline.
+Return exactly the JSON schema.`, { model: strong, schema: publishSchema });
+}
+
+let closeResult = null;
+if (publishResult && publishResult.pushed && fixedIssues.length) {
+  phase("Close");
+  const commit = publishResult.commit || "";
+  const shortCommit = commit ? commit.slice(0, 12) : "(unknown)";
+  const issueLines = fixedIssues.map(i => `#${i.number} ${i.title}: ${i.note}`).join("\n");
+  closeResult = await agent(`Close the fixed ${repo} issues that were verified and pushed to master in commit ${commit || "(unknown)"}.
+Issues to close:
+${issueLines}
+
+For each listed issue run gh issue close <number> --repo ${repo} --comment "<comment>". The comment must say the fix is on master in ${shortCommit} and summarise the user-visible change in one or two sentences. Close only these issues: never reopen, edit titles, labels, or milestones, and never close anything else. If an issue is already closed, record it as closed and continue. If gh fails for one issue, record the exact error and continue with the rest.
+Return exactly the JSON schema.`, { model: cheap, schema: closeSchema });
+}
+
+const summary = (closeResult && closeResult.summary)
+  || (publishResult && publishResult.summary)
+  || (verification && verification.summary)
+  || "Verification agent failed; inspect the checkout.";
+
 return {
-  summary: verification ?? "Verification agent failed; inspect the checkout.",
+  summary,
+  note: publishNote,
   issues,
   skipped: triage.skipped,
   implementations: results,
   buildRequested: build,
-  verification
+  publishRequested,
+  verification,
+  publish: publishResult,
+  closed: closeResult
 };

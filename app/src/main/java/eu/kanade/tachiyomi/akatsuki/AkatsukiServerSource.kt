@@ -158,9 +158,10 @@ object AkatsukiServerSource : HttpSource(), ConfigurableSource, UnmeteredSource 
         val host = AkatsukiPreferences.serverUrl.trimEnd('/')
         val hostChanged = sync.clientHost().get() != host
         if (hostChanged) sync.lastSyncEtag().set("")
-        if (hostChanged || sync.useProtocolV2().get() != v2) {
-            // Probe the server again and start from a full sync, as the cursor belongs to the old setup.
-            sync.v2ProbedHost().set("")
+        // Probe the server again: a "no v2" answer from before the server was updated stays cached otherwise.
+        sync.v2ProbedHost().set("")
+        if (hostChanged || sync.useProtocolV2().get() != v2 || !sync.serverSupportsV2().get()) {
+            // Start from a full sync, as the cursor belongs to the old setup.
             sync.syncCursor().set(0L)
             sync.fullSyncRequested().set(true)
         }

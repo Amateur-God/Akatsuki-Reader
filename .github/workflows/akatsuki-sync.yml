@@ -206,14 +206,27 @@ jobs:
           ls -l out
           echo "tag=$v" >> "$GITHUB_OUTPUT"
 
+      # Our changes since the previous release, and upstream's when the base moved
+      - name: Write the release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPSTREAM_REPO: PineappleTwilight/hyoukan
+          BASE_TAG: ${{ needs.sync.outputs.tag }}
+          TAG: ${{ steps.apks.outputs.tag }}
+        run: |
+          {
+            echo "Akatsuki Reader, based on Hyoukan (upstream base: \`$BASE_TAG\`)."
+            echo
+            echo "Not sure which file to pick? Most phones: \`Akatsuki-nomtl-arm64-v8a-$TAG.apk\`."
+          } > notes.md
+          .github/akatsuki/changelog.sh notes.md
+          cat notes.md
+
       - name: Release
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.apks.outputs.tag }}
           target_commitish: ${{ env.BRANCH }}
           name: Akatsuki Reader ${{ steps.apks.outputs.tag }}
-          body: |
-            Akatsuki Reader, based on Hyoukan (upstream base: `${{ needs.sync.outputs.tag }}`).
-
-            Not sure which file to pick? Most phones: `Akatsuki-nomtl-arm64-v8a-${{ steps.apks.outputs.tag }}.apk`.
+          body_path: notes.md
           files: out/*.apk

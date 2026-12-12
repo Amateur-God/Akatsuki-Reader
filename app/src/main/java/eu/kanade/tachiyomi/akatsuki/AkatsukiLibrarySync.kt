@@ -312,16 +312,20 @@ object AkatsukiLibrarySync {
     /** A series title reduced to letters and digits, for finding the same series on another source. */
     internal fun titleKey(title: String): String = title.lowercase().filter { it.isLetterOrDigit() }
 
-    /** A library entry, as far as matching the same series across sources goes. */
+    /** A manga the app knows, as far as matching the same series across sources goes. */
     internal data class Candidate(
         val id: Long,
         val title: String,
         /** On one of the server's sources. */
         val onServerSource: Boolean,
-        /** Nothing read and no category of its own. */
+        /** No reading history and no category of its own. */
         val empty: Boolean,
         /** When it entered the library, in epoch milliseconds. */
         val addedAt: Long = 0,
+        /** In the library; otherwise an entry removed from it that still has chapters read. */
+        val inLibrary: Boolean = true,
+        /** When it was last read, in epoch milliseconds; 0 for never. */
+        val lastRead: Long = 0,
     )
 
     /**
@@ -334,19 +338,27 @@ object AkatsukiLibrarySync {
     }
 
     /**
-     * Pairs (from, to) of entries to merge: an empty copy on a server source added since [since] and the one other
-     * entry of the same series, which holds the reading history or categories. Anything less clear-cut is left
-     * alone. Pure, so it is unit-tested.
+     * Pairs (from, to) of entries to merge: an empty copy on a server source, added to the library since [since],
+     * and the entry of the same series that holds the reading history or categories. That is the one such entry in
+     * the library or, failing that, the entry removed from the library that was read most recently (an old source's
+     * entry, removed after a migration). Anything less clear-cut is left alone. Pure, so it is unit-tested.
      */
     internal fun repairPairs(candidates: List<Candidate>, since: Long = 0): List<Pair<Long, Long>> =
         candidates.groupBy { titleKey(it.title) }
             .filterKeys { it.isNotEmpty() }
             .values
             .mapNotNull { group ->
-                if (group.size != 2) return@mapNotNull null
-                val copy = group.singleOrNull { it.onServerSource && it.empty && it.addedAt >= since } ?: return@mapNotNull null
-                val original = group.single { it !== copy }
-                if (original.empty) null else original.id to copy.id
+                val copy = group.singleOrNull { it.inLibrary && it.onServerSource && it.empty && it.addedAt >= since }
+                    ?: return@mapNotNull null
+                val others = group.filter { it !== copy && !it.empty }
+                val inLibrary = others.filter { it.inLibrary }
+                val original = when {
+                    inLibrary.size == 1 -> inLibrary.single()
+                    inLibrary.isNotEmpty() -> null
+                    else -> others.maxByOrNull { it.lastRead }
+                        ?.takeIf { best -> others.count { it.lastRead == best.lastRead } == 1 }
+                }
+                original?.let { it.id to copy.id }
             }
 
     private fun isMergeable(manga: Manga): Boolean =
@@ -354,16 +366,33 @@ object AkatsukiLibrarySync {
             manga.source != AKATSUKI_SERVER_SOURCE_ID &&
             !exh.source.isMergedSourceId(manga.source)
 
-    private suspend fun candidates(ids: Set<Long>): List<Candidate> =
-        globalAppGraph.getLibraryManga.await().filter { isMergeable(it.manga) }.map {
+    /** The library, plus the entries removed from it that still have chapters read. */
+    private suspend fun candidates(ids: Set<Long>): List<Candidate> {
+        val library = globalAppGraph.getLibraryManga.await().filter { isMergeable(it.manga) }.map {
             Candidate(
                 id = it.manga.id,
                 title = it.manga.ogTitle,
                 onServerSource = it.manga.source in ids,
-                empty = it.readCount == 0L && it.categories.all { category -> category == 0L },
+                empty = it.lastRead == 0L && it.categories.all { category -> category == 0L },
                 addedAt = it.manga.dateAdded,
+                lastRead = it.lastRead,
             )
         }
+        val inLibrary = library.mapTo(HashSet()) { it.id }
+        val removed = globalAppGraph.getReadMangaNotInLibraryView.await()
+            .filter { isMergeable(it.manga) && it.manga.id !in inLibrary }
+            .map {
+                Candidate(
+                    id = it.manga.id,
+                    title = it.manga.ogTitle,
+                    onServerSource = it.manga.source in ids,
+                    empty = it.lastRead == 0L && it.readCount == 0L,
+                    inLibrary = false,
+                    lastRead = it.lastRead,
+                )
+            }
+        return library + removed
+    }
 
     /** Moves [from] onto [to] with the app's migration: chapters read, history, categories and the rest go along. */
     private suspend fun merge(from: Manga, to: Manga): Boolean = try {
@@ -381,8 +410,8 @@ object AkatsukiLibrarySync {
 
     /**
      * Once: the first two-way sync (v2.0.7.3) added server entries to the app as empty copies, even where the app
-     * had the series on another source (a WebUI migration, or an app extension). This merges each original into
-     * its copy, so its history and categories come back.
+     * had the series on another source: a WebUI migration whose old entry was then removed from the app, or an app
+     * extension. This merges each original into its copy, so its history and categories come back.
      */
     private suspend fun repairDuplicates(ids: Set<Long>) {
         if (AkatsukiPreferences.duplicateRepairDone) return

@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <filter id="crimson-glow" x="-25%" y="-25%" width="150%" height="150%">
+      <feGaussianBlur stdDeviation="16" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+  </defs>
+  <rect width="1024" height="1024" rx="220" fill="#09090B" />
+  <g filter="url(#crimson-glow)">
+    <!-- Sunrise Arch & Horizon Needle Flare -->
+    <path d="M 126 435 L 255 425 L 317 419 A 195 195 0 0 1 707 419 L 769 425 L 898 435 L 672 437 A 160 160 0 0 0 352 437 Z" fill="#FF1018" />
+    <!-- Open Book Spine & Pages -->
+    <g fill="none" stroke="#FF1018" stroke-width="24" stroke-linecap="round" stroke-linejoin="round">
+      <line x1="512" y1="542" x2="512" y2="745" />
+      <!-- Inner Left & Right Pages -->
+      <path d="M 512 545 Q 425 488 288 484 L 255 678 Q 420 672 512 742" />
+      <path d="M 512 545 Q 599 488 736 484 L 769 678 Q 604 672 512 742" />
+      <!-- Outer Cover Cradle -->
+      <path d="M 245 514 L 205 704 Q 405 698 478 766 Q 512 796 546 766 Q 619 698 819 704 L 779 514" />
+    </g>
+  </g>
+</svg>

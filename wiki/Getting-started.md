@@ -30,3 +30,16 @@ Under **Server extensions**, tap **Load server extensions**, then install the on
 server. Their sources appear in Browse, in the **Akatsuki Server** group, within a few seconds.
 
 Add a manga to your library from one of those sources, and the server downloads all of its chapters.
+
+## How the app and the server work together
+
+For manga from server sources, the app's own features go through the server:
+
+| In the app | On the server |
+| :--- | :--- |
+| Add to or remove from the library | The manga is added to or removed from the server library (removal: if that setting is on). |
+| Categories | Copied to the server by name. |
+| Reading, mark as read or unread | Copied to the server. Chapters read in the WebUI or on another device are marked read in the app within about ten minutes while it's open. |
+| Library update | The server fetches each manga from the site and queues new chapters, per its auto-download setting. |
+| Cloudflare | The server gets past it. The app shows its **Bypassing Cloudflare** banner while it does, and opens the server's check when a human is needed. The app's own Cloudflare popup and FlareSolverr settings don't apply. |
+| Reading pages, covers | Served by the server, from its downloads when it has them. |

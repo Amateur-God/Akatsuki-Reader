@@ -31,8 +31,8 @@ import kotlin.time.Duration.Companion.minutes
  *
  * Two ways in:
  * - a request the app is making while on screen gets the challenge screen right away and is retried once solved;
- * - challenges hit by the server on its own (library downloads) are polled from the server and shown as a
- *   notification that opens the same screen.
+ * - challenges hit by the server on its own (library downloads) are polled from the server: the screen opens
+ *   straight away while the app is on screen, otherwise a notification opens it.
  */
 object AkatsukiChallenge {
     private const val CHANNEL_ID = "akatsuki_challenges"
@@ -48,6 +48,9 @@ object AkatsukiChallenge {
     /** When the screen was last closed unsolved, per host: a library refresh must not reopen it for every manga. */
     private val cancelledAt = ConcurrentHashMap<String, Long>()
     private const val CANCEL_COOLDOWN_MS = 60_000L
+
+    /** A check found by polling is not opened again for this long after the screen was closed unsolved. */
+    private const val POLL_COOLDOWN_MS = 30 * 60_000L
 
     fun init(context: Context) {
         appContext = context.applicationContext
@@ -95,7 +98,15 @@ object AkatsukiChallenge {
                         val data = AkatsukiClient.query("{ akatsukiPendingChallenges { host url since failures } }")
                         val pending = data["akatsukiPendingChallenges"]?.jsonArray.orEmpty()
                             .map { AkatsukiClient.json.decodeFromJsonElement(PendingChallengeDto.serializer(), it) }
-                        pending.forEach { notify(it.url, it.host) }
+                        pending.forEach { challenge ->
+                            notify(challenge.url, challenge.host)
+                            // A notification is easy to miss (or not allowed): open the screen while the app is used
+                            val lastCancel = cancelledAt[challenge.host]
+                            val cooledDown = lastCancel == null || System.currentTimeMillis() - lastCancel > POLL_COOLDOWN_MS
+                            if (cooledDown && CloudflareChallenge.isAppInForeground()) {
+                                launch { solveInForeground(challenge.url, challenge.host) }
+                            }
+                        }
                         // Hosts no longer pending were solved elsewhere (web UI, another phone).
                         (notifiedHosts - pending.map { it.host }.toSet()).forEach { finish(it, true) }
                     } catch (_: AkatsukiCloudflareException) {
@@ -104,7 +115,7 @@ object AkatsukiChallenge {
                         logcat(throwable = e) { "Akatsuki: could not read pending challenges" }
                     }
                 }
-                delay(5.minutes)
+                delay(1.minutes)
             }
         }
     }

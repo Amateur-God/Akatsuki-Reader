@@ -22,4 +22,8 @@ Settings that start with **Server:** are stored on the server, so they apply to 
 every device where you tap it. The server hosts the sync (it speaks SyncYomi's API), so there is nothing else to set
 up. It fills in **Settings → Data and storage → Sync** for you; choose when to sync automatically there.
 
+On a server with protocol v2 (Akatsuki Server .25 or later) the button also turns on **Use protocol v2**: the server
+merges each change on its own, and a device sends and receives only what changed since its last sync. Tap the button
+again on each device after updating the server to switch it over; the first sync after that sends the whole library.
+
 Google Drive sync still works if you prefer it, but needs the app built with Google sign-in set up.

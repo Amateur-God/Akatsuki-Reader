@@ -572,6 +572,8 @@
   <string name="pref_upscale_manga_summary">Use AI upscaling for this manga (pages cached per model). Disabled by default.</string>
   <string name="pref_upscale_default_for_new">Upscale new entries by default</string>
   <string name="pref_upscale_default_for_new_summary">New library entries start opted in; the per-manga toggle overrides this</string>
+  <string name="pref_upscale_downloads">Upscale downloads</string>
+  <string name="pref_upscale_downloads_summary">Upscale a chapter once its download finishes, so reading it stays smooth offline. Uses more storage, and runs in the background</string>
   <string name="pref_upscale_mode">Upscale mode</string>
   <string name="pref_upscale_prefetch">Prefetch pages ahead</string>
   <string name="pref_upscale_prefetch_off">Off - upscale only the page you open</string>
@@ -1261,5 +1263,9 @@
   <string name="pref_page_entry_animation_fade_in">Fade in</string>
   <string name="pref_page_entry_animation_grow_in">Grow in</string>
   <string name="pref_page_entry_animation_slide_side">Slide from side</string>
+  <string name="pref_page_entry_animation_tiles">Tiles</string>
+  <string name="pref_page_entry_animation_jigsaw">Jigsaw</string>
+  <string name="pref_page_entry_animation_assembler">Assembler</string>
+  <string name="pref_page_entry_animation_masonry">Masonry</string>
   <string name="pref_page_entry_animation_none">None</string>
 </resources>

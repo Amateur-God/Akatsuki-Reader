@@ -537,13 +537,21 @@ class DownloadedContentViewModel : StateViewModel<DownloadedContentViewModel.Sta
         viewModelScope.launchNonCancellable {
             val ok = try {
                 val source = globalAppGraph.sourceManager.getOrStub(entry.sourceId)
-                downloadProvider.findMangaDirByDirName(entry.mangaDirName, source)
-                    ?.findFile(chapterDirName)
-                    ?.delete()
+                val mangaDir = downloadProvider.findMangaDirByDirName(entry.mangaDirName, source)
+                // The cache can hold the bare chapter name while the file on disk is
+                // `name.cbz` (renewCache strips the extension), so delete and forget every
+                // spelling the chapter owns, not just the cached one.
+                val chapter = entry.dbChapters.firstOrNull { it.dirName == chapterDirName }?.chapter
+                val names = if (chapter != null) {
+                    downloadProvider.getValidChapterDirNames(chapter.name, chapter.scanlator, chapter.url)
+                } else {
+                    listOf(chapterDirName)
+                }
+                names.forEach { name -> mangaDir?.findFile(name)?.delete() }
                 globalAppGraph.downloadCache.removeChapterDirNamesByIdName(
                     entry.sourceId,
                     entry.mangaDirName,
-                    listOf(chapterDirName),
+                    names,
                 )
                 true
             } catch (e: Throwable) {

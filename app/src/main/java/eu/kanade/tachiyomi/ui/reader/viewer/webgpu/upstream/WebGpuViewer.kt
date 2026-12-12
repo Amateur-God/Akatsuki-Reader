@@ -1521,7 +1521,9 @@ open class WebGpuViewer(
         val watch = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 val downloadProgressJob = launch {
-                    page.page.progressFlow.collect { value ->
+                    // KMK --> Coalesce presentation-only progress instead of recomposing per tick.
+                    page.page.progressFlow.forLoadingProgress().collect { value ->
+                        // KMK <--
                         // Set under the lookup's lock, or an eviction's cleanup() lands between.
                         synchronized(lock) {
                             if (!pageInCache(page)) return@collect

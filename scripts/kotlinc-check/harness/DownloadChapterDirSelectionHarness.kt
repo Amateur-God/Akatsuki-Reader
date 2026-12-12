@@ -1,3 +1,4 @@
+import eu.kanade.tachiyomi.data.download.chapterCacheNamesToForget
 import eu.kanade.tachiyomi.data.download.chapterDirsToDelete
 
 private fun check(condition: Boolean, message: String) {
@@ -30,4 +31,33 @@ fun main() {
         "duplicates are removed without reordering",
     )
     check(chapterDirsToDelete(emptyList(), setOf("manga/ch1")) == emptyList<String>(), "nothing selected deletes nothing")
+
+    check(
+        chapterCacheNamesToForget(
+            deletedDirNames = listOf("Chapter 1.cbz"),
+            validNamesByChapter = listOf(listOf("Chapter 1", "Chapter 1.cbz")),
+        ) == listOf("Chapter 1", "Chapter 1.cbz"),
+        "a deleted CBZ forgets the bare cache name as well as the on-disk one",
+    )
+    check(
+        chapterCacheNamesToForget(
+            deletedDirNames = listOf("Chapter 2"),
+            validNamesByChapter = listOf(listOf("Chapter 2", "Chapter 2.cbz")),
+        ) == listOf("Chapter 2", "Chapter 2.cbz"),
+        "a deleted folder forgets every spelling of its chapter",
+    )
+    check(
+        chapterCacheNamesToForget(
+            deletedDirNames = listOf("legacy-name", ""),
+            validNamesByChapter = listOf(listOf("Chapter 1", "Chapter 1.cbz")),
+        ) == listOf("legacy-name"),
+        "an unclaimed legacy directory is forgotten by its exact name and empty names are dropped",
+    )
+    check(
+        chapterCacheNamesToForget(
+            deletedDirNames = listOf("A.cbz", "A"),
+            validNamesByChapter = listOf(listOf("A", "A.cbz")),
+        ) == listOf("A", "A.cbz"),
+        "the same chapter deleted under two spellings is returned once",
+    )
 }

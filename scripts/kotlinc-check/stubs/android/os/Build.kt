@@ -20,4 +20,11 @@ class Build private constructor() {
             var SDK_INT: Int = 0
         }
     }
+
+    /** Offline stub for check.sh: the API levels the stubs name. */
+    object VERSION_CODES {
+        const val Q = 29
+        const val R = 30
+        const val S = 31
+    }
 }

@@ -297,6 +297,10 @@ internal fun GeneralPage(screenModel: ReaderSettingsViewModel) {
                 "FADE_IN" -> KMR.strings.pref_page_entry_animation_fade_in
                 "GROW_IN" -> KMR.strings.pref_page_entry_animation_grow_in
                 "SLIDE_SIDE" -> KMR.strings.pref_page_entry_animation_slide_side
+                "TILES" -> KMR.strings.pref_page_entry_animation_tiles
+                "JIGSAW" -> KMR.strings.pref_page_entry_animation_jigsaw
+                "ASSEMBLER" -> KMR.strings.pref_page_entry_animation_assembler
+                "MASONRY" -> KMR.strings.pref_page_entry_animation_masonry
                 else -> KMR.strings.pref_page_entry_animation_connected_tile
             },
         )
@@ -308,6 +312,10 @@ internal fun GeneralPage(screenModel: ReaderSettingsViewModel) {
         if (showEntryAnimationDialog) {
             val options = listOf(
                 "CONNECTED_TILE" to KMR.strings.pref_page_entry_animation_connected_tile,
+                "TILES" to KMR.strings.pref_page_entry_animation_tiles,
+                "JIGSAW" to KMR.strings.pref_page_entry_animation_jigsaw,
+                "ASSEMBLER" to KMR.strings.pref_page_entry_animation_assembler,
+                "MASONRY" to KMR.strings.pref_page_entry_animation_masonry,
                 "FADE_IN" to KMR.strings.pref_page_entry_animation_fade_in,
                 "GROW_IN" to KMR.strings.pref_page_entry_animation_grow_in,
                 "SLIDE_SIDE" to KMR.strings.pref_page_entry_animation_slide_side,

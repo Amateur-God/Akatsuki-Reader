@@ -84,6 +84,9 @@ fun MangaChapterListItem(
     translationProgress: Int = 0,
     isTranslating: Boolean = false,
     isTranslationError: Boolean = false,
+    // KMK --> Background download-upscale progress (0..100), or null.
+    upscaleProgress: Int? = null,
+    // KMK <--
 ) {
     // KMK -->
     val swipeBackground = MaterialTheme.colorScheme.primaryContainer
@@ -234,6 +237,9 @@ fun MangaChapterListItem(
                 downloadStateProvider = downloadStateProvider,
                 downloadProgressProvider = downloadProgressProvider,
                 onClick = { onDownloadClick?.invoke(it) },
+                // KMK --> Show a background upscale on the same ring.
+                upscaleProgressProvider = { upscaleProgress },
+                // KMK <--
             )
             // KMK --> Translation progress indicator (styled like the chapter download button)
             if (isTranslating || translationProgress > 0 || isTranslationError) {

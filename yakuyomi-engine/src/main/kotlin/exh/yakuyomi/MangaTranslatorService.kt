@@ -16,6 +16,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import tachiyomi.core.common.util.system.WebpEncoder
 import java.net.URI
 
 @Serializable
@@ -446,10 +447,13 @@ class MangaTranslatorService(
                 }
             }
             val out = java.io.ByteArrayOutputStream()
-            bitmap.compress(android.graphics.Bitmap.CompressFormat.WEBP_LOSSY, 85, out)
+            WebpEncoder.compress(bitmap, 85, out)
             bitmap.recycle()
             out.toByteArray()
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
+            // Throwable, not Exception: this function's contract is "null when the page could
+            // not be rendered", and an Error (a missing platform constant, a native decode
+            // failure) is a render failure like any other.
             xLogW("MangaTranslator render failed: ${e.message}")
             null
         }

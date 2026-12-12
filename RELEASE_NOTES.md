@@ -10,6 +10,18 @@ files moved. See .github/scripts/release_notes.py.
 
 ### New
 
+- Four new page entry animations for continuous reading: **Tiles**, **Jigsaw**, **Assembler** and **Masonry**. Pick one in Reader settings → General → Page entry animation.
+- Downloaded chapters can be upscaled automatically once they finish downloading, so they read smoothly offline. It is on by default under Settings → Upscaler → **Upscale downloads** (it uses more storage), and the chapter list shows an upward arrow with a progress ring while it runs.
+
 ### Improve
 
+- Page entry animations now mirror their vertical motion when you scroll back up: a page entering from above slides down (and its pieces animate bottom to top) instead of replaying the downward gesture. Horizontal motion keeps its direction.
+- Continuous loading is lighter: settled pages return to the normal whole-page renderer after chunked entry animations, and download progress updates are coalesced instead of forcing a recomposition for every source tick.
+- Continuous reading no longer re-uploads the loading placeholder into the page texture on every frame while it scrolls: the fallback snapshot now refreshes at a bounded rate, and off-screen pages skip their warmup and capture work entirely.
+
 ### Fix
+
+- Long-strip manga now open in the continuous reader even when no tag mentions it. The reader used to decide between the paged and the continuous viewer from the entry's genres alone, so a series that was never tagged as a webtoon opened page by page, where a page four thousand pixels tall is an unreadable sliver. The page is now measured when it loads, and the reader switches to the strip view when the page turns out to be one.
+- Deleting a downloaded chapter stored as a CBZ now actually sticks: the download cache kept the bare chapter name while deletion only removed the `.cbz` spelling, so the chapter stayed marked as downloaded and the next delete silently found nothing to remove.
+- Covers in formats the system cannot decode (JXL, JP2, and AVIF/HEIF on older Android versions) now keep their shape and their colour: they are measured with the same image decoder that draws them, instead of being left at the default cover shape with no cover-based theme colour.
+- Translations no longer fail silently, and they no longer crash on Android 10 and older. The translated page is encoded in a way that works on every supported Android version, and when a page really cannot be translated the reader now shows the reason next to the failure chip instead of leaving the page waiting forever.

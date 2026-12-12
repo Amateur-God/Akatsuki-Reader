@@ -47,6 +47,9 @@ object UpscaleReaderBridge {
         if (mangaId == null || mangaId <= 0 || bytes == null || bytes.isEmpty()) return null
         return try {
             val controller = globalAppGraph.upscaleController
+            // A chapter upscaled at download time needs no display-time inference; running it
+            // again would upscale pages that are already upscaled.
+            if (globalAppGraph.upscalePreferences.isDownloadUpscaled(chapterId)) return null
             // Cheap animated-image pre-check before the spine touches the bytes: the header
             // parse copies up to 64KB on the calling thread, and callers hold a page's bytes
             // for MTL alone far more often than for upscaling.

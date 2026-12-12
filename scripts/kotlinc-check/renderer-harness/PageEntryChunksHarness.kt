@@ -1,0 +1,184 @@
+import ca.mpreg.webgpuviewer.viewer.PageEntryAnimation
+import ca.mpreg.webgpuviewer.viewer.PageEntryOrigin
+import ca.mpreg.webgpuviewer.viewer.chunkEntryFrame
+import ca.mpreg.webgpuviewer.viewer.pageEntryChunks
+import ca.mpreg.webgpuviewer.viewer.pageEntryDrawsChunks
+import ca.mpreg.webgpuviewer.viewer.pageEntryDurationMs
+import ca.mpreg.webgpuviewer.viewer.pageEntryFrame
+import ca.mpreg.webgpuviewer.viewer.pageEntryIsChunked
+import ca.mpreg.webgpuviewer.viewer.pageEntryProgress
+import kotlin.math.abs
+
+private val chunked = listOf(
+    PageEntryAnimation.TILES,
+    PageEntryAnimation.JIGSAW,
+    PageEntryAnimation.ASSEMBLER,
+    PageEntryAnimation.MASONRY,
+)
+
+private fun chunks(
+    style: PageEntryAnimation,
+    seed: Long = 7L,
+    width: Float = 1080f,
+    height: Float = 1600f,
+) = pageEntryChunks(style, seed, width, height)
+
+/**
+ * Executes the chunked page-entry layout directly: pieces must exactly tile the page, keep a
+ * deterministic layout per seed, stagger in order and settle at identity.
+ */
+fun main() {
+    val status = try {
+        for (style in chunked) {
+            check(pageEntryIsChunked(style)) { "$style must be chunked" }
+            check(chunks(style).size >= 2) { "$style must produce pieces" }
+        }
+        PageEntryAnimation.entries.filter { it !in chunked }.forEach {
+            check(!pageEntryIsChunked(it)) { "$it must not be chunked" }
+            check(chunks(it).isEmpty()) { "$it must have no chunks" }
+        }
+        println("ok: only the four new styles are chunked")
+
+        for (style in chunked) {
+            check(pageEntryDrawsChunks(style, 0f)) { "$style must start chunked" }
+            check(pageEntryDrawsChunks(style, 0.999f)) { "$style must still be entering" }
+            check(!pageEntryDrawsChunks(style, 1f)) { "$style must settle to the ordinary draw" }
+            check(!pageEntryDrawsChunks(style, 2f)) { "$style must stay settled" }
+            check(!pageEntryDrawsChunks(style, Float.NaN)) { "$style must reject NaN" }
+        }
+        PageEntryAnimation.entries.filter { it !in chunked }.forEach {
+            check(!pageEntryDrawsChunks(it, 0f)) { "$it must never use the chunk draw" }
+        }
+        println("ok: only an entering page pays for the chunked draw path")
+
+        for (style in chunked) {
+            for (seed in listOf(1L, 7L, 42L, -3L)) {
+                for ((width, height) in listOf(1080f to 1600f, 1080f to 9000f, 1600f to 900f)) {
+                    val rects = chunks(style, seed, width, height).flatMap { it.rects }
+                    val area = rects.sumOf { (it.width * it.height).toDouble() }.toFloat()
+                    check(abs(area - 1f) <= 0.001f) {
+                        "$style seed=$seed ${width}x$height area $area"
+                    }
+                    for (gx in 0 until 40) {
+                        for (gy in 0 until 40) {
+                            val px = (gx + 0.5f) / 40f
+                            val py = (gy + 0.5f) / 40f
+                            val covering = rects.count {
+                                px >= it.left && px <= it.right && py >= it.top && py <= it.bottom
+                            }
+                            check(covering >= 1) {
+                                "$style seed=$seed ${width}x$height point ($px,$py) covered $covering times"
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        println("ok: every style exactly tiles the page for many seeds and shapes")
+
+        for (style in chunked) {
+            check(chunks(style) == chunks(style)) { "$style must be deterministic per seed" }
+        }
+        check(chunks(PageEntryAnimation.JIGSAW, 7L) != chunks(PageEntryAnimation.JIGSAW, 8L)) {
+            "the jigsaw layout must vary between pages"
+        }
+        println("ok: layout is deterministic per page and varies between pages")
+
+        for (style in chunked) {
+            val pieces = chunks(style)
+            check(pieces.first().start == 0f) { "$style must start at once" }
+            var previous = -1f
+            for (piece in pieces) {
+                check(piece.start >= previous - 0.0001f) { "$style must start in order" }
+                previous = piece.start
+                check(piece.start in 0f..1f) { "$style start inside" }
+                check(piece.start + piece.span <= 1f + 0.0001f) { "$style ends by one" }
+            }
+            check(pieces.last().start > 0.5f) { "$style must stagger" }
+        }
+        println("ok: pieces stagger in reading order and settle by progress 1")
+
+        for (style in chunked) {
+            for (piece in chunks(style)) {
+                val settled = chunkEntryFrame(piece, 1f)
+                check(settled.alpha == 1f && settled.offsetX == 0f && settled.offsetY == 0f) {
+                    "$style piece must settle at identity"
+                }
+                val start = chunkEntryFrame(piece, 0f)
+                check(start.alpha == 0f) { "$style piece must start invisible" }
+                when (piece.origin) {
+                    PageEntryOrigin.FROM_BOTTOM -> {
+                        check(start.offsetY > 0f && start.offsetX == 0f) { "$style must slide up" }
+                    }
+                    PageEntryOrigin.FROM_TOP -> {
+                        check(start.offsetY < 0f && start.offsetX == 0f) { "$style must slide down" }
+                    }
+                    PageEntryOrigin.FROM_RIGHT -> {
+                        check(start.offsetX > 0f && start.offsetY == 0f) { "$style must slide from the right" }
+                    }
+                }
+            }
+        }
+        println("ok: every piece starts invisible at its origin and settles at identity")
+
+        // Entering from the top mirrors only the vertical direction.
+        for (style in chunked) {
+            val forward = chunks(style)
+            val backward = pageEntryChunks(style, 7L, 1080f, 1600f, fromTop = true)
+            check(forward.map { it.rects }.toSet() == backward.map { it.rects }.toSet()) {
+                "$style must keep the same pieces when reversed"
+            }
+            check(backward.first().bounds.top >= backward.last().bounds.top) {
+                "$style must stagger bottom to top when entering from above"
+            }
+            check(backward.none { it.origin == PageEntryOrigin.FROM_BOTTOM }) {
+                "$style vertical origins must mirror"
+            }
+            check(
+                backward.count { it.origin == PageEntryOrigin.FROM_RIGHT } ==
+                    forward.count { it.origin == PageEntryOrigin.FROM_RIGHT },
+            ) { "$style horizontal origins must not mirror" }
+        }
+        check(pageEntryFrame(PageEntryAnimation.CONNECTED_TILE, 0f, fromTop = true).offsetY < 0f) {
+            "connected tile must slide down when entering from above"
+        }
+        check(
+            pageEntryFrame(PageEntryAnimation.SLIDE_SIDE, 0f, fromTop = true).offsetX ==
+                pageEntryFrame(PageEntryAnimation.SLIDE_SIDE, 0f).offsetX,
+        ) { "side slide must keep its horizontal direction" }
+        println("ok: entering from above mirrors only the vertical direction")
+
+        val pieces = chunks(PageEntryAnimation.TILES)
+        val earlyProgress = pieces.first().start + pieces.first().span * 0.5f
+        check(chunkEntryFrame(pieces.last(), earlyProgress).alpha == 0f) {
+            "a later piece must wait for its turn"
+        }
+        println("ok: a piece waits for its turn")
+
+        for (style in chunked) {
+            check(pageEntryDurationMs(style) > pageEntryDurationMs(PageEntryAnimation.CONNECTED_TILE)) {
+                "$style must run longer than the whole-page styles"
+            }
+        }
+        check(pageEntryDurationMs(PageEntryAnimation.ASSEMBLER) > pageEntryDurationMs(PageEntryAnimation.TILES)) {
+            "assembler must run longest"
+        }
+        println("ok: chunked styles run longer, assembler longest")
+
+        check(chunks(PageEntryAnimation.TILES, width = 0f).isEmpty()) { "no width, no chunks" }
+        check(chunks(PageEntryAnimation.TILES, height = -1f).isEmpty()) { "no height, no chunks" }
+        check(chunks(PageEntryAnimation.TILES, width = Float.NaN).isEmpty()) { "NaN size, no chunks" }
+        println("ok: an unsized page has no chunks")
+
+        val half = pageEntryProgress(210L, 420)
+        check(abs(half - 0.5f) <= 0.01f) { "half duration is half progress, was $half" }
+        check(pageEntryProgress(999_999L, 0) == 1f) { "a zero duration must clamp, not divide" }
+        println("ok: progress is time-based with the style's duration")
+
+        0
+    } catch (error: Throwable) {
+        error.printStackTrace()
+        1
+    }
+    kotlin.system.exitProcess(status)
+}

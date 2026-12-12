@@ -141,13 +141,22 @@ class StatusHub {
         pageIndex: Int,
         error: String,
         kind: PageOutcomeKind,
-    ) = terminal(mangaId, chapterId, pageIndex) { prev ->
-        (prev ?: fresh(pageIndex)).copy(
-            state = PageState.FAILED,
-            phase = PagePhase.FAILED,
-            error = error,
-            errorKind = kind.name,
-            updatedAt = now(),
+    ) = mutate(mangaId, chapterId) {
+        val prev = it.pages[pageIndex]
+        it.copy(
+            lastUpdated = now(),
+            // The chapter's reason, shown next to the failure chip. Without it the reader sees
+            // "translation failed" with no explanation of what went wrong.
+            lastError = error,
+            pages = it.pages + (
+                pageIndex to (prev ?: fresh(pageIndex)).copy(
+                    state = PageState.FAILED,
+                    phase = PagePhase.FAILED,
+                    error = error,
+                    errorKind = kind.name,
+                    updatedAt = now(),
+                )
+                ),
         )
     }
 

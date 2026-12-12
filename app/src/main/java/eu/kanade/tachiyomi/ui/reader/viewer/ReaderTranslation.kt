@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.ui.reader.viewer
 
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import mihon.app.di.globalAppGraph
 import mtl.sched.PageOutcome
@@ -68,7 +69,11 @@ object ReaderTranslation : PageTranslator {
                     pageIndex = page.index,
                     imageBytes = originalBytes,
                 ).await()
-            } catch (_: Exception) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                // Throwable, not Exception: an Error escaping the spine must leave the original
+                // page on screen, not take the reader's scope down with it.
                 return@launchIO
             }
             val bytes = when (outcome) {

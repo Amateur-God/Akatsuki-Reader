@@ -12,6 +12,10 @@ internal fun pageEntryAnimationOf(stored: String?): PageEntryAnimation = when (s
     "FADE_IN" -> PageEntryAnimation.FADE_IN
     "GROW_IN" -> PageEntryAnimation.GROW_IN
     "SLIDE_SIDE" -> PageEntryAnimation.SLIDE_SIDE
+    "TILES" -> PageEntryAnimation.TILES
+    "JIGSAW" -> PageEntryAnimation.JIGSAW
+    "ASSEMBLER" -> PageEntryAnimation.ASSEMBLER
+    "MASONRY" -> PageEntryAnimation.MASONRY
     else -> PageEntryAnimation.CONNECTED_TILE
 }
 // KMK <--

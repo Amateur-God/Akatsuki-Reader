@@ -61,6 +61,14 @@ backends it drives.
   the ORT session logs shape mismatches and the required vs. actual tile output; the Kotlin side
   logs the JNI result code. If a page still fails, those lines name the stage — do not add silent
   `return null`s back.
+- **Download-time upscaling is durable and marked, not cached.** `DownloadUpscaleWork`
+  (app module, enqueued after a chapter download commits) rebuilds the chapter beside the
+  original - a directory or a rewritten CBZ with the same entry names and encryption - and swaps
+  it in only when complete. `UpscalePreferences` records the upscaled chapter ids so
+  `UpscaleReaderBridge` does not upscale them again at read time; clear that marker whenever the
+  download is deleted or re-downloaded. Never route this through `UpscalePageCache`: it lives in
+  `cacheDir`, expires, and keys on source bytes, so a rewritten page would hash as new and be
+  upscaled twice.
 - **MTL is decoupled by design.** `UpscalePreferences` has no `TranslationPreferences`
   dependency and no MTL gate; the per-manga toggle on MangaScreen shows whenever the global
   switch is on. Do not reintroduce the gate.

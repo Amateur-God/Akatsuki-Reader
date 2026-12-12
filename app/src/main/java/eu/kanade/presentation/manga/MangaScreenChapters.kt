@@ -4,6 +4,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -21,6 +24,7 @@ import eu.kanade.tachiyomi.ui.manga.ChapterList
 import eu.kanade.tachiyomi.ui.manga.MergedMangaData
 import exh.metadata.MetadataUtil
 import exh.source.isEhBasedManga
+import mihon.app.di.globalAppGraph
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.model.Manga
@@ -117,6 +121,11 @@ internal fun LazyListScope.sharedChapterItems(
         contentType = { MangaScreenItem.CHAPTER },
     ) { item ->
         val haptic = LocalHapticFeedback.current
+        // KMK --> Live background-upscale progress, keyed as the upscale calls are.
+        val upscaleStatuses by remember {
+            globalAppGraph.upscaleController.status.chapters
+        }.collectAsState()
+        // KMK <--
 
         when (item) {
             is ChapterList.MissingCount -> {
@@ -196,6 +205,9 @@ internal fun LazyListScope.sharedChapterItems(
                     translationProgress = item.translationProgress,
                     isTranslating = item.isTranslating,
                     isTranslationError = item.isTranslationError,
+                    upscaleProgress = upscaleStatuses[
+                        item.chapter.mangaId to item.chapter.id,
+                    ]?.progressPercent,
                     // KMK <--
                 )
             }

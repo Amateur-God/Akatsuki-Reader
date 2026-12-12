@@ -148,6 +148,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
@@ -369,6 +370,28 @@ class ReaderActivity : BaseActivity() {
             .filterNotNull()
             .onEach(::setChapters)
             .launchIn(lifecycleScope)
+
+        // KMK -->
+        // The page told us this series is a strip, whatever its tags said (issue #168). The viewer
+        // that was built for a paged comic cannot show it - a four thousand pixel tall page in a
+        // pager is an unreadable sliver - so the reader is rebuilt once, on the measurement, and
+        // never again for the rest of the session.
+        viewModel.state
+            .map { it.autoWebtoonDetected }
+            .distinctUntilChanged()
+            .filter { it }
+            .onEach {
+                // The manga's own reading mode wins, and so does the translation overlay, which
+                // needs the paged viewer. When the resolved mode did not move there is nothing to
+                // rebuild and nothing to announce.
+                if (viewModel.getMangaReadingMode() == lastViewerReadingMode) return@onEach
+                updateViewer(force = true)
+                viewModel.state.value.viewerChapters?.let(::setChapters)
+                readingModeToast?.cancel()
+                readingModeToast = toast(SYMR.strings.eh_auto_webtoon_snack)
+            }
+            .launchIn(lifecycleScope)
+        // KMK <--
 
         merge(
             preferences.highQualityRenderer().changes().drop(1),

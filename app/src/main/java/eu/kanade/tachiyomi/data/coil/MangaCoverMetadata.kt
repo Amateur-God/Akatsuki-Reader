@@ -1,12 +1,10 @@
 package eu.kanade.tachiyomi.data.coil
 
-import android.graphics.BitmapFactory
 import eu.kanade.tachiyomi.data.cache.CoverCache
 import eu.kanade.tachiyomi.data.coil.MangaCoverMetadata.setRatioAndColors
 import eu.kanade.tachiyomi.ui.manga.MangaViewModel
 import mihon.app.di.globalAppGraph
 import okio.BufferedSource
-import tachiyomi.core.common.util.system.ImageUtil
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.model.MangaCover
 import java.io.File
@@ -118,23 +116,12 @@ object MangaCoverMetadata {
 
         if (mangaCover.isMangaFavorite && onlyDominantColor && mangaCover.dominantCoverColors != null) return
 
-        val options = BitmapFactory.Options()
-
         val updateColors =
             (mangaCover.isMangaFavorite && mangaCover.dominantCoverColors == null) ||
                 (!onlyDominantColor && mangaCover.vibrantCoverColor == null) ||
                 force
 
-        if (updateColors) {
-            /*
-             * + Manga is Favorite & doesn't have dominant color
-             *   For non-favorite, it doesn't care if dominant is there or not, if it has vibrant color then it will
-             *   already be returned from beginning.
-             * + [onlyDominantColor] = false
-             *   - Manga doesn't have vibrant color
-             */
-            options.inSampleSize = SUB_SAMPLE
-        } else {
+        if (!updateColors) {
             /*
              * + [onlyDominantColor] = true
              *   - Manga is Favorite & already have dominant color
@@ -142,9 +129,8 @@ object MangaCoverMetadata {
              *   - Manga is Favorite & already have dominant color & vibrant color
              *   - Manga is not Favorite & already have vibrant color (already skip at beginning)
              */
-            // Just trying to update ratio without actual reading bitmap (bitmap will be null)
-            options.inJustDecodeBounds = true
-            // Don't even need to update ratio because we don't use it yet.
+            // Just trying to update ratio without actually reading the cover - and the ratio is
+            // not used before the colours arrive, so the cover is not read at all here.
             return
         }
 
@@ -152,18 +138,16 @@ object MangaCoverMetadata {
             ?: coverCache.getCustomCoverFile(mangaCover.mangaId).takeIf { it.exists() }
             ?: coverCache.getCoverFile(mangaCover.url)
 
-        if (!bitmapFactoryCanRead(file, bufferedSource)) return
-
-        val bitmap = when {
-            bufferedSource != null -> BitmapFactory.decodeStream(bufferedSource.inputStream(), null, options)
-            file?.exists() == true -> BitmapFactory.decodeFile(file.path, options)
-            else -> return
-        } ?: return
+        // Measured with the decoder that can read the cover: the platform has no decoder for
+        // JXL or JP2, and none for AVIF or HEIF below the API levels that added them, so a
+        // cover in any of those used to arrive with no ratio and no colours at all.
+        val decoded = MangaCoverDecoder.decode(file, bufferedSource, SUB_SAMPLE) ?: return
+        val bitmap = decoded.bitmap
 
         try {
             // One palette build for both swatches: quantising the cover is the expensive half,
             // and reading two fields out of it used to mean paying for it twice per cover.
-            // Not an early return - the ratio below is derived from `options`, not the bitmap,
+            // Not an early return - the ratio below comes from the decode, not the bitmap,
             // so it stays worth computing even when the cover itself cannot be sampled.
             val colors = CoverPaletteExtractor.colorsOf(bitmap)
             if (colors != null) {
@@ -182,8 +166,8 @@ object MangaCoverMetadata {
             runCatching { if (!bitmap.isRecycled) bitmap.recycle() }
         }
 
-        val width = options.outWidth
-        val height = options.outHeight
+        val width = decoded.width
+        val height = decoded.height
         // Guarded on > 0, not != -1: a 0 height divides to Infinity, which coerceIn silently
         // clamps to MAX_COVER_RATIO, and a NaN passes coerceIn through unchanged - either way
         // the stored ratio stops describing the cover.
@@ -199,45 +183,6 @@ object MangaCoverMetadata {
         MangaCover.coverRatioMap.remove(mangaId)
         MangaCover.dominantCoverColorMap.remove(mangaId)
     }
-
-    /**
-     * Whether [BitmapFactory] can decode the cover [file] or [bufferedSource] points at.
-     *
-     * `BitmapFactory` has no JXL or JP2 decoder at any API level - the app reads those through
-     * libvips instead. Handed one it opens the file, recognises nothing and returns null, and since
-     * the dominant colour it was meant to produce never arrives, the guard that skips an
-     * already-sampled cover never fires either. Every later bind tries the same doomed decode
-     * again: for a library of such covers that was one wasted read-and-sniff per cover per scroll,
-     * queued on the shared IO dispatcher right alongside the Coil requests it was competing with.
-     * On a library of them the covers that should have loaded first were the ones held up.
-     *
-     * Answered from a 32-byte header read, which is exactly what the decode attempt used to do
-     * before giving up, so the check costs a fraction of the work it replaces rather than adding
-     * to it. An unreadable or unrecognised cover answers true, leaving the outcome to the decode
-     * as it was before this existed.
-     *
-     * AVIF and HEIF are deliberately not listed: the platform decodes both on the API levels that
-     * realistically meet them, so excluding them would drop colours that are obtainable.
-     */
-    private fun bitmapFactoryCanRead(file: File?, bufferedSource: BufferedSource?): Boolean {
-        val type = try {
-            when {
-                bufferedSource != null -> ImageUtil.findImageType(bufferedSource.peek().inputStream())
-                file?.exists() == true -> ImageUtil.findImageType(file.inputStream())
-                // Nothing to read either way; the decode below answers this with its own `return`.
-                else -> return true
-            }
-        } catch (_: Throwable) {
-            null
-        }
-        return type !in NOT_DECODABLE_BY_BITMAP_FACTORY
-    }
-
-    /** Types `BitmapFactory` cannot decode on any API level. See [bitmapFactoryCanRead]. */
-    private val NOT_DECODABLE_BY_BITMAP_FACTORY = setOf(
-        ImageUtil.ImageType.JXL,
-        ImageUtil.ImageType.JP2,
-    )
 
     /**
      * Persists the ratio and colour maps, but only when something actually changed since the last

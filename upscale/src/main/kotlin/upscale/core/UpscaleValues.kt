@@ -40,7 +40,7 @@ enum class SimpleAlgo { BICUBIC, BILINEAR, NEAREST }
  * only consumer that can honor the GPU tile sampler, and the policy uses the kind to pick
  * simple-path eligibility for placeholder-scaled surfaces.
  */
-enum class ReaderKind { PAGER, WEBTOON, WEBGPU }
+enum class ReaderKind { PAGER, WEBTOON, WEBGPU, DOWNLOAD }
 
 /** Why [upscale.core.UpscaleRequest.sourceBytes] is being upscaled. */
 enum class UpscaleReason { DISPLAY, PREFETCH }

@@ -16,6 +16,10 @@ class WebGpuPageEntrySettingTest {
         pageEntryAnimationOf("FADE_IN") shouldBe PageEntryAnimation.FADE_IN
         pageEntryAnimationOf("GROW_IN") shouldBe PageEntryAnimation.GROW_IN
         pageEntryAnimationOf("SLIDE_SIDE") shouldBe PageEntryAnimation.SLIDE_SIDE
+        pageEntryAnimationOf("TILES") shouldBe PageEntryAnimation.TILES
+        pageEntryAnimationOf("JIGSAW") shouldBe PageEntryAnimation.JIGSAW
+        pageEntryAnimationOf("ASSEMBLER") shouldBe PageEntryAnimation.ASSEMBLER
+        pageEntryAnimationOf("MASONRY") shouldBe PageEntryAnimation.MASONRY
     }
 
     @Test

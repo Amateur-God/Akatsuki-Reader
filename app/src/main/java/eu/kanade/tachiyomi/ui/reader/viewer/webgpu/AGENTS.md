@@ -98,7 +98,13 @@ A missed window pass therefore cannot leave the surface with no loading pixels. 
 retain stillness handover and snapshots. `docTopOf` walks backward as well as forward so live loaders above
 the anchor keep their placement. `ComposeLiveContentHarness` and renderer `ComposeLiveContentTest`
 pin the live/captured split; `LoadingPolicyHarness` and `ContinuousScaleHarness` cover geometry and
-icon/easing/progress policy. An Auto continuous placeholder starts at 0x0 and is excluded from the
+icon/easing/progress policy. Captures are paced after the first snapshot (`composeCaptureDue`, one
+upload per 50 ms): a moving page is redrawn from the same snapshot at every position, so a faster rate
+only refreshes the animated spinner inside it, and each extra upload is a full-viewport
+`writeTexture` (measured dominating `WebGPU-Render-T` during loading on the emulator). Off-screen
+pages capture nothing and keep their warmup for when they appear; on the emulator that alone cut
+captures from 22 to 5 for the same seekbar-gesture sequence. An Auto continuous placeholder
+starts at 0x0 and is excluded from the
 first render walk: `ImagePage.Compose.resize` must invalidate when that first measurement arrives,
 or live-window chrome has neither a snapshot nor a later frame that can discover it. Repeating an
 unchanged measurement deliberately does not invalidate. `ComposeLiveContentHarness` executes this
@@ -254,6 +260,19 @@ publishes immutable snapshots. `DeviceTier`/`MemoryPressure` are shared with `co
   full-resolution screentone aliasing. Upload pacing is a separate policy and applies only to PowerVR.
 - The continuous shared pass and its page/fade draws share `ContinuousPagePipeline`: tiles on means
   stencil attachment plus masked pipelines; tiles off means neither. Do not change only one side.
+- Chunked page entry (`TILES`/`JIGSAW`/`ASSEMBLER`/`MASONRY`) is one draw path. The renderer's
+  `PageEntryChunks.kt` owns the pure layout - pieces are disjoint rects that exactly tile the page
+  - and `drawChunkedEntry` draws each piece by its own source rect, so pieces never double-blend
+  and the pixel work stays near one page draw. The page-level `pageEntryFrame` stays identity for
+  these styles; their motion comes from `chunkEntryFrame`. When scrolling back up only the
+  vertical direction mirrors (`ImagePage.entryReversed`, fixed when the entry starts): rows
+  stagger bottom-to-top and bottom origins slide down, while horizontal origins keep their
+  direction. `PageEntryChunksHarness` and `PageEntryChunksTest` pin the tiling, determinism,
+  stagger, endpoints and the vertical-only mirror. Static tiles stay suppressed for every
+  entering style. `pageEntryDrawsChunks` must return false at progress 1: a settled page uses
+  the ordinary whole-page fast/tile path, not the per-piece path for the rest of its life.
+  Loading percentage updates use `forLoadingProgress` (10 Hz with the final value retained), so
+  source progress cannot drive one recomposition per tick.
 - Continuous fast and tile-cached pages share `ContinuousPageGeometry` for their vertical bands. Both
   snap the same camera anchor and consume the original `docTop`/`contentHeight`: the old raw-camera
   fast draw disagreed with the snapped tile clip by up to half a pixel on mixed-coverage frames, and

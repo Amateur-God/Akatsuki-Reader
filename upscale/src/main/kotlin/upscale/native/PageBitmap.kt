@@ -3,6 +3,7 @@ package upscale.native
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import logcat.LogPriority
+import tachiyomi.core.common.util.system.WebpEncoder
 import tachiyomi.core.common.util.system.logcat
 
 /**
@@ -72,7 +73,7 @@ object PageBitmap {
         if (png != null && png.size <= MAX_PNG_BYTES) return png
         return try {
             val webpOut = java.io.ByteArrayOutputStream()
-            if (!bitmap.compress(Bitmap.CompressFormat.WEBP_LOSSY, 95, webpOut)) return null
+            if (!WebpEncoder.compress(bitmap, 95, webpOut)) return null
             webpOut.toByteArray().takeIf { it.isNotEmpty() }
         } catch (e: OutOfMemoryError) {
             System.gc()

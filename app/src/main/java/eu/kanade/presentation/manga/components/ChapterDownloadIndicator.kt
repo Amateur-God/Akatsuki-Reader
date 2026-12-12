@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.ArrowDownward
+import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
@@ -53,7 +54,18 @@ fun ChapterDownloadIndicator(
     downloadProgressProvider: () -> Int,
     onClick: (ChapterDownloadAction) -> Unit,
     modifier: Modifier = Modifier,
+    // KMK --> Background upscale progress (0..100), or null when the chapter isn't upscaling.
+    upscaleProgressProvider: (() -> Int?)? = null,
+    // KMK <--
 ) {
+    // KMK --> A downloaded chapter being upscaled in the background swaps the check for an
+    // upward arrow in the same progress ring the download itself uses.
+    val upscaleProgress = upscaleProgressProvider?.invoke()
+    if (upscaleProgress != null && downloadStateProvider() == Download.State.DOWNLOADED) {
+        UpscalingIndicator(progress = upscaleProgress, modifier = modifier)
+        return
+    }
+    // KMK <--
     when (val downloadState = downloadStateProvider()) {
         Download.State.NOT_DOWNLOADED -> NotDownloadedIndicator(
             enabled = enabled,
@@ -185,6 +197,43 @@ private fun DownloadingIndicator(
         )
     }
 }
+
+// KMK -->
+/** The download progress ring with an upward arrow: a background upscale is running. */
+@Composable
+private fun UpscalingIndicator(
+    progress: Int,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier.size(IconButtonTokens.StateLayerSize),
+        contentAlignment = Alignment.Center,
+    ) {
+        val animatedProgress by animateFloatAsState(
+            targetValue = progress.coerceIn(0, 100) / 100f,
+            animationSpec = ProgressIndicatorDefaults.ProgressAnimationSpec,
+        )
+        val strokeColor = MaterialTheme.colorScheme.primary
+        // Past halfway the ring's fill is behind the arrow, so it flips to the background.
+        val arrowColor = if (animatedProgress < 0.5f) strokeColor else MaterialTheme.colorScheme.background
+        CircularProgressIndicator(
+            progress = { animatedProgress },
+            modifier = IndicatorModifier,
+            color = strokeColor,
+            strokeWidth = IndicatorSize / 2,
+            trackColor = Color.Transparent,
+            strokeCap = StrokeCap.Butt,
+            gapSize = 0.dp,
+        )
+        Icon(
+            imageVector = Icons.Outlined.ArrowUpward,
+            contentDescription = null,
+            modifier = ArrowModifier,
+            tint = arrowColor,
+        )
+    }
+}
+// KMK <--
 
 @Composable
 private fun DownloadedIndicator(

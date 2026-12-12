@@ -306,6 +306,25 @@ fun main() {
         check("Served event carries the cache key", served?.cacheKey == "key")
         check("Served event carries elapsed", served?.elapsedMs == 42L)
 
+        // A run that declares its page total gets a determinate progress ring.
+        check("no total, no progress", hub.chapterStatus(7L, 8L)?.progressPercent == null)
+        hub.markTotal(7L, 8L, total = 4)
+        check("declared total starts at zero", hub.chapterStatus(7L, 8L)?.progressPercent == 0)
+        hub.markDone(7L, 8L, 0, "ncnn", null, 1, fromCache = false)
+        check("settled page advances progress", hub.chapterStatus(7L, 8L)?.progressPercent == 25)
+        hub.markSkipped(7L, 8L, 1, "too small")
+        hub.markFailed(7L, 8L, 2, "ort", "boom")
+        check("skipped and failed pages are settled", hub.chapterStatus(7L, 8L)?.progressPercent == 75)
+        hub.markRunning(7L, 8L, 3, "ncnn")
+        check("a running page is not settled", hub.chapterStatus(7L, 8L)?.progressPercent == 75)
+        // A concurrent reader may settle more pages than the run declared.
+        hub.markDone(7L, 8L, 4, "ncnn", null, 1, fromCache = false)
+        hub.markDone(7L, 8L, 5, "ncnn", null, 1, fromCache = false)
+        check("progress is capped", hub.chapterStatus(7L, 8L)?.progressPercent == 100)
+        hub.markTotal(7L, 8L, total = 0)
+        check("clearing the total hides the ring", hub.chapterStatus(7L, 8L)?.progressPercent == null)
+        check("pages stay for the HUD", hub.chapterStatus(7L, 8L)?.upscaledCount == 3)
+
         hub.clear()
         check("clear resets totals", hub.totals.value.served == 0)
         check("clear resets chapters", hub.chapters.value.isEmpty())

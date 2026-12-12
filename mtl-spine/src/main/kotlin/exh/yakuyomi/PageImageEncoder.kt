@@ -1,6 +1,7 @@
 package exh.yakuyomi
 
 import android.graphics.Bitmap
+import tachiyomi.core.common.util.system.WebpEncoder
 import java.io.ByteArrayOutputStream
 import kotlin.math.sqrt
 
@@ -22,7 +23,7 @@ object PageImageEncoder {
     /** Encodes as WEBP for pipeline output and the on-disk caches. */
     fun toWebp(bitmap: Bitmap, quality: Int = 85): ByteArray {
         val out = ByteArrayOutputStream()
-        bitmap.compress(Bitmap.CompressFormat.WEBP_LOSSY, quality.coerceIn(1, 100), out)
+        WebpEncoder.compress(bitmap, quality.coerceIn(1, 100), out)
         return out.toByteArray()
     }
 

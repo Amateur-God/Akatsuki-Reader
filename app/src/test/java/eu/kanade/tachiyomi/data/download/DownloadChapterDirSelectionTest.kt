@@ -51,4 +51,36 @@ class DownloadChapterDirSelectionTest {
             protectedLocations = setOf("manga/ch1", "manga/ch2"),
         ) shouldBe emptyList()
     }
+
+    @Test
+    fun `a deleted CBZ forgets the bare cache name as well as the on-disk one`() {
+        chapterCacheNamesToForget(
+            deletedDirNames = listOf("Chapter 1.cbz"),
+            validNamesByChapter = listOf(listOf("Chapter 1", "Chapter 1.cbz")),
+        ) shouldBe listOf("Chapter 1", "Chapter 1.cbz")
+    }
+
+    @Test
+    fun `a deleted folder forgets every spelling of its chapter`() {
+        chapterCacheNamesToForget(
+            deletedDirNames = listOf("Chapter 2"),
+            validNamesByChapter = listOf(listOf("Chapter 2", "Chapter 2.cbz")),
+        ) shouldBe listOf("Chapter 2", "Chapter 2.cbz")
+    }
+
+    @Test
+    fun `an unclaimed legacy directory is forgotten by its exact name and empty names are dropped`() {
+        chapterCacheNamesToForget(
+            deletedDirNames = listOf("legacy-name", ""),
+            validNamesByChapter = listOf(listOf("Chapter 1", "Chapter 1.cbz")),
+        ) shouldBe listOf("legacy-name")
+    }
+
+    @Test
+    fun `the same chapter deleted under two spellings is returned once`() {
+        chapterCacheNamesToForget(
+            deletedDirNames = listOf("A.cbz", "A"),
+            validNamesByChapter = listOf(listOf("A", "A.cbz")),
+        ) shouldBe listOf("A", "A.cbz")
+    }
 }

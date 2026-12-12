@@ -121,6 +121,28 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
     if [ "$NAME" = "ReaderTranslationPolicyHarness" ]; then
         SOURCES=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/ReaderTranslationPolicy.kt")
     fi
+    # Issue #168: the rule that recognises a long strip from the page's own proportions, and the
+    # order the reader trusts its evidence in. The reader used to ask the entry's tags whether a
+    # series was a strip, and every strip that no tag mentions opened in the paged reader. The rule
+    # is pure - no Android import - so it can be asserted here rather than only on a device. The
+    # translation gate it consults is pure too, and is linked alongside it.
+    if [ "$NAME" = "AutoWebtoonPolicyHarness" ]; then
+        SOURCES=(
+            "$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/AutoWebtoonPolicy.kt"
+            "$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/ReaderTranslationPolicy.kt"
+        )
+    fi
+    # Issue #171: the webp encoder has to keep the API 30 constant out of the code path that runs
+    # on older releases, where naming it raises a NoSuchFieldError - an Error, not an Exception.
+    # The offline Bitmap stub raises the same error, so the branch can be asserted here.
+    if [ "$NAME" = "WebpEncoderHarness" ]; then
+        SOURCES=(
+            "$REPO_ROOT/core/common/src/main/kotlin/tachiyomi/core/common/util/system/WebpEncoder.kt"
+            "$REPO_ROOT/scripts/kotlinc-check/stubs/android/graphics/GraphicsStub.kt"
+            "$REPO_ROOT/scripts/kotlinc-check/stubs/android/os/Build.kt"
+            "$REPO_ROOT/scripts/kotlinc-check/stubs/androidx/annotation/RequiresApi.kt"
+        )
+    fi
     # Local EPUB chapter ordering is pure metadata policy; production supplies natural comparison.
     if [ "$NAME" = "LocalChapterSortHarness" ]; then
         SOURCES=("$REPO_ROOT/source-local/src/commonMain/kotlin/tachiyomi/source/local/metadata/LocalChapterSort.kt")
@@ -296,6 +318,7 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
         while IFS= read -r f; do SOURCES+=("$f"); done < <(
             find "$REPO_ROOT/mtl-spine/src/main/kotlin/mtl" -name '*.kt' -not -path '*/provider/*' 2>/dev/null | sort -u
             find "$REPO_ROOT/scripts/kotlinc-check/stubs/android/graphics" -name '*.kt' 2>/dev/null
+            echo "$REPO_ROOT/scripts/kotlinc-check/stubs/android/os/Build.kt"
         )
         MTL_CP=":$COROUTINES"
     fi
@@ -527,8 +550,28 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
     if [ "$NAME" = "CrashDiagnosticsHarness" ]; then
         SOURCES+=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/crash/CrashDeviceDiagnostics.kt")
     fi
+    # Issue #171: the model-set policy that decides which files the app installs. The manifest
+    # contract and the policy are separate files with no Android import, so the real rule runs
+    # here; @Serializable only needs the annotation on the compile classpath.
+    if [ "$NAME" = "EngineModelSetHarness" ]; then
+        SOURCES=(
+            "$REPO_ROOT/yakuyomi-engine/src/main/kotlin/exh/yakuyomi/RemoteModel.kt"
+            "$REPO_ROOT/yakuyomi-engine/src/main/kotlin/exh/yakuyomi/EngineModelSet.kt"
+        )
+        FEATURE_CP=":$COROUTINES:$(find_jar org.jetbrains.kotlinx kotlinx-serialization-core-jvm)"
+    fi
     if [ "$NAME" = "SpreadLifecycleHarness" ]; then
         SOURCES+=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webgpu/WebGpuSpreadLifecycle.kt")
+    fi
+    # Issue #167: the policy that decides which decoder measures a cover. The platform has no
+    # JXL or JP2 decoder, and none for AVIF or HEIF below the API levels that added them, so a
+    # cover in one of those formats used to render with no ratio and no colours. The policy is
+    # pure - no Android import - and the format enum comes from the offline ImageUtil stub.
+    if [ "$NAME" = "CoverDecodePolicyHarness" ]; then
+        SOURCES=(
+            "$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/data/coil/CoverDecodePolicy.kt"
+            "$REPO_ROOT/scripts/kotlinc-check/stubs/tachiyomi/core/common/util/system/ImageUtilStub.kt"
+        )
     fi
     if [ "$NAME" = "CustomCoverBackupHarness" ]; then
         SOURCES+=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/data/backup/create/creators/CustomCoverBackup.kt")

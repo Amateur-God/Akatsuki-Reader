@@ -703,6 +703,29 @@ the MPReg decoder. **Do not delete it as unused code** — nothing in Kotlin cal
 library's bytecode does, and the R8 keep rule exists for the same reason. If SSIV is ever replaced
 with a build whose tile decoder uses `BitmapRegionDecoder`, the bridge goes with it.
 
+## How the reader picks a strip viewer (KMK)
+
+The reader used to ask the entry's tags whether a series was a long strip: a genre or a source name
+that says "webtoon", "manhwa" or "manhua" opened the continuous viewer, everything else opened the
+pager. Tags are the source's opinion of a series and they are frequently missing or wrong — issue
+#168 is exactly a strip that no tag mentions, and it opened in the pager, where a page four
+thousand pixels tall is an unreadable sliver.
+
+The page settles it instead. `AutoWebtoonPolicy` (Android-free; `AutoWebtoonPolicyHarness` and
+`AutoWebtoonPolicyTest` pin it) calls a page a strip when it is at least 2.5 times taller than it
+is wide. `PageSizeReader` measures a page from its header through `ca.mpreg:imagedecoder` — the
+app's only decoder, and the only one that reads JXL, JP2, AVIF and HEIF — with the stream capped
+and reported as empty, so a header read costs a read and never a picture.
+`ReaderViewModel.detectLongStrip` measures the page the reader is about to show (the resumed page,
+not a first page nobody asked for), once the page is ready, and `State.autoWebtoonDetected` carries
+the verdict; `ReaderActivity` rebuilds the viewer once, when it flips.
+
+`ReaderViewModel.getMangaReadingMode()` is where the order lives, and it is the order the switch
+respects: a reading mode on the manga itself wins, then a measured page, then a tag, then a
+category's reading mode, then the global default. The translation overlay still wins over any
+continuous choice — MTL is paged-only (`ReaderTranslationPolicy`) — so a manga with the overlay on
+keeps the pager whatever its pages look like.
+
 ## Navigation overlay (KMK)
 
 `ReaderNavigationOverlayView` delegates visibility to the Android-free `NavigationOverlayPolicy`:

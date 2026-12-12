@@ -153,6 +153,12 @@ data object SettingsUpscalerRoute : NavKey, SearchableRoute {
                             subtitle = stringResource(KMR.strings.pref_upscale_default_for_new_summary),
                             enabled = enabled,
                         ),
+                        Preference.PreferenceItem.SwitchPreference(
+                            preference = prefs.upscaleDownloads(),
+                            title = stringResource(KMR.strings.pref_upscale_downloads),
+                            subtitle = stringResource(KMR.strings.pref_upscale_downloads_summary),
+                            enabled = enabled,
+                        ),
                     ),
                 ),
             )

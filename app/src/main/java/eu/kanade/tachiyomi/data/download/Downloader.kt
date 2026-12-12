@@ -412,6 +412,14 @@ class Downloader(
         )
         val tmpDir = mangaDir.createDirectory(chapterDirname + TMP_DIR_SUFFIX)!!
 
+        // KMK --> A re-download replaces the files any upscale was made from: drop its marker
+        // and stop a run that would otherwise swap stale upscaled pages over the new ones.
+        runCatching {
+            globalAppGraph.upscalePreferences.clearDownloadUpscaled(download.chapter.id)
+            DownloadUpscaleWork.cancel(context, download.manga.id, download.chapter.id)
+        }
+        // KMK <--
+
         try {
             // KMK --> A text book is one file, not a page list (issue #85). The source is asked
             // before the image path so a Komga EPUB cannot fail with "No pages found" - and so a
@@ -537,6 +545,15 @@ class Downloader(
                 }
             } catch (e: Exception) {
                 xLogD("Downloader TranslationWork enqueue failed ${e.message}")
+            }
+            // KMK <--
+
+            // KMK --> Upscale the committed chapter in the background (durable, not the reader
+            // cache). Off the download queue on purpose: native inference takes minutes.
+            runCatching {
+                if (globalAppGraph.upscalePreferences.upscaleDownloads().get()) {
+                    DownloadUpscaleWork.enqueue(context, download.manga.id, download.chapter.id)
+                }
             }
             // KMK <--
         } catch (error: Throwable) {

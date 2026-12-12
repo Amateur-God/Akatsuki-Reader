@@ -1,3 +1,4 @@
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.CoroutineScope
@@ -395,6 +396,16 @@ private fun runStatusScenarios() {
         status.updateForRetry(1, 2, status.retryablePages(1, 2))
         expectEquals(emptySet<Int>(), status.retryablePages(1, 2), "cleared")
     }
+
+    scenario("status: a failed page keeps the chapter's reason for the reader") {
+        // The reader shows the chapter's reason next to the failure chip. Without it the chip
+        // says only "translation failed", which is the silent failure issue #171 reported.
+        val status = StatusHub()
+        status.pageFailed(1, 2, 3, "WEBP_LOSSY is missing on this device", StatusHub.PageOutcomeKind.CRASH)
+        val chapter = status.chapterStatus(1, 2)!!
+        expectEquals("WEBP_LOSSY is missing on this device", chapter.lastError, "chapter keeps the reason")
+        expectEquals("WEBP_LOSSY is missing on this device", chapter.pages[3]?.error, "page keeps the reason")
+    }
 }
 
 private fun runDecisionScenarios() {
@@ -513,6 +524,23 @@ private fun runPipelineScenarios() = runBlocking {
         expectTrue(!(outcome as mtl.sched.PageOutcome.Failed).retryable, "not retryable")
     }
 
+    scenario("pipeline: an Error from a provider becomes a reported failure, not an escaped crash") {
+        // Issue #171: `Bitmap.CompressFormat.WEBP_LOSSY` does not exist below API 30, so naming it
+        // raises a NoSuchFieldError - an Error, not an Exception. Every `catch (e: Exception)`
+        // around it missed the failure, the reader waited for a page that never arrived, and the
+        // status hub never learned why. The pipeline must turn such an Error into a failure it
+        // reports, so the reader sees a reason and a retry.
+        val crashing = FakeProvider("local", ProviderKind.TEXT_LINES, { throw NoSuchFieldError("WEBP_LOSSY") })
+        val rig = TestRig(listOf(crashing))
+        val outcome = rig.run()
+        expectTrue(outcome is mtl.sched.PageOutcome.Failed, "failed, got $outcome")
+        val failed = outcome as mtl.sched.PageOutcome.Failed
+        expectEquals(mtl.sched.PageOutcome.MtlError.CRASH, failed.errorKind, "reported as a crash")
+        val chapter = rig.status.chapterStatus(rig.work.key.mangaId, rig.work.key.chapterId)!!
+        expectTrue(chapter.lastError != null, "the chapter keeps the reason")
+        expectTrue(chapter.failedCount == 1, "the failed page is counted")
+    }
+
     scenario("pipeline: undecodable page fails as not-actionable") {
         val rig = TestRig(listOf(FakeProvider("local", ProviderKind.TEXT_LINES, { TranslationResult.Lines(listOf("Hello")) })))
         rig.codec.decoded = null
@@ -565,6 +593,52 @@ private fun runSchedulerScenarios() = runBlocking {
         } finally {
             gate.value = true
             scope.cancel()
+        }
+    }
+
+    scenario("scheduler: a cancel that races the dispatch answers every waiter") {
+        // The pump takes a page from the queue and registers its job in two steps. A cancel that
+        // landed between them used to find the page in neither the queue nor the running map,
+        // while its waiter stayed registered - so the reader waited for a page that had just
+        // been cancelled. The orphan sweep is what answers such a waiter.
+        val waiters = java.util.concurrent.ConcurrentHashMap<MtlScheduler.WorkKey, CompletableDeferred<mtl.sched.PageOutcome>>()
+        val deferred = CompletableDeferred<mtl.sched.PageOutcome>()
+        waiters[MtlScheduler.WorkKey(1, 2, 3)] = deferred
+        // A page of another chapter must not be touched.
+        val other = CompletableDeferred<mtl.sched.PageOutcome>()
+        waiters[MtlScheduler.WorkKey(9, 9, 1)] = other
+
+        val answered = mtl.sched.answerOrphanWaiters(waiters, ChapterKey(1, 2))
+        expectEquals(1, answered, "the orphan waiter is answered")
+        expectTrue(deferred.isCompleted, "the orphan waiter completed")
+        expectEquals(mtl.sched.PageOutcome.Skipped("cancelled"), deferred.getCompleted(), "answered as cancelled")
+        expectTrue(waiters.keys.none { it.mangaId == 1L && it.chapterId == 2L }, "the waiter was removed")
+        expectTrue(!other.isCompleted, "another chapter's waiter is untouched")
+    }
+
+    scenario("scheduler: a cancel answers every waiter of a dispatched burst") {
+        // The same invariant end to end: after a cancel, no waiter of that chapter may hang.
+        repeat(20) {
+            val rig = TestRig(
+                listOf(FakeProvider("local", ProviderKind.TEXT_LINES, { TranslationResult.Lines(listOf("Hello")) })),
+            )
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            try {
+                val scheduler = MtlScheduler(scope, rig.pipeline)
+                val deferreds = (0 until 40).map { index ->
+                    scheduler.submit(rig.work.copy(pageIndex = index))
+                }
+                scheduler.cancelChapter(ChapterKey(1, 2))
+                deferreds.forEach { deferred ->
+                    val outcome = withTimeout(10_000) { deferred.await() }
+                    expectTrue(
+                        outcome !is mtl.sched.PageOutcome.Failed,
+                        "a cancelled page is skipped, not failed, got $outcome",
+                    )
+                }
+            } finally {
+                scope.cancel()
+            }
         }
     }
 }

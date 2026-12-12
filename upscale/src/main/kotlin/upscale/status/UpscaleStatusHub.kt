@@ -35,11 +35,28 @@ class UpscaleStatusHub {
         val chapterId: Long,
         val pages: Map<Int, PageStatus> = emptyMap(),
         val lastUpdated: Long = 0,
+        /**
+         * Pages the current run intends to process, or 0 when no run declared one. A background
+         * download upscale sets it so the UI can draw a determinate progress ring; ordinary
+         * page-by-page reading leaves it 0.
+         */
+        val totalPages: Int = 0,
     ) {
         val upscaledCount: Int get() = pages.values.count { it.state == PageState.DONE }
         val failedCount: Int get() = pages.values.count { it.state == PageState.FAILED }
         val activeCount: Int
             get() = pages.values.count { it.state == PageState.PLANNED || it.state == PageState.RUNNING }
+
+        /** 0..100 while a run with a known [totalPages] is going, else null. */
+        val progressPercent: Int?
+            get() {
+                if (totalPages <= 0) return null
+                val settled = pages.values.count {
+                    it.state == PageState.DONE || it.state == PageState.FAILED ||
+                        it.state == PageState.SKIPPED
+                }
+                return (settled * 100 / totalPages).coerceIn(0, 100)
+            }
     }
 
     /** One finished unit of work, emitted for observers (achievements, stats). */
@@ -104,6 +121,20 @@ class UpscaleStatusHub {
 
     fun pageStatus(mangaId: Long, chapterId: Long, pageIndex: Int): PageStatus? =
         _chapters.value[mangaId to chapterId]?.pages?.get(pageIndex)
+
+    /** Declares how many pages the current run covers; 0 ends the determinate progress ring. */
+    fun markTotal(mangaId: Long, chapterId: Long, total: Int) {
+        _chapters.update { current ->
+            val key = mangaId to chapterId
+            val chapter = current[key] ?: ChapterStatus(mangaId, chapterId)
+            current + (
+                key to chapter.copy(
+                    totalPages = total.coerceAtLeast(0),
+                    lastUpdated = now(),
+                )
+                )
+        }
+    }
 
     fun markPlanned(mangaId: Long, chapterId: Long, pageIndex: Int, backendId: String?) =
         update(mangaId, chapterId, pageIndex) {

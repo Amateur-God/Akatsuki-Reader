@@ -302,17 +302,15 @@ class DownloadManager(
             chapterDirsToDelete(selectedChapterDirs.map(::uniFileLocationKey), protectedLocations)
         val chapterDirsToRemove = locationsToDelete.mapNotNull(selectedByLocation::get)
 
-        val removedChapterDirNames = mutableListOf<String>()
-        chapterDirsToRemove.forEach { chapterDir ->
-            if (chapterDir.delete()) removedChapterDirNames += chapterDir.name.orEmpty()
+        val removedChapterDirs = chapterDirsToRemove.filter(::deleteChapterDir)
+        forgetDeletedChapterDirs(manga.source, mangaDirName, removedChapterDirs, filteredChapters)
+        // KMK --> The files are gone, so no chapter may keep its "already upscaled" marker,
+        // and a running upscale must not swap its output over the deletion.
+        filteredChapters.forEach {
+            globalAppGraph.upscalePreferences.clearDownloadUpscaled(it.id)
+            DownloadUpscaleWork.cancel(context, it.mangaId, it.id)
         }
-        if (removedChapterDirNames.isNotEmpty()) {
-            cache.removeChapterDirNamesByIdName(
-                manga.source,
-                mangaDirName,
-                removedChapterDirNames.filter { it.isNotEmpty() },
-            )
-        }
+        // KMK <--
 
         // Delete manga directory if empty
         if (mangaDir?.listFiles()?.isEmpty() == true) {
@@ -351,19 +349,15 @@ class DownloadManager(
                 chapterDirsToDelete(selectedChapterDirs.map(::uniFileLocationKey), protectedLocations)
             val chapterDirsToRemove = locationsToDelete.mapNotNull(selectedByLocation::get)
 
-            val removedChapterDirNames = mutableListOf<String>()
-            chapterDirsToRemove.forEach { chapterDir ->
-                if (chapterDir.delete()) {
-                    removedChapterDirNames += chapterDir.name.orEmpty()
-                }
+            val removedChapterDirs = chapterDirsToRemove.filter(::deleteChapterDir)
+            forgetDeletedChapterDirs(manga.source, mangaDirName, removedChapterDirs, chapters)
+            // KMK --> The files are gone, so no chapter may keep its "already upscaled" marker,
+            // and a running upscale must not swap its output over the deletion.
+            chapters.forEach {
+                globalAppGraph.upscalePreferences.clearDownloadUpscaled(it.id)
+                DownloadUpscaleWork.cancel(context, it.mangaId, it.id)
             }
-            if (removedChapterDirNames.isNotEmpty()) {
-                cache.removeChapterDirNamesByIdName(
-                    manga.source,
-                    mangaDirName,
-                    removedChapterDirNames.filter { it.isNotEmpty() },
-                )
-            }
+            // KMK <--
 
             // Remove the manga directory only when nothing else (another series' chapters,
             // unreferenced files, or shared-source content) remains in it.
@@ -401,6 +395,43 @@ class DownloadManager(
     }
 
     private fun uniFileLocationKey(file: UniFile): String = file.uri.toString()
+
+    /**
+     * Deletes [dir], emptying it first when the provider cannot delete a non-empty directory.
+     * The SAF implementation deletes one document at a time, so a chapter folder of images was
+     * refused outright and the chapter stayed marked downloaded; raw files delete recursively.
+     */
+    private fun deleteChapterDir(dir: UniFile): Boolean {
+        if (dir.delete()) return true
+        if (!dir.isDirectory) return false
+        dir.listFiles().orEmpty().forEach { it.delete() }
+        return dir.delete()
+    }
+
+    /**
+     * Forgets deleted chapter directories from the download cache under every spelling they
+     * could have been cached as. A CBZ is cached as the bare chapter name (`renewCache` strips
+     * `.cbz`) while the file on disk is `name.cbz`, so removing only the on-disk name left the
+     * chapter reading as downloaded forever. A directory no chapter claims (legacy layout) is
+     * removed by its exact name.
+     */
+    private suspend fun forgetDeletedChapterDirs(
+        sourceId: Long,
+        mangaDirName: String,
+        deletedDirs: List<UniFile>,
+        chapters: List<Chapter>,
+    ) {
+        if (deletedDirs.isEmpty()) return
+        val toRemove = chapterCacheNamesToForget(
+            deletedDirNames = deletedDirs.mapNotNull { it.name },
+            validNamesByChapter = chapters.map {
+                provider.getValidChapterDirNames(it.name, it.scanlator, it.url)
+            },
+        )
+        if (toRemove.isNotEmpty()) {
+            cache.removeChapterDirNamesByIdName(sourceId, mangaDirName, toRemove)
+        }
+    }
 
     private fun removeFromDownloadQueue(chapters: List<Chapter>) {
         val wasRunning = downloader.isRunning

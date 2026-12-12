@@ -14,35 +14,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import mihon.core.concurrency.AppDispatchersHolder
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.security.MessageDigest
-
-@Serializable
-data class RemoteModel(
-    val role: String = "",
-    val name: String,
-    val url: String,
-    val size: Long,
-    val sha256: String,
-    /**
-     * Alternative models that improve quality when present but must never gate the pipeline.
-     * [isReady] only requires the non-optional ones, and a failure here is logged rather than
-     * surfaced, so a dead URL costs the user the alternative and nothing else.
-     */
-    val optional: Boolean = false,
-)
-
-@Serializable
-data class ModelManifest(
-    val version: String = "",
-    val models: List<RemoteModel> = emptyList(),
-)
 
 /**
  * Downloads and tracks the on-device Yakuyomi model packs (detector, OCR, inpaint).
@@ -75,6 +54,9 @@ class ModelManager(
         private const val MANIFEST_URL =
             "https://raw.githubusercontent.com/joyeli/yakuyomi-engine/main/models.json"
 
+        /** The app's own record of the manifest it last downloaded; see [loadCachedManifest]. */
+        private const val MANIFEST_CACHE_NAME = "yakuyomi_manifest.json"
+
         private fun sanitizeCustomUrl(raw: String): String {
             val t = raw.trim()
             if (t.isBlank()) return ""
@@ -94,43 +76,7 @@ class ModelManager(
         }
 
         // Fallback when the manifest can't be fetched — pinned to models-v3.
-        private val FALLBACK_MODELS = listOf(
-            RemoteModel(
-                role = "detector",
-                name = "dbnet_detect.ncnn.param",
-                url = "https://github.com/joyeli/yakuyomi-engine/releases/download/models-v3/dbnet_detect.ncnn.param",
-                size = 13392,
-                sha256 = "9e6db2f8c6b0662ab00eb2100b3373d3c984a235eaac0e61c0b2a484ee1ff7b5",
-            ),
-            RemoteModel(
-                role = "detector",
-                name = "dbnet_detect.ncnn.bin",
-                url = "https://github.com/joyeli/yakuyomi-engine/releases/download/models-v3/dbnet_detect.ncnn.bin",
-                size = 153010556,
-                sha256 = "f57bdbede7764a534c56e88be0269602259a7fcd47e54e8b7d954fd0fcc55c3d",
-            ),
-            RemoteModel(
-                role = "ocr",
-                name = "ocr_int8.onnx",
-                url = "https://github.com/joyeli/yakuyomi-engine/releases/download/models-v2/ocr_int8.onnx",
-                size = 43625294,
-                sha256 = "353e68a5506a6b8967905cd9b3c59e67708df1bc6812e105aa54d4e829fa4c5c",
-            ),
-            RemoteModel(
-                role = "inpainter",
-                name = "mit_aot_fixed512.ncnn.param",
-                url = "https://github.com/joyeli/yakuyomi-engine/releases/download/models-v2/mit_aot_fixed512.ncnn.param",
-                size = 33810,
-                sha256 = "f21ef860d21a6cdf60dfb1742c08d1c0d98837bceeb2ee3fe9c2dbbeee7d32b5",
-            ),
-            RemoteModel(
-                role = "inpainter",
-                name = "mit_aot_fixed512.ncnn.bin",
-                url = "https://github.com/joyeli/yakuyomi-engine/releases/download/models-v2/mit_aot_fixed512.ncnn.bin",
-                size = 11366088,
-                sha256 = "a52db45eafc1dd2aa4ce9a339c711917fa98fefb31ce4506d4c95e8b5e3560b6",
-            ),
-        )
+        private val FALLBACK_MODELS = EngineModelSet.PINNED
 
         // PP-OCRv5 recognition. Same 48px CTC strip convention as the bundled int8 model, ~16.6 MB
         // instead of ~43.6 MB, and its 18,385-entry vocabulary ships as an app asset selected by
@@ -149,20 +95,49 @@ class ModelManager(
     private val json = Json { ignoreUnknownKeys = true }
 
     private val modelsDir: File = File(context.filesDir, "yakuyomi_models").apply { mkdirs() }
+    private val manifestCache: File = File(context.filesDir, MANIFEST_CACHE_NAME)
     private val scope = CoroutineScope(SupervisorJob() + AppDispatchersHolder.get().io)
     private var downloadJob: Job? = null
 
     private val fallbackModels: List<RemoteModel> = mergeOptionalModels(FALLBACK_MODELS)
 
     @Volatile
-    private var models: List<RemoteModel> = fallbackModels
+    private var models: List<RemoteModel> = applyCustomModelUrls(fallbackModels)
 
     private val _status = MutableStateFlow(Status(State.NOT_INSTALLED))
     val status: StateFlow<Status> = _status.asStateFlow()
 
     init {
+        // The installed files are on disk, so the app has to know which files belong to them
+        // before it can report their state; the cached manifest is that record.
+        loadCachedManifest()
         refresh()
         verifyInBackground()
+        // Keep the manifest current without waiting for the user to press download again.
+        scope.launch { refreshManifest() }
+    }
+
+    /**
+     * Restores the model list the app last downloaded.
+     *
+     * The manifest itself comes from the network, but the *state* has to survive a restart:
+     * without this the manager falls back to the pinned list, and a model set the engine
+     * cannot load is reported as "missing" even though its files are installed.
+     */
+    private fun loadCachedManifest() {
+        val cached = runCatching {
+            json.decodeFromString<ModelManifest>(manifestCache.readText())
+        }.getOrNull() ?: return
+        val canonical = cached.models.filter { it.name.isNotBlank() && it.size > 0L }
+        if (canonical.isEmpty()) return
+        models = applyCustomModelUrls(mergeOptionalModels(canonical))
+    }
+
+    /** Persists the canonical manifest so the next start knows what is installed. */
+    private fun cacheManifest(canonical: List<RemoteModel>) {
+        runCatching {
+            manifestCache.writeText(json.encodeToString(ModelManifest(version = "cached", models = canonical)))
+        }.onFailure { xLogW("Yakuyomi manifest cache write failed: ${it.message}") }
     }
 
     private fun file(model: RemoteModel): File = File(modelsDir, model.name)
@@ -186,6 +161,15 @@ class ModelManager(
      */
     private fun mergeOptionalModels(base: List<RemoteModel>): List<RemoteModel> =
         if (base.any { it.name == PP_OCR_V5.name }) base else base + PP_OCR_V5
+
+    /**
+     * Reconciles a remote manifest with what the bundled engine can actually load — see
+     * [EngineModelSet]. The night-reading character segmenters and the newer NCNN OCR the
+     * upstream manifest ships are not loadable here, and installing them would leave the OCR
+     * stage with no model and the reader with a translation that never appears.
+     */
+    private fun reconcileWithEngine(remote: List<RemoteModel>): List<RemoteModel> =
+        mergeOptionalModels(EngineModelSet.reconcile(remote, FALLBACK_MODELS))
 
     fun installedBytes(): Long = models.sumOf { model ->
         file(model).takeIf { it.exists() }?.length() ?: 0L
@@ -332,7 +316,10 @@ class ModelManager(
                     if (manifest.models.isNotEmpty() && manifest.models.size < 20) {
                         val valid = manifest.models.filter { it.name.isNotBlank() && it.url.startsWith("https://") && it.size in 1024..500_000_000L && it.sha256.length == 64 }
                         if (valid.size == manifest.models.size) {
-                            models = mergeOptionalModels(applyCustomModelUrls(valid))
+                            val canonical = reconcileWithEngine(valid)
+                            cacheManifest(canonical)
+                            models = applyCustomModelUrls(canonical)
+                            refresh()
                         }
                     }
                 }
@@ -341,9 +328,7 @@ class ModelManager(
                 if (attempt == 0) kotlinx.coroutines.delay(500)
             }
         }
-        if (models == fallbackModels) {
-            models = applyCustomModelUrls(fallbackModels)
-        }
+        // The remote manifest is optional: the cached copy (or the pinned list) stays active.
     }
 
     private fun applyCustomModelUrls(base: List<RemoteModel>): List<RemoteModel> {

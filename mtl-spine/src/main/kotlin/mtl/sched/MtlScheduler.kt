@@ -38,7 +38,7 @@ class MtlScheduler(
     private val running = ConcurrentHashMap<WorkKey, Job>()
     private val waiters = ConcurrentHashMap<WorkKey, CompletableDeferred<PageOutcome>>()
 
-    private data class WorkKey(val mangaId: Long, val chapterId: Long, val pageIndex: Int)
+    internal data class WorkKey(val mangaId: Long, val chapterId: Long, val pageIndex: Int)
 
     init {
         scope.launch {
@@ -90,12 +90,19 @@ class MtlScheduler(
 
     private suspend fun execute(work: PageWork, key: WorkKey) {
         try {
+            // The waiter is gone when the page was cancelled while it was being started. The
+            // cancel can land between the queue handing the page over and this job registering
+            // it, so the page must not be translated after the reader walked away.
+            if (waiters[key] == null) return
             val outcome = pipeline.run(work)
             waiters[key]?.complete(outcome)
         } catch (e: kotlinx.coroutines.CancellationException) {
             waiters[key]?.complete(PageOutcome.Skipped("cancelled"))
             throw e
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
+            // Throwable, not Exception: an Error that escapes the pipeline (a missing platform
+            // constant, a native library that failed to load) must still answer the waiter,
+            // otherwise the reader waits forever on a page that can no longer arrive.
             waiters[key]?.complete(
                 PageOutcome.Failed(
                     error = e.message ?: "translation crashed",
@@ -133,6 +140,7 @@ class MtlScheduler(
             running.remove(workKey)?.cancel()
             waiters.remove(workKey)?.complete(PageOutcome.Skipped("cancelled"))
         }
+        answerOrphanWaiters(waiters, key)
     }
 
     fun pauseChapter(key: ChapterKey) = queue.pause(key)
@@ -160,4 +168,24 @@ class MtlScheduler(
     companion object {
         const val DEFAULT_MAX_CONCURRENT_JOBS = 4
     }
+}
+
+/**
+ * Answers the waiters of [key] that a cancel found in neither the queue nor the running map.
+ *
+ * The pump takes a page from the queue and registers its job in two steps. A cancel that lands
+ * between them finds the page in neither list, while its waiter is still registered - so the
+ * reader waits for a page that was cancelled a moment ago, and the wait never ends.
+ *
+ * @return how many waiters were answered.
+ */
+internal fun answerOrphanWaiters(
+    waiters: MutableMap<MtlScheduler.WorkKey, CompletableDeferred<PageOutcome>>,
+    key: ChapterKey,
+): Int {
+    val orphaned = waiters.keys.filter { it.mangaId == key.mangaId && it.chapterId == key.chapterId }
+    orphaned.forEach { workKey ->
+        waiters.remove(workKey)?.complete(PageOutcome.Skipped("cancelled"))
+    }
+    return orphaned.size
 }

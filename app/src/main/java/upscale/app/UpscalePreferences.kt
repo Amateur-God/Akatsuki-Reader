@@ -30,6 +30,8 @@ class UpscalePreferences(
         const val KEY_DEFAULT_FOR_NEW = "pref_upscale_default_for_new"
         const val KEY_PREFETCH_DEPTH = "pref_upscale_prefetch_depth"
         const val KEY_TILE_REFINEMENT = "pref_upscale_tile_refinement"
+        const val KEY_UPSCALE_DOWNLOADS = "pref_upscale_downloads"
+        const val KEY_DOWNLOAD_UPSCALED_CHAPTERS = "pref_upscale_downloaded_chapters"
         // KMK <--
 
         private const val KEY_LEGACY_PER_SERIES = "pref_upscale_per_series"
@@ -79,5 +81,34 @@ class UpscalePreferences(
     fun defaultForNewEntries() = preferenceStore.getBoolean(KEY_DEFAULT_FOR_NEW, false)
     fun prefetchDepth() = preferenceStore.getInt(KEY_PREFETCH_DEPTH, 2)
     fun tileRefinement() = preferenceStore.getBoolean(KEY_TILE_REFINEMENT, true)
+
+    /** Upscale a chapter's pages once its download completes - durable, not the reader cache. */
+    fun upscaleDownloads() = preferenceStore.getBoolean(KEY_UPSCALE_DOWNLOADS, true)
+
+    /**
+     * Chapters whose downloaded files were already upscaled at download time, keyed by chapter
+     * id. Kept beside the setting (not in the page cache) so reading them skips display-time
+     * upscaling instead of running inference again on already-upscaled pages. Entries are
+     * cleared when the chapter's download is deleted or re-downloaded.
+     */
+    private fun downloadUpscaledChapters() =
+        preferenceStore.getStringSet(KEY_DOWNLOAD_UPSCALED_CHAPTERS, emptySet())
+
+    fun isDownloadUpscaled(chapterId: Long): Boolean =
+        chapterId > 0 && chapterId.toString() in downloadUpscaledChapters().get()
+
+    fun markDownloadUpscaled(chapterId: Long) {
+        if (chapterId <= 0) return
+        val pref = downloadUpscaledChapters()
+        pref.set(pref.get() + chapterId.toString())
+    }
+
+    fun clearDownloadUpscaled(chapterId: Long) {
+        if (chapterId <= 0) return
+        val pref = downloadUpscaledChapters()
+        val current = pref.get()
+        if (chapterId.toString() !in current) return
+        pref.set(current - chapterId.toString())
+    }
     // KMK <--
 }

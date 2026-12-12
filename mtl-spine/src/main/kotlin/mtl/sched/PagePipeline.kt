@@ -72,8 +72,23 @@ class PagePipeline(
         throw MtlException.ModelMissing(it.files)
     }
 
-    /** Runs one page to completion. Never throws — every failure is a [PageOutcome.Failed]. */
-    suspend fun run(work: PageWork): PageOutcome {
+    /**
+     * Runs one page to completion. Never throws — every failure is a [PageOutcome.Failed].
+     *
+     * The guarantee covers [Throwable], not just [Exception]: a missing platform constant
+     * (`NoSuchFieldError`) or a native library that failed to load (`UnsatisfiedLinkError`) is an
+     * [Error], and letting one escape leaves the reader waiting on a page that will never finish.
+     */
+    suspend fun run(work: PageWork): PageOutcome =
+        try {
+            runPage(work)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            fail(work, e.message ?: "translation crashed", PageOutcome.MtlError.CRASH)
+        }
+
+    private suspend fun runPage(work: PageWork): PageOutcome {
         val config = configSource.current()
         val (mangaId, chapterId) = work.key
 
@@ -164,10 +179,10 @@ class PagePipeline(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: MtlException) {
-                    lastFailure = failedOutcome(e, provider)
+                    lastFailure = failedOutcome(work, e, provider)
                     continue
-                } catch (e: Exception) {
-                    lastFailure = failedOutcome(MtlException.PipelineCrash("opening ${provider.displayName}", e), provider)
+                } catch (e: Throwable) {
+                    lastFailure = failedOutcome(work, MtlException.PipelineCrash("opening ${provider.displayName}", e), provider)
                     continue
                 }
                 val outcome = try {
@@ -181,9 +196,9 @@ class PagePipeline(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: MtlException) {
-                    failedOutcome(e, provider)
-                } catch (e: Exception) {
-                    failedOutcome(MtlException.PipelineCrash("translating via ${provider.displayName}", e), provider)
+                    failedOutcome(work, e, provider)
+                } catch (e: Throwable) {
+                    failedOutcome(work, MtlException.PipelineCrash("translating via ${provider.displayName}", e), provider)
                 }
                 if (outcome !is PageOutcome.Failed) return outcome
                 lastFailure = outcome
@@ -223,9 +238,9 @@ class PagePipeline(
         } catch (e: CancellationException) {
             throw e
         } catch (e: MtlException) {
-            failedOutcome(e, provider)
-        } catch (e: Exception) {
-            failedOutcome(MtlException.PipelineCrash("translating via ${provider.displayName}", e), provider)
+            failedOutcome(work, e, provider)
+        } catch (e: Throwable) {
+            failedOutcome(work, MtlException.PipelineCrash("translating via ${provider.displayName}", e), provider)
         }
     }
 
@@ -247,10 +262,11 @@ class PagePipeline(
             imageMime = "image/*",
         )
         return when (val result = withTimeoutOrNull(budgets.fullPageMs) { session.translate(request) }) {
-            null -> failedOutcome(MtlException.StageTimeout("full-page translate", budgets.fullPageMs), provider)
+            null -> failedOutcome(work, MtlException.StageTimeout("full-page translate", budgets.fullPageMs), provider)
             is TranslationResult.Page -> finish(work, config, provider, result.imageBytes)
             is TranslationResult.NothingToTranslate -> skipped(work, result.reason)
             else -> failedOutcome(
+                work,
                 MtlException.QualityRejected("${provider.displayName} answered a full-page request with ${result::class.simpleName}"),
                 provider,
             )
@@ -276,10 +292,11 @@ class PagePipeline(
             lines = scan.readable.map { it.sourceText },
         )
         return when (val result = withTimeoutOrNull(budgets.translateMs) { session.translate(request) }) {
-            null -> failedOutcome(MtlException.StageTimeout("translate", budgets.translateMs), provider)
+            null -> failedOutcome(work, MtlException.StageTimeout("translate", budgets.translateMs), provider)
             is TranslationResult.Lines -> renderRegions(work, config, provider, image, scan, result.translations)
             is TranslationResult.NothingToTranslate -> skipped(work, result.reason)
             else -> failedOutcome(
+                work,
                 MtlException.QualityRejected("${provider.displayName} answered a text request with ${result::class.simpleName}"),
                 provider,
             )
@@ -305,10 +322,11 @@ class PagePipeline(
             regions = scan.readable,
         )
         return when (val result = withTimeoutOrNull(budgets.translateMs) { session.translate(request) }) {
-            null -> failedOutcome(MtlException.StageTimeout("translate", budgets.translateMs), provider)
+            null -> failedOutcome(work, MtlException.StageTimeout("translate", budgets.translateMs), provider)
             is TranslationResult.Lines -> renderRegions(work, config, provider, image, scan, result.translations)
             is TranslationResult.NothingToTranslate -> skipped(work, result.reason)
             else -> failedOutcome(
+                work,
                 MtlException.QualityRejected("${provider.displayName} answered a vision request with ${result::class.simpleName}"),
                 provider,
             )
@@ -465,7 +483,7 @@ class PagePipeline(
 
         try {
             val webp = codec.encodeWebp(rendered, config.outputQuality)
-                ?: return failedOutcome(MtlException.QualityRejected("encoding the translated page failed"), provider)
+                ?: return failedOutcome(work, MtlException.QualityRejected("encoding the translated page failed"), provider)
             return finish(work, config, provider, webp)
         } finally {
             runCatching { rendered.close() }
@@ -546,7 +564,14 @@ class PagePipeline(
         return PageOutcome.Failed(error, retryable = kind != PageOutcome.MtlError.NOT_ACTIONABLE, errorKind = kind)
     }
 
-    private fun failedOutcome(e: MtlException, provider: MtlProvider): PageOutcome.Failed {
+    /**
+     * The failure of one provider attempt, reported to the status hub before it is returned.
+     *
+     * Reporting here is what makes the failure visible: the reader's overlay reads the hub, and
+     * a failure that only lives in the returned outcome leaves the page marked as translating
+     * forever, with no reason and no retry button.
+     */
+    private fun failedOutcome(work: PageWork, e: MtlException, provider: MtlProvider): PageOutcome.Failed {
         val kind = when (e) {
             is MtlException.ProviderUnavailable -> PageOutcome.MtlError.PROVIDER_UNAVAILABLE
             is MtlException.AuthRequired -> PageOutcome.MtlError.AUTH_REQUIRED
@@ -558,8 +583,10 @@ class PagePipeline(
             is MtlException.PipelineCrash -> PageOutcome.MtlError.CRASH
             is MtlException.Cancelled -> PageOutcome.MtlError.CRASH
         }
+        val message = "${provider.displayName}: ${e.message ?: "translation failed"}"
+        status.pageFailed(work.key.mangaId, work.key.chapterId, work.pageIndex, message, kind.toStatusKind())
         return PageOutcome.Failed(
-            error = "${provider.displayName}: ${e.message ?: "translation failed"}",
+            error = message,
             retryable = e.retryable,
             errorKind = kind,
         )

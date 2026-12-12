@@ -4,6 +4,7 @@ package android.graphics
 class BitmapFactory {
     class Options {
         var inJustDecodeBounds: Boolean = false
+        var inSampleSize: Int = 1
         var outWidth: Int = 0
         var outHeight: Int = 0
     }
@@ -11,6 +12,9 @@ class BitmapFactory {
     companion object {
         @JvmStatic
         fun decodeByteArray(data: ByteArray, offset: Int, length: Int, opts: Options? = null): Bitmap? = null
+
+        @JvmStatic
+        fun decodeStream(inputStream: java.io.InputStream, padding: Rect?, opts: Options? = null): Bitmap? = null
     }
 }
 
@@ -24,9 +28,22 @@ class Bitmap private constructor() {
     val width: Int = 0
     val height: Int = 0
 
+    /** The format the last [compress] call was given, so a harness can assert which one ran. */
+    var lastCompressFormat: CompressFormat? = null
+
     fun copy(config: Config, isMutable: Boolean): Bitmap? = null
     fun recycle() { }
-    fun compress(format: CompressFormat, quality: Int, stream: java.io.OutputStream): Boolean = false
+
+    fun compress(format: CompressFormat, quality: Int, stream: java.io.OutputStream): Boolean {
+        lastCompressFormat = format
+        if (format == CompressFormat.WEBP_LOSSY && android.os.Build.VERSION.SDK_INT < 30) {
+            // The platform constant only exists from API 30. Naming it on an older release
+            // raises NoSuchFieldError - an Error, not an Exception - which is what the webp
+            // encoder has to avoid.
+            throw NoSuchFieldError("Bitmap.CompressFormat.WEBP_LOSSY")
+        }
+        return false
+    }
     fun getPixels(pixels: IntArray, offset: Int, stride: Int, x: Int, y: Int, width: Int, height: Int) { }
     fun getPixel(x: Int, y: Int): Int = 0
 
@@ -51,6 +68,14 @@ class Color {
         const val WHITE: Int = -1
         const val BLACK: Int = -16777216
     }
+}
+
+/** Offline stub for check.sh: only the surface the mtl.* render path touches. */
+class Rect(left: Int, top: Int, right: Int, bottom: Int) {
+    var left: Int = left
+    var top: Int = top
+    var right: Int = right
+    var bottom: Int = bottom
 }
 
 /** Offline stub for check.sh: only the surface the mtl.* render path touches. */

@@ -28,6 +28,7 @@ import mihon.app.di.globalAppGraph
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.library.model.LibraryManga
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.source.local.LocalSource
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
@@ -308,6 +309,99 @@ object AkatsukiLibrarySync {
     internal fun settledBaseline(plan: Reconcile, pushed: Set<Key>, removed: Set<Key>): Set<Key> =
         plan.baseline - (plan.addToServer - pushed) + (plan.removeFromServer - removed)
 
+    /** A series title reduced to letters and digits, for finding the same series on another source. */
+    internal fun titleKey(title: String): String = title.lowercase().filter { it.isLetterOrDigit() }
+
+    /** A library entry, as far as matching the same series across sources goes. */
+    internal data class Candidate(
+        val id: Long,
+        val title: String,
+        /** On one of the server's sources. */
+        val onServerSource: Boolean,
+        /** Nothing read and no category of its own. */
+        val empty: Boolean,
+        /** When it entered the library, in epoch milliseconds. */
+        val addedAt: Long = 0,
+    )
+
+    /**
+     * The one library entry (other than [targetId]) that is the series titled [title], or null when there is none or
+     * more than one. Pure, so it is unit-tested.
+     */
+    internal fun twinOf(candidates: List<Candidate>, title: String, targetId: Long): Candidate? {
+        val key = titleKey(title).ifEmpty { return null }
+        return candidates.filter { it.id != targetId && titleKey(it.title) == key }.singleOrNull()
+    }
+
+    /**
+     * Pairs (from, to) of entries to merge: an empty copy on a server source added since [since] and the one other
+     * entry of the same series, which holds the reading history or categories. Anything less clear-cut is left
+     * alone. Pure, so it is unit-tested.
+     */
+    internal fun repairPairs(candidates: List<Candidate>, since: Long = 0): List<Pair<Long, Long>> =
+        candidates.groupBy { titleKey(it.title) }
+            .filterKeys { it.isNotEmpty() }
+            .values
+            .mapNotNull { group ->
+                if (group.size != 2) return@mapNotNull null
+                val copy = group.singleOrNull { it.onServerSource && it.empty && it.addedAt >= since } ?: return@mapNotNull null
+                val original = group.single { it !== copy }
+                if (original.empty) null else original.id to copy.id
+            }
+
+    private fun isMergeable(manga: Manga): Boolean =
+        manga.source != LocalSource.ID &&
+            manga.source != AKATSUKI_SERVER_SOURCE_ID &&
+            !exh.source.isMergedSourceId(manga.source)
+
+    private suspend fun candidates(ids: Set<Long>): List<Candidate> =
+        globalAppGraph.getLibraryManga.await().filter { isMergeable(it.manga) }.map {
+            Candidate(
+                id = it.manga.id,
+                title = it.manga.ogTitle,
+                onServerSource = it.manga.source in ids,
+                empty = it.readCount == 0L && it.categories.all { category -> category == 0L },
+                addedAt = it.manga.dateAdded,
+            )
+        }
+
+    /** Moves [from] onto [to] with the app's migration: chapters read, history, categories and the rest go along. */
+    private suspend fun merge(from: Manga, to: Manga): Boolean = try {
+        globalAppGraph.migrateMangaUseCase(from, to, replace = true, presetFlags = AkatsukiLibraryMove.flags)
+        // the migration can end without the target in the library; the caller then adds it as it is
+        val ok = globalAppGraph.getManga.await(to.id)?.favorite == true
+        // the moved reads go on to the server
+        if (ok) AkatsukiPreferences.addPendingReadPush(listOf(to.id))
+        ok
+    } catch (e: Exception) {
+        if (e is kotlinx.coroutines.CancellationException) throw e
+        logcat(throwable = e) { "Akatsuki: could not merge ${from.title} into its server entry" }
+        false
+    }
+
+    /**
+     * Once: the first two-way sync (v2.0.7.3) added server entries to the app as empty copies, even where the app
+     * had the series on another source (a WebUI migration, or an app extension). This merges each original into
+     * its copy, so its history and categories come back.
+     */
+    private suspend fun repairDuplicates(ids: Set<Long>) {
+        if (AkatsukiPreferences.duplicateRepairDone) return
+        // only copies the first two-way sync can have made: it shipped in v2.0.7.3
+        val pairs = repairPairs(candidates(ids), since = TWO_WAY_SYNC_RELEASED)
+        var merged = 0
+        for ((fromId, toId) in pairs) {
+            val from = globalAppGraph.getManga.await(fromId) ?: continue
+            val to = globalAppGraph.getManga.await(toId) ?: continue
+            if (merge(from, to)) merged++
+        }
+        if (pairs.isNotEmpty()) logcat { "Akatsuki: merged $merged of ${pairs.size} duplicate library entries" }
+        // an offline server fails the merges; try again next time rather than give up
+        if (merged == pairs.size) AkatsukiPreferences.duplicateRepairDone = true
+    }
+
+    /** 2026-12-12T20:46:05Z, when v2.0.7.3 was published. */
+    private const val TWO_WAY_SYNC_RELEASED = 1_797_108_365_000L
+
     private data class ServerEntry(val title: String, val thumbnailUrl: String?, val categories: Set<String>)
 
     private val reconcileLock = kotlinx.coroutines.sync.Mutex()
@@ -380,6 +474,7 @@ object AkatsukiLibrarySync {
      * sync never works from a snapshot taken before another one changed things.
      */
     private suspend fun reconcileLibrary(ids: Set<Long>) = reconcileLock.withLock {
+        repairDuplicates(ids)
         val current = appLibrary(ids)
         val server = serverLibrary().filterKeys { it.sourceId in ids }
         val stored = AkatsukiPreferences.libraryBaseline?.mapNotNull { decodeKey(it) }?.toSet()
@@ -393,6 +488,7 @@ object AkatsukiLibrarySync {
             inLibrary = false,
         )
         val appCategories = if (plan.addToApp.isEmpty()) emptyMap() else globalAppGraph.getCategories.await().associate { it.name to it.id }
+        val candidates = if (plan.addToApp.isEmpty()) emptyList() else candidates(ids)
         for (key in plan.addToApp) {
             val entry = server[key] ?: continue
             val manga = globalAppGraph.networkToLocalManga(
@@ -405,6 +501,14 @@ object AkatsukiLibrarySync {
                 ),
                 updateInfo = false,
             )
+            // The app has this series on another source (a WebUI migration, or an app extension): move that entry
+            // across, so its history and categories come along, instead of adding an empty copy.
+            // Only where that is clearly the same entry moving: the old one left the server (a migration), or it is
+            // on an app extension. A series the server has on two sources stays as two entries.
+            val twin = twinOf(candidates, entry.title, manga.id)
+                ?.let { globalAppGraph.getManga.await(it.id) }
+                ?.takeIf { it.key() in plan.removeFromApp || it.source !in ids }
+            if (twin != null && merge(twin, manga)) continue
             pulledFromServer += key
             globalAppGraph.updateManga.awaitUpdateFavorite(manga.id, true)
             val categoryIds = entry.categories.mapNotNull { appCategories[it] }

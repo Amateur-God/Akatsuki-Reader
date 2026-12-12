@@ -26,4 +26,14 @@ class AkatsukiLibraryMoveTest {
         AkatsukiLibraryMove.isMovable(AKATSUKI_SERVER_SOURCE_ID, server) shouldBe false
         AkatsukiLibraryMove.isMovable(server.single(), server) shouldBe false
     }
+
+    @Test
+    fun `failure reasons are short and group the same cause`() {
+        val blocked = java.io.IOException("atsu.moe has blocked this server (Cloudflare)\n\tat somewhere")
+        AkatsukiLibraryMove.failureReason(blocked) shouldBe "atsu.moe has blocked this server (Cloudflare)"
+        AkatsukiLibraryMove.failureReason(RuntimeException("AKATSUKI_CF_CHALLENGE url=https://a.example/x")) shouldBe
+            AkatsukiLibraryMove.failureReason(RuntimeException("AKATSUKI_CF_CHALLENGE url=https://a.example/y"))
+        AkatsukiLibraryMove.failureReason(RuntimeException(null, IllegalStateException("root cause"))) shouldBe "root cause"
+        AkatsukiLibraryMove.failureReason(IllegalStateException()) shouldBe "IllegalStateException"
+    }
 }

@@ -50,7 +50,7 @@ object AkatsukiLibraryMove {
 
     val isRunning: Boolean get() = job?.isActive == true
 
-    private val flags = setOf(
+    internal val flags = setOf(
         MigrationFlag.CHAPTER,
         MigrationFlag.CATEGORY,
         MigrationFlag.TRACK,

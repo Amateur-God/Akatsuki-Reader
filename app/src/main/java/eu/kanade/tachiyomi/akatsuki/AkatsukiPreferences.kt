@@ -24,6 +24,7 @@ object AkatsukiPreferences {
     const val KEY_PENDING_READ_PUSH = "akatsuki_pending_read_push"
     const val KEY_LIBRARY_BASELINE = "akatsuki_library_baseline"
     const val KEY_LIBRARY_BASELINE_SERVER = "akatsuki_library_baseline_server"
+    const val KEY_DUPLICATE_REPAIR_DONE = "akatsuki_duplicate_repair_done"
 
     val prefs: SharedPreferences by lazy { sourcePreferences("source_$AKATSUKI_SERVER_SOURCE_ID") }
 
@@ -103,6 +104,11 @@ object AkatsukiPreferences {
             putString(KEY_LIBRARY_BASELINE_SERVER, serverUrl)
         }
     }
+
+    /** Whether the one-time merge of empty copies made by v2.0.7.3's first library sync has run. */
+    var duplicateRepairDone: Boolean
+        get() = prefs.getBoolean(KEY_DUPLICATE_REPAIR_DONE, false)
+        set(value) = prefs.edit { putBoolean(KEY_DUPLICATE_REPAIR_DONE, value) }
 
     fun clearTokens() {
         prefs.edit {

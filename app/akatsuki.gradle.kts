@@ -11,6 +11,10 @@ val akatsukiAppName = providers.gradleProperty("akatsuki.appName").orNull ?: "Ak
 // resValues are off by default in recent AGP; without this the app_name override below is silently dropped.
 extensions.configure<com.android.build.api.dsl.ApplicationExtension>("android") {
     buildFeatures.resValues = true
+    // Akatsuki Reader branding (launcher icon, app mark, splash) for release builds. A build-type source set outranks
+    // main, so these replace upstream's resources of the same name without touching them; debug and beta builds keep
+    // their own icons.
+    sourceSets.getByName("release").res.srcDir("src/akatsuki/res")
 }
 
 extensions.configure<com.android.build.api.variant.ApplicationAndroidComponentsExtension>("androidComponents") {

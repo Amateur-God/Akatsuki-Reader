@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Akatsuki: app mark: notifications, More tab, loading -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="96dp"
+    android:height="96dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="0.26853"
+        android:scaleY="0.26853"
+        android:translateX="-4.890"
+        android:translateY="-15.738">
+        <path
+            android:pathData="M 142 292 A 120 120 0 1 1 155 322"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="26"
+            android:strokeLineCap="round" />
+        <path
+            android:pathData="M 48,292 L 156,282 L 268,292 L 156,302 Z"
+            android:fillColor="#FFFFFFFF" />
+        <path
+            android:pathData="M 104,316 L 156,311 L 208,316 L 156,321 Z"
+            android:fillColor="#FFFFFFFF" />
+    </group>
+</vector>

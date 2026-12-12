@@ -13,3 +13,8 @@ files moved. See .github/scripts/release_notes.py.
 ### Improve
 
 ### Fix
+
+- Upscaled pages keep their true colors: Real-ESRGAN's NCNN path now uses RGB output as the model expects, and older cache entries with swapped red/blue channels are no longer reused.
+- Scrolling while pages load or upscale is smoother: native inference leaves render/input headroom, and page entry animations no longer draw every animated page twice.
+- Fixed occasional black seam flicker between continuous pages during entry animations.
+- Paged WebGPU reading now retries a decode if the GPU is replaced during upload instead of leaving a mostly black, abandoned page behind.

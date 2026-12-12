@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.os.Build
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
+import upscale.policy.upscaleNativeWorkerThreads
 import kotlin.jvm.JvmName
 
 /** ARM/Vulkan is optional; x86 keeps the bitmap fallback available. */
@@ -55,7 +56,7 @@ object NcnnUpscaler {
                 nativeScale = nativeScale,
                 inputOrder = inputOrder,
                 outputOrder = outputOrder,
-                threads = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(1, 8),
+                threads = upscaleNativeWorkerThreads(Runtime.getRuntime().availableProcessors()),
             )
         }.getOrDefault(0L)
         return if (handle == 0L) null else NcnnSession(handle)

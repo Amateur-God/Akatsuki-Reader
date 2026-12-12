@@ -59,7 +59,9 @@
           "name": "realesrgan-2x.ncnn.param",
           "url": "https://raw.githubusercontent.com/HaoweiLi97/mihon_img_upscale/65e3f190058d27c52a148447acfd6b15a2f0f814/app/src/main/assets/realesrgan-models/v3-anime/x2.param",
           "size": 3173,
-          "sha256": "b88ff4f00ebf019a7fdac17fdd45a7fd3665d37509efc5baf2e4da2e24420a04"
+          "sha256": "b88ff4f00ebf019a7fdac17fdd45a7fd3665d37509efc5baf2e4da2e24420a04",
+          "inputOrder": 0,
+          "outputOrder": 0
         },
         {
           "format": "NCNN",
@@ -85,7 +87,9 @@
           "name": "realesrgan-4x.ncnn.param",
           "url": "https://raw.githubusercontent.com/HaoweiLi97/mihon_img_upscale/65e3f190058d27c52a148447acfd6b15a2f0f814/app/src/main/assets/realesrgan-models/v3-anime/x4.param",
           "size": 3077,
-          "sha256": "850a248e7c14c27e5bd8cf7265113a9441036a7db63963bb8aa5169d788a435e"
+          "sha256": "850a248e7c14c27e5bd8cf7265113a9441036a7db63963bb8aa5169d788a435e",
+          "inputOrder": 0,
+          "outputOrder": 0
         },
         {
           "format": "NCNN",

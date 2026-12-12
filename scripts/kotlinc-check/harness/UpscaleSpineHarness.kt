@@ -236,6 +236,15 @@ fun main() {
     check("different model → different key", keyA != keyModel)
     check("different artifact hash → different key", keyA != keyArtifacts)
     check("different factor → different key", keyA != keyFactor)
+    check(
+        "channel-order corrections invalidate pages cached with swapped channels",
+        UpscaleIdentity.KEY_VERSION == "upscale-cache-v4",
+    )
+    check("one-core inference stays single threaded", upscale.policy.upscaleNativeWorkerThreads(1) == 1)
+    check("dual-core inference leaves a UI core", upscale.policy.upscaleNativeWorkerThreads(2) == 1)
+    check("quad-core inference leaves render headroom", upscale.policy.upscaleNativeWorkerThreads(4) == 2)
+    check("eight-core inference is capped", upscale.policy.upscaleNativeWorkerThreads(8) == 4)
+    check("large-core inference remains capped", upscale.policy.upscaleNativeWorkerThreads(32) == 4)
 
     val simpleKey = UpscaleIdentity.simpleKey(a, 2f, "BICUBIC", "SIMPLE")
     val simpleKeyAlgo = UpscaleIdentity.simpleKey(a, 2f, "NEAREST", "SIMPLE")

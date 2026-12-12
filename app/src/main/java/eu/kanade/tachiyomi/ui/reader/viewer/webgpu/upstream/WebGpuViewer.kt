@@ -2094,12 +2094,16 @@ open class WebGpuViewer(
             val firstDuration = firstFrame.duration
             firstFrame.close()
             // KMK --> A rebuild during upload invalidates the whole result, not just its tile cache.
-            if (!uploadIsOnCurrentDevice(
-                    generationBeforeUpload,
-                    WebGpuRenderer.deviceGeneration,
-                    WebGpuRenderer.deviceGeneration,
-                )
-            ) {
+            val generationAfterUpload = WebGpuRenderer.deviceGeneration
+            fun rejectUploadAfterRebuild(): Boolean {
+                if (uploadIsOnCurrentDevice(
+                        generationBeforeUpload,
+                        generationAfterUpload,
+                        WebGpuRenderer.deviceGeneration,
+                    )
+                ) {
+                    return false
+                }
                 orphan?.let { ImagePage.ImageSingle(it).cleanup() }
                 orphan = null
                 synchronized(lock) {
@@ -2113,14 +2117,20 @@ open class WebGpuViewer(
                         queueForDecode(page, prioritize = true)
                     }
                 }
-                return
+                return true
             }
+            if (rejectUploadAfterRebuild()) return
             // KMK <--
 
             // KMK --> Reviewed Hyoukan compatibility hook; see FEATURE_LEDGER.md.
             var decoded = false
             // KMK <--
             synchronized(lock) {
+                // KMK --> Recheck under the adoption lock: the earlier acceptance and this block
+                // are separate, and a rebuild between them must requeue rather than install a
+                // retired texture that can never decode itself back into existence.
+                if (rejectUploadAfterRebuild()) return
+                // KMK <--
                 val target = when {
                     // Evicted.
                     !pageInCache(page) -> null

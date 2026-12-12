@@ -156,6 +156,24 @@ fun main() {
         check("realcugan-2x NCNN output stays BGR", realcugan.outputOrder(UpscaleModelFormat.NCNN) == 1)
         check("realcugan-2x ONNX input stays RGB", realcugan.inputOrder(UpscaleModelFormat.ONNX) == 0)
         check("realcugan-2x ONNX output stays RGB", realcugan.outputOrder(UpscaleModelFormat.ONNX) == 0)
+
+        // Real-ESRGAN's own NCNN pipeline uses PIXEL_RGB input and PIXEL_RGB output. Unlike
+        // Real-CUGAN/waifu2x, treating its channel 0 as blue turns skin blue.
+        listOf("realesrgan-2x", "realesrgan-4x").forEach { id ->
+            val spec = models.first { it.getValue("id").jsonPrimitive.content == id }.jsonObject
+            val model = ResolvedUpscaleModel(
+                UpscaleModelSpec(
+                    id = id,
+                    family = spec.getValue("family").jsonPrimitive.content,
+                    label = "",
+                    nativeScale = spec.getValue("nativeScale").jsonPrimitive.content.toInt(),
+                ),
+                UpscaleModelFormat.NCNN,
+                artifacts.getValue(id),
+            )
+            check("$id NCNN input is RGB", model.inputOrder(UpscaleModelFormat.NCNN) == 0)
+            check("$id NCNN output is RGB", model.outputOrder(UpscaleModelFormat.NCNN) == 0)
+        }
     }
 
     if (failures > 0) {

@@ -7,6 +7,7 @@ open class ImagePage
 
 class ImageViewerContinuousState {
     var backgroundColor: Int = 0
+    var entryAnimation: PageEntryAnimation = PageEntryAnimation.CONNECTED_TILE
     var height: Int = 1000
     var pagesAbove: Int = 0
     var pagesBelow: Int = 0

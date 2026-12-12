@@ -427,11 +427,11 @@ nested class through a type alias - so `PageKey.Reader` does not compile.
 | Tiles blur/reload every polling interval | `MemoryBudgetHarness`: steady pressure must not repeat `onLowMemory`; check `actedAtPressure` and recovery re-arming |
 | Continuous scrolling latency on every device | `ContinuousPageFetchHarness`: the two ordinary render walks cost 24 first-frame navigation steps, not 600, and zero additional steps when unchanged; cache validation must stay scoped (98, not 1,300, on that unchanged pair), and evicted shells must fail the identity check |
 | Continuous frames rejected for a Stencil8 attachment mismatch | `ContinuousRenderPassHarness`; cache-off passes and every page/fade pipeline must agree |
-| Thin flickering black line between continuous pages | `ContinuousPageSeamHarness`; fast and cached pages must share the snapped camera and original-input page band, including long-document offsets |
+| Thin flickering black line between continuous pages | `ContinuousPageSeamHarness`; fast and cached pages must share the snapped camera and original-input page band, including long-document offsets. During entry animation, `continuousPageDrawPlan` must suppress static tiles entirely and the fade veil must use the same transformed band; drawing both paths causes a stationary/animated double image and doubles GPU work |
 | PowerVR screentone moiré | `ImageMipPolicyHarness` and the real `ImageMipSelectionHarness`; nearest mip selection and the tile-cache preference, not decoder downsampling |
 | Loader never reaches native decode | `PageLivenessHarness`; load/watch timestamps and the 30-second recovery deadline |
 | A decoded page flashes through a background frame | `PageSwapHarness`; Compose loader replacements must not start a background veil |
-| Decode stops after a rebuild | Upload generation triple and whether the old shell was retired; never reuse a retired adapter |
+| Decode stops after a rebuild | Upload generation triple and whether the old shell was retired; never reuse a retired adapter. Recheck the generation under the adoption lock too: acceptance before that lock still left a rebuild window that could strand a retired texture on the page |
 | Black screen with `frames=0` | Surface acquisition/detach, swapchain ladder, `GpuTrace`, not image quality settings |
 | Black screen with `frames>0` and `quads=0` | Page geometry, spread composition, tile coverage and `RenderProbe.lastPage/lastRect` |
 | Black screen with quads present | `RenderProbe.textureSample`, HDR format and compositor/filter chain |

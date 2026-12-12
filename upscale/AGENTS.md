@@ -11,11 +11,11 @@ backends it drives.
 |------|---------|
 | `src/main/kotlin/upscale/core/` | SPI surface: `UpscalerBackend`, `UpscaleRequest`, `UpscaleOutcome`, `Readiness`, `ReaderKind`, enums (`UpscaleMode`, `BackendPref`, `ModelFamily`, `UpscalePreset`, `SimpleAlgo`) |
 | `src/main/kotlin/upscale/policy/` | `UpscalePolicy.plan(config, PolicyInput)` — THE single decision site: gates, scale clamping, backend ordering, fallback composition. `UpscaleConfig` is the immutable pref snapshot |
-| `src/main/kotlin/upscale/identity/` | `UpscaleIdentity` — cache keys. **Byte-compatible with the old `UpscaleCacheManager.cacheKeyDetailed` v3 scheme on purpose**; changing it orphans the whole cache (bump `KEY_VERSION` only with a migration plan) |
+| `src/main/kotlin/upscale/identity/` | `UpscaleIdentity` — cache keys. v4 deliberately invalidates v3 entries whose channel order was wrong; any further semantic change must bump `KEY_VERSION` and explain why |
 | `src/main/kotlin/upscale/status/` | `UpscaleStatusHub` — per-chapter page state machine (`PLANNED→RUNNING→DONE/FELL_BACK/FAILED/SKIPPED`), totals, `Event` flow (controller emits `Served`/`Failed`, not the mark* methods) |
 | `src/main/kotlin/upscale/model/` | `UpscaleModelManager` — manifest (`app/src/main/assets/upscale_models.json`), verified downloads, ORT-probe-validated ONNX imports |
 | `src/main/kotlin/upscale/native/` | `NcnnUpscalerBackend` (JNI), `OrtUpscalerBackend` (ONNX Runtime NNAPI/CPU), `SimpleUpscalerBackend` (resample), `DeviceProbe`, session base class |
-| `src/main/cpp/` | `upscale_jni.cpp` — moved verbatim from yakuyomi-engine, symbols renamed `Java_upscale_native_NcnnUpscaler_*`. NCNN prebuilts still come from the external/yakuyomi-engine submodule |
+| `src/main/cpp/` | `upscale_jni.cpp` — ported from yakuyomi-engine with `Java_upscale_native_NcnnUpscaler_*` symbols and background-priority scoping. NCNN prebuilts still come from the external/yakuyomi-engine submodule |
 | `app/.../upscale/app/` | App adapter: `UpscalePreferences`/`UpscaleMangaStore` (pref keys byte-identical to the old stack), `PrefsUpscaleConfigSource`, `UpscaleBootstrap` (assembly), `UpscaleBindings` (Metro container), `UpscaleReaderBridge` (reader seam), `UpscaleAchievementObserver`, `UpscaleGpuBridge` (ArtCNN registration) |
 
 ## Rules
@@ -74,6 +74,15 @@ backends it drives.
   runtime instead of recording the same expected demotion on every page, while ARM keeps NCNN.
   A runtime that exists but fails during session creation or inference still demotes and logs;
   the policy must never hide that genuine failure.
+- **Channel order belongs to the exact model artifact, not to NCNN in general.** Real-CUGAN and
+  waifu2x NCNN emit BGR; Real-ESRGAN's own NCNN pipeline uses `PIXEL_RGB` for both input and
+  output, so its manifest artifacts explicitly declare `inputOrder = 0` and `outputOrder = 0`.
+  `UpscaleManifestHarness` pins both families. Cache v4 is intentional: v3 had no channel-order
+  identity and would otherwise keep serving the blue-skinned output written by the old config.
+- **Native inference must leave render/input headroom.** NCNN and ORT both use
+  `upscaleNativeWorkerThreads` (`cores - 2`, capped at four), not `cores - 1`; the JNI bridge
+  scopes the calling worker to background priority and restores it afterward. An inference that
+  makes the reader faster by saturating every core is a user-visible regression.
 - **Cache identity and encoding must agree.** `nativeKey` includes factor + modelId + preset +
   backend + format + artifact hashes; `simpleKey` includes algo + mode. Model/backend changes
   self-invalidate. `PageBitmap.compressForCache` returns PNG before trying WebP, so

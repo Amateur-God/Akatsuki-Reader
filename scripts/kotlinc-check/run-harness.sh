@@ -185,6 +185,8 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
         SOURCES=(
             "$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webgpu/upstream/WebGpuViewerContinuous.kt"
             "$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webgpu/WebGpuContinuousProgress.kt"
+            "$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webgpu/WebGpuPageEntrySetting.kt"
+            "$REPO_ROOT/external/webgpuviewer-houri/library/src/main/java/ca/mpreg/webgpuviewer/viewer/PageEntryMotion.kt"
         )
         while IFS= read -r f; do SOURCES+=("$f"); done < <(
             find "$REPO_ROOT/scripts/kotlinc-check/harness/issue142" -name '*.kt' 2>/dev/null | sort -u

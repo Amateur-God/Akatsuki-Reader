@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdint>
 #include <new>
+#include <sys/resource.h>
 #include <vector>
 #include "gpu.h"
 #include "net.h"
@@ -32,6 +33,20 @@ struct UpscaleSession {
 int clampInt(int value, int minValue, int maxValue) {
     return std::max(minValue, std::min(maxValue, value));
 }
+
+// Native inference is background work. Lower the calling worker's priority for the duration of
+// the JNI call (its NCNN workers inherit it), then restore the coroutine thread for its next task.
+class ScopedInferencePriority {
+public:
+    ScopedInferencePriority() : previous(getpriority(PRIO_PROCESS, 0)) {
+        setpriority(PRIO_PROCESS, 0, 10);
+    }
+    ~ScopedInferencePriority() {
+        setpriority(PRIO_PROCESS, 0, previous);
+    }
+private:
+    int previous;
+};
 
 unsigned char toByte(float value) {
     // The selected NCNN models emit normalized RGB/BGR. Accept an already
@@ -286,6 +301,7 @@ Java_upscale_native_NcnnUpscaler_nativeProcess(
     // `handle == 0` guard is not atomic with this call (close() can run from another thread on a
     // model-status change), so re-check here instead of dereferencing the sentinel.
     if (handle == 0) return -10;
+    ScopedInferencePriority inferencePriority;
     auto* session = reinterpret_cast<UpscaleSession*>(handle);
     if (session == nullptr || inputPixels == nullptr || outputPixels == nullptr) return -1;
     if (width <= 0 || height <= 0 || targetWidth <= 0 || targetHeight <= 0) return -2;

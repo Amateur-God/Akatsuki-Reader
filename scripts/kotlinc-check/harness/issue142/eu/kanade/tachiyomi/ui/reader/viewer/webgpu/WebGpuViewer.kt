@@ -9,6 +9,8 @@ import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 
 open class WebGpuViewer(
     val activity: ReaderActivity,
@@ -22,6 +24,7 @@ open class WebGpuViewer(
     open val cacheSize: Int = 10
 
     protected val scope = CoroutineScope(Dispatchers.Unconfined)
+    internal val readerPreferences = ReaderPreferencesStub()
     private val viewersByImage = mutableMapOf<ImagePage, ViewerPage>()
     private val imagesByPage = mutableMapOf<ReaderPage, ImagePage>()
 
@@ -60,6 +63,15 @@ open class WebGpuViewer(
 
     @Composable
     open fun Content(modifier: Modifier) = Unit
+}
+
+internal class ReaderPreferencesStub {
+    fun pageEntryAnimation() = StringPreferenceStub()
+}
+
+internal class StringPreferenceStub {
+    fun get(): String = "CONNECTED_TILE"
+    fun changes(): Flow<String> = flowOf("CONNECTED_TILE")
 }
 
 class TransitionPage(

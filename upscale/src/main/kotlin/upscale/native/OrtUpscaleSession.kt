@@ -9,6 +9,7 @@ import android.graphics.Bitmap
 import android.os.Build
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
+import upscale.policy.upscaleNativeWorkerThreads
 import java.nio.FloatBuffer
 import java.util.EnumSet
 
@@ -299,7 +300,7 @@ class OrtUpscaleSession private constructor(
             useNnapi: Boolean,
         ): Triple<OrtSession, String, String> {
             val options = OrtSession.SessionOptions()
-            options.setIntraOpNumThreads((Runtime.getRuntime().availableProcessors() - 1).coerceIn(1, 8))
+            options.setIntraOpNumThreads(upscaleNativeWorkerThreads(Runtime.getRuntime().availableProcessors()))
             options.setInterOpNumThreads(1)
             if (useNnapi) {
                 runCatching {

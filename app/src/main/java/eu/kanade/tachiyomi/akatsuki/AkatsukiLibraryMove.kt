@@ -118,6 +118,7 @@ object AkatsukiLibraryMove {
 
         val moved = mutableListOf<String>()
         val failed = mutableListOf<String>()
+        val reasons = mutableMapOf<String, Int>()
         val skipped = mutableListOf<String>()
         manga.forEachIndexed { index, current ->
             report("Moving ${index + 1} of ${manga.size}: ${current.title}")
@@ -126,13 +127,16 @@ object AkatsukiLibraryMove {
                 skipped += current.title
                 return@forEachIndexed
             }
-            val movedTo = moveOne(current, target)
-            if (movedTo != null) {
-                moved += current.title
-                AkatsukiPreferences.addPendingReadPush(listOf(movedTo))
-            } else {
-                failed += current.title
-            }
+            moveOne(current, target)
+                .onSuccess { movedTo ->
+                    moved += current.title
+                    AkatsukiPreferences.addPendingReadPush(listOf(movedTo))
+                }
+                .onFailure { error ->
+                    failed += current.title
+                    val reason = failureReason(error)
+                    reasons[reason] = (reasons[reason] ?: 0) + 1
+                }
         }
 
         val missingSources = sourceIds.filter { statuses[it] == "NOT_FOUND" || statuses[it] == null }
@@ -154,6 +158,11 @@ object AkatsukiLibraryMove {
             if (failed.isNotEmpty()) {
                 append(" ${failed.size} could not be moved: ${failed.take(5).joinToString()}")
                 if (failed.size > 5) append(" and ${failed.size - 5} more")
+                append(". Why: ")
+                append(
+                    reasons.entries.sortedByDescending { it.value }.take(3)
+                        .joinToString("; ") { (reason, count) -> "$count × $reason" },
+                )
                 append(". Run this again to retry them.")
             }
         }
@@ -177,8 +186,8 @@ object AkatsukiLibraryMove {
         }.toMap()
     }
 
-    /** Moves [current] to [targetSource] and returns the moved entry's id, or null when it failed. */
-    private suspend fun moveOne(current: Manga, targetSource: Long): Long? = try {
+    /** Moves [current] to [targetSource]; the result holds the moved entry's id, or why it failed. */
+    private suspend fun moveOne(current: Manga, targetSource: Long): Result<Long> = try {
         val target = globalAppGraph.networkToLocalManga(
             Manga.create().copy(
                 source = targetSource,
@@ -192,10 +201,26 @@ object AkatsukiLibraryMove {
         // The migration fetches details and chapters through the server, then copies everything across. It also
         // runs when the server entry is already in the library, so a duplicate left by an earlier run is merged.
         globalAppGraph.migrateMangaUseCase(current, target, replace = true, presetFlags = flags)
-        target.id.takeIf { globalAppGraph.getManga.await(it)?.favorite == true }
+        if (globalAppGraph.getManga.await(target.id)?.favorite == true) {
+            Result.success(target.id)
+        } else {
+            Result.failure(IllegalStateException("the server entry did not end up in the library"))
+        }
     } catch (e: Exception) {
         if (e is kotlinx.coroutines.CancellationException) throw e
         logcat(throwable = e) { "Akatsuki: could not move ${current.title}" }
-        null
+        Result.failure(e)
+    }
+
+    /** A short reason for the status line; the same cause from many entries reads as one. Pure, so it is unit-tested. */
+    internal fun failureReason(error: Throwable): String {
+        val root = generateSequence(error) { it.cause.takeIf { cause -> cause !== it } }.take(8).last()
+        val message = (error.message?.takeIf { it.isNotBlank() } ?: root.message)
+            ?.lineSequence()?.firstOrNull()?.trim()
+            ?.takeIf { it.isNotBlank() }
+            ?: return error::class.simpleName ?: "unknown error"
+        // Cloudflare checks carry the marker and the URL, which differ per entry only by path.
+        if (message.contains("AKATSUKI_CF_CHALLENGE")) return "the source wants a Cloudflare check solved on the server"
+        return message.take(120)
     }
 }

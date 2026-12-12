@@ -26,6 +26,7 @@ import mihon.app.di.globalAppGraph
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.library.model.LibraryManga
 import tachiyomi.domain.manga.model.Manga
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -38,14 +39,50 @@ import kotlin.time.Duration.Companion.seconds
  * - the manga's app categories are copied to the server by name (missing server categories are created);
  * - when the manga's read count changes, read state is copied chapter by chapter (matched on chapter URL).
  *
+ * - chapters read on the server (web UI, another app) are marked read here, every few minutes while the app is open.
+ *
  * Calls are idempotent, so the first emission after start re-sends library and categories harmlessly and repairs
- * anything missed while offline. Read state is only sent on change, so it never overwrites the server on start.
+ * anything missed while offline. Read state is only sent on change, so it never overwrites the server on start, and
+ * a chapter is only marked unread on the server when it was marked unread here since the last sync.
  * A manga added while the app runs (for example moved from a restored backup) also sends the chapters it has
  * read, but never marks a server chapter unread.
  */
 object AkatsukiLibrarySync {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var job: Job? = null
+    private var pullJob: Job? = null
+
+    /** When (epoch seconds) the last library snapshot was synced; app changes after it are not on the server yet. */
+    @Volatile
+    private var syncedAt = 0L
+
+    private val PULL_INTERVAL = 10.minutes
+
+    /**
+     * Chapters to mark unread on the server: unread here, read there, and changed here since [since] (epoch seconds).
+     * Older differences come from reads elsewhere, which must not be undone. Pure, so it is unit-tested.
+     */
+    internal fun chaptersToUnread(
+        app: Map<String, Pair<Boolean, Long>>,
+        serverRead: Map<String, Boolean>,
+        since: Long,
+    ): Set<String> = app.filter { (url, state) ->
+        val (read, modifiedAt) = state
+        !read && serverRead[url] == true && modifiedAt >= since
+    }.keys
+
+    /**
+     * Chapters to mark read here: read on the server, unread here and not changed here since [since] (an unread mark
+     * that is not on the server yet wins). Pure, so it is unit-tested.
+     */
+    internal fun chaptersToMarkRead(
+        app: Map<String, Pair<Boolean, Long>>,
+        serverRead: Set<String>,
+        since: Long,
+    ): Set<String> = app.filter { (url, state) ->
+        val (read, modifiedAt) = state
+        !read && url in serverRead && modifiedAt < since
+    }.keys
 
     internal data class Key(val sourceId: Long, val url: String)
 
@@ -119,15 +156,91 @@ object AkatsukiLibrarySync {
                         setInLibrary(change.added, inLibrary = true)
                         if (AkatsukiPreferences.mirrorRemovals) setInLibrary(change.removed, inLibrary = false)
                         syncCategories(change.added + change.categoriesChanged)
-                        change.readChanged.forEach { syncReadState(it.manga) }
+                        val since = syncedAt
+                        change.readChanged.forEach { syncReadState(it.manga, changedSince = since) }
                         previous = current
+                        syncedAt = System.currentTimeMillis() / 1000
                     } catch (e: Exception) {
                         // Keep the old snapshot so the next change retries what failed.
                         logcat(throwable = e) { "Akatsuki: library sync failed" }
                     }
                 }
         }
+        if (pullJob?.isActive != true) {
+            pullJob = scope.launch {
+                while (true) {
+                    // after the first snapshot, so local changes made before the app started are pushed first
+                    if (syncedAt > 0 && AkatsukiPreferences.isConfigured &&
+                        eu.kanade.tachiyomi.network.interceptor.CloudflareChallenge.isAppInForeground()
+                    ) {
+                        try {
+                            pullReadState()
+                        } catch (e: Exception) {
+                            logcat(throwable = e) { "Akatsuki: could not read the server's read chapters" }
+                        }
+                        delay(PULL_INTERVAL)
+                    } else {
+                        delay(30.seconds)
+                    }
+                }
+            }
+        }
     }
+
+    /** Marks chapters read here that were read on the server. Never marks anything unread. */
+    suspend fun pullReadState() {
+        val byManga = HashMap<Pair<String, String>, MutableSet<String>>()
+        var offset = 0
+        while (true) {
+            val data = AkatsukiClient.query(
+                """
+                query(${'$'}offset: Int!) {
+                  chapters(filter: { isRead: { equalTo: true }, inLibrary: { equalTo: true } }, first: $PULL_PAGE, offset: ${'$'}offset) {
+                    nodes { url manga { url sourceId } }
+                    pageInfo { hasNextPage }
+                  }
+                }
+                """.trimIndent(),
+                buildJsonObject { put("offset", offset) },
+            )
+            val chapters = data["chapters"]?.jsonObject ?: break
+            val nodes = chapters["nodes"]?.jsonArray.orEmpty()
+            nodes.forEach { node ->
+                val obj = node.jsonObject
+                val url = obj["url"]?.jsonPrimitive?.contentOrNull ?: return@forEach
+                val manga = obj["manga"]?.jsonObject ?: return@forEach
+                val mangaUrl = manga["url"]?.jsonPrimitive?.contentOrNull ?: return@forEach
+                val sourceId = manga["sourceId"]?.jsonPrimitive?.contentOrNull ?: return@forEach
+                byManga.getOrPut(sourceId to mangaUrl) { HashSet() } += url
+            }
+            val hasNext = chapters["pageInfo"]?.jsonObject?.get("hasNextPage")?.jsonPrimitive?.booleanOrNull == true
+            if (!hasNext || nodes.isEmpty()) break
+            offset += nodes.size
+        }
+
+        val since = syncedAt
+        var marked = 0
+        for ((key, readUrls) in byManga) {
+            val (sourceId, mangaUrl) = key
+            val manga = globalAppGraph.getMangaByUrlAndSourceId.await(mangaUrl, akatsukiSourceId(sourceId)) ?: continue
+            if (!manga.favorite) continue
+            val chapters = globalAppGraph.getChaptersByMangaId.await(manga.id)
+            val toRead = chaptersToMarkRead(
+                chapters.associate { it.url to (it.read to it.lastModifiedAt) },
+                readUrls,
+                since,
+            )
+            if (toRead.isEmpty()) continue
+            globalAppGraph.updateChapter.awaitAll(
+                chapters.filter { it.url in toRead }
+                    .map { tachiyomi.domain.chapter.model.ChapterUpdate(id = it.id, read = true) },
+            )
+            marked += toRead.size
+        }
+        if (marked > 0) logcat { "Akatsuki: marked $marked chapters read that were read on the server" }
+    }
+
+    private const val PULL_PAGE = 5000
 
     private fun LibraryManga.toEntry(names: Map<Long, String>): Pair<Key, Entry> =
         Key(manga.source, manga.url) to Entry(
@@ -226,9 +339,11 @@ object AkatsukiLibrarySync {
 
     // ------------------------------------------------------------ read progress
 
-    private suspend fun syncReadState(manga: Manga, onlyMarkRead: Boolean = false) {
+    private suspend fun syncReadState(manga: Manga, onlyMarkRead: Boolean = false, changedSince: Long = 0L) {
         val serverMangaId = serverId(manga) ?: return
-        val appRead = globalAppGraph.getChaptersByMangaId.await(manga.id).associate { it.url to it.read }
+        val appChapters = globalAppGraph.getChaptersByMangaId.await(manga.id)
+            .associate { it.url to (it.read to it.lastModifiedAt) }
+        val appRead = appChapters.mapValues { it.value.first }
         if (appRead.isEmpty()) return
         val data = AkatsukiClient.query(
             """
@@ -237,15 +352,23 @@ object AkatsukiLibrarySync {
             buildJsonObject { put("id", serverMangaId) },
         )
         val toRead = mutableListOf<Int>()
-        val toUnread = mutableListOf<Int>()
+        val serverIds = HashMap<String, Int>()
+        val serverRead = HashMap<String, Boolean>()
         data["chapters"]?.jsonObject?.get("nodes")?.jsonArray.orEmpty().forEach { node ->
             val obj = node.jsonObject
             val id = obj["id"]?.jsonPrimitive?.intOrNull ?: return@forEach
             val url = obj["url"]?.jsonPrimitive?.contentOrNull ?: return@forEach
-            val serverRead = obj["isRead"]?.jsonPrimitive?.booleanOrNull ?: false
+            val isRead = obj["isRead"]?.jsonPrimitive?.booleanOrNull ?: false
+            serverIds[url] = id
+            serverRead[url] = isRead
             val read = appRead[url] ?: return@forEach
-            if (read && !serverRead) toRead += id
-            if (!read && serverRead && !onlyMarkRead) toUnread += id
+            if (read && !isRead) toRead += id
+        }
+        // Only unread marks made here since the last sync: older differences are reads made elsewhere.
+        val toUnread = if (onlyMarkRead) {
+            emptyList()
+        } else {
+            chaptersToUnread(appChapters, serverRead, changedSince).mapNotNull { serverIds[it] }
         }
         for ((list, read) in listOf(toRead to true, toUnread to false)) {
             list.chunked(200).forEach { chunk ->

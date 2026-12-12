@@ -1,9 +1,13 @@
 package eu.kanade.tachiyomi.akatsuki
 
+import eu.kanade.tachiyomi.akatsuki.AkatsukiLibrarySync.Candidate
 import eu.kanade.tachiyomi.akatsuki.AkatsukiLibrarySync.Key
 import eu.kanade.tachiyomi.akatsuki.AkatsukiLibrarySync.reconcile
+import eu.kanade.tachiyomi.akatsuki.AkatsukiLibrarySync.repairPairs
 import eu.kanade.tachiyomi.akatsuki.AkatsukiLibrarySync.settledBaseline
+import eu.kanade.tachiyomi.akatsuki.AkatsukiLibrarySync.twinOf
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
 
@@ -92,5 +96,55 @@ class AkatsukiLibraryReconcileTest {
         val plan = reconcile(app = keys("/a", "/b"), server = emptySet(), baseline = keys("/a", "/b"), mirrorRemovals = true)
         plan.removeFromApp.shouldBeEmpty()
         plan.addToServer shouldBe keys("/a", "/b")
+    }
+
+    private fun c(id: Long, title: String, server: Boolean = true, empty: Boolean = false) = Candidate(id, title, server, empty)
+
+    @Test
+    fun `an entry pulled from the server takes over the one entry of the same series`() {
+        val library = listOf(c(1, "Solo Leveling", server = true), c(2, "Other"))
+        twinOf(library, "Solo  leveling!", targetId = 9)?.id shouldBe 1L
+    }
+
+    @Test
+    fun `no twin when the title matches nothing, more than one entry, or only the target itself`() {
+        twinOf(listOf(c(1, "A")), "B", targetId = 9).shouldBeNull()
+        twinOf(listOf(c(1, "A"), c(2, "a")), "A", targetId = 9).shouldBeNull()
+        twinOf(listOf(c(9, "A")), "A", targetId = 9).shouldBeNull()
+        twinOf(listOf(c(1, "!!!")), "???", targetId = 9).shouldBeNull()
+    }
+
+    @Test
+    fun `the repair merges an original into its empty server copy`() {
+        val library = listOf(
+            c(1, "Series A", server = false), // app extension, has history
+            c(2, "Series A", server = true, empty = true), // copy pulled from the server
+            c(3, "Series B", server = true), // old MadaraDex entry with history
+            c(4, "series b", server = true, empty = true), // the WebUI migration target, pulled empty
+            c(5, "Lonely", server = true, empty = true),
+        )
+        repairPairs(library).toSet() shouldBe setOf(1L to 2L, 3L to 4L)
+    }
+
+    @Test
+    fun `the repair leaves unclear groups alone`() {
+        // both have history
+        repairPairs(listOf(c(1, "A"), c(2, "A"))).shouldBeEmpty()
+        // both empty
+        repairPairs(listOf(c(1, "A", empty = true), c(2, "A", empty = true))).shouldBeEmpty()
+        // the empty one is not on a server source
+        repairPairs(listOf(c(1, "A"), c(2, "A", server = false, empty = true))).shouldBeEmpty()
+        // three of a series
+        repairPairs(listOf(c(1, "A"), c(2, "A", empty = true), c(3, "A", server = false))).shouldBeEmpty()
+    }
+
+    @Test
+    fun `the repair only takes copies added since the two-way sync shipped`() {
+        val library = listOf(
+            Candidate(1, "A", onServerSource = false, empty = false),
+            Candidate(2, "A", onServerSource = true, empty = true, addedAt = 100),
+        )
+        repairPairs(library, since = 200).shouldBeEmpty()
+        repairPairs(library, since = 50) shouldBe listOf(1L to 2L)
     }
 }

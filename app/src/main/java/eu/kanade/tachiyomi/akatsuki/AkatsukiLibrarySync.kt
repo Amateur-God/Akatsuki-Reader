@@ -9,8 +9,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -30,12 +32,15 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * Akatsuki: keeps the server library in step with the app library, one way (app → server).
+ * Akatsuki: keeps the app library and the server library in step, both ways, for manga from server sources.
  *
  * It watches the app library for manga from server sources instead of hooking each "add to library" button, so
  * every path that favourites a manga (browse, manga screen, bulk add, migration, import) is covered:
  * - a manga that enters the app library is added to the server library, where the server queues all of its
  *   chapters; a removal is mirrored when the setting is on;
+ * - a manga added to or removed from the server library elsewhere (web UI, migration there) is added to or removed
+ *   from the app library. A baseline of what both had at the last sync tells which side changed; until there is one,
+ *   nothing is removed on either side;
  * - the manga's app categories are copied to the server by name (missing server categories are created);
  * - when the manga's read count changes, read state is copied chapter by chapter (matched on chapter URL).
  *
@@ -135,14 +140,17 @@ object AkatsukiLibrarySync {
             val categoryNames = globalAppGraph.getCategories.subscribe()
                 .map { list -> list.associate { it.id to it.name } }
             combine(remoteIds, categoryNames, globalAppGraph.getLibraryManga.subscribe()) { ids, names, library ->
+                // Without the server's sources (not set up, offline at start) there is nothing to compare: an empty
+                // snapshot here would read as "everything was removed".
                 if (ids.isEmpty() || !AkatsukiPreferences.isConfigured) {
-                    emptyMap()
+                    null
                 } else {
-                    library.filter { it.manga.source in ids }.associate { it.toEntry(names) }
+                    ids to library.filter { it.manga.source in ids }.associate { it.toEntry(names) }
                 }
             }
+                .filterNotNull()
                 .distinctUntilChanged()
-                .collectLatest { current ->
+                .collectLatest { (ids, current) ->
                     // Let bursts (bulk add, migration, reading) settle into one sync.
                     delay(3.seconds)
                     val before = previous
@@ -153,9 +161,10 @@ object AkatsukiLibrarySync {
                             syncReadState(it.manga, onlyMarkRead = true)
                             AkatsukiPreferences.removePendingReadPush(it.manga.id)
                         }
-                        setInLibrary(change.added, inLibrary = true)
-                        if (AkatsukiPreferences.mirrorRemovals) setInLibrary(change.removed, inLibrary = false)
-                        syncCategories(change.added + change.categoriesChanged)
+                        reconcileLibrary(ids)
+                        // entries pulled from the server already have the server's categories
+                        syncCategories((change.added + change.categoriesChanged).filter { it.manga.key() !in pulledFromServer })
+                        pulledFromServer.removeAll(change.added.map { it.manga.key() }.toSet())
                         val since = syncedAt
                         change.readChanged.forEach { syncReadState(it.manga, changedSince = since) }
                         previous = current
@@ -173,6 +182,11 @@ object AkatsukiLibrarySync {
                     if (syncedAt > 0 && AkatsukiPreferences.isConfigured &&
                         eu.kanade.tachiyomi.network.interceptor.CloudflareChallenge.isAppInForeground()
                     ) {
+                        try {
+                            reconcileNow()
+                        } catch (e: Exception) {
+                            logcat(throwable = e) { "Akatsuki: could not read the server's library" }
+                        }
                         try {
                             pullReadState()
                         } catch (e: Exception) {
@@ -242,6 +256,180 @@ object AkatsukiLibrarySync {
 
     private const val PULL_PAGE = 5000
 
+    // ------------------------------------------------------------ library membership
+
+    /** What one library sync does. */
+    internal data class Reconcile(
+        val addToServer: Set<Key>,
+        val removeFromServer: Set<Key>,
+        val addToApp: Set<Key>,
+        val removeFromApp: Set<Key>,
+        /** The baseline once all of it is done. */
+        val baseline: Set<Key>,
+    )
+
+    /**
+     * Decides library membership from the [app] and [server] libraries (server sources only) and the [baseline]
+     * both had at the last sync. Without a baseline nothing is removed: the two libraries are merged. Pure, so it is
+     * unit-tested.
+     */
+    internal fun reconcile(app: Set<Key>, server: Set<Key>, baseline: Set<Key>?, mirrorRemovals: Boolean): Reconcile {
+        val appOnly = app - server
+        val serverOnly = server - app
+        // An empty server library with app entries is a new or reset server, not "the server removed everything".
+        if (baseline == null || (server.isEmpty() && app.isNotEmpty())) {
+            return Reconcile(
+                addToServer = appOnly,
+                removeFromServer = emptySet(),
+                addToApp = serverOnly,
+                removeFromApp = emptySet(),
+                baseline = app + server,
+            )
+        }
+        val removedInApp = serverOnly intersect baseline
+        val removeFromServer = if (mirrorRemovals) removedInApp else emptySet()
+        val addToServer = appOnly - baseline
+        val addToApp = serverOnly - baseline
+        return Reconcile(
+            addToServer = addToServer,
+            removeFromServer = removeFromServer,
+            addToApp = addToApp,
+            removeFromApp = appOnly intersect baseline,
+            // a removal not mirrored stays in the baseline, so it is not taken for a server addition next time
+            baseline = (app intersect server) + addToServer + addToApp + (removedInApp - removeFromServer),
+        )
+    }
+
+    /**
+     * The [plan]'s baseline, given which server changes went through ([pushed], [removed]). An addition the server
+     * could not take stays out of it, so it is tried again rather than taken for a removal on the server; a removal it
+     * could not take stays in it, so the entry is not pulled back into the app.
+     */
+    internal fun settledBaseline(plan: Reconcile, pushed: Set<Key>, removed: Set<Key>): Set<Key> =
+        plan.baseline - (plan.addToServer - pushed) + (plan.removeFromServer - removed)
+
+    private data class ServerEntry(val title: String, val thumbnailUrl: String?, val categories: Set<String>)
+
+    private val reconcileLock = kotlinx.coroutines.sync.Mutex()
+
+    /** Entries added to the app from the server, until the library sync has seen them. */
+    private val pulledFromServer: MutableSet<Key> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    private fun Manga.key() = Key(source, url)
+
+    private fun Key.encode() = "$sourceId\t$url"
+
+    private fun decodeKey(value: String): Key? {
+        val sourceId = value.substringBefore('\t').toLongOrNull() ?: return null
+        return Key(sourceId, value.substringAfter('\t'))
+    }
+
+    /** The server's library, server sources only, by app key. */
+    private suspend fun serverLibrary(): Map<Key, ServerEntry> {
+        val result = HashMap<Key, ServerEntry>()
+        var offset = 0
+        while (true) {
+            val data = AkatsukiClient.query(
+                """
+                query(${'$'}offset: Int!) {
+                  mangas(condition: { inLibrary: true }, first: $LIBRARY_PAGE, offset: ${'$'}offset) {
+                    nodes { url title thumbnailUrl sourceId categories { nodes { name } } }
+                    pageInfo { hasNextPage }
+                  }
+                }
+                """.trimIndent(),
+                buildJsonObject { put("offset", offset) },
+            )
+            val mangas = data["mangas"]?.jsonObject ?: error("the server sent no library")
+            val nodes = mangas["nodes"]?.jsonArray.orEmpty()
+            nodes.forEach { node ->
+                val obj = node.jsonObject
+                val url = obj["url"]?.jsonPrimitive?.contentOrNull ?: return@forEach
+                val sourceId = obj["sourceId"]?.jsonPrimitive?.contentOrNull ?: return@forEach
+                val categories = obj["categories"]?.jsonObject?.get("nodes")?.jsonArray.orEmpty()
+                    .mapNotNull { it.jsonObject["name"]?.jsonPrimitive?.contentOrNull }.toSet()
+                result[Key(akatsukiSourceId(sourceId), url)] = ServerEntry(
+                    title = obj["title"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                    thumbnailUrl = obj["thumbnailUrl"]?.jsonPrimitive?.contentOrNull?.let { AkatsukiClient.absolute(it) },
+                    categories = categories,
+                )
+            }
+            val hasNext = mangas["pageInfo"]?.jsonObject?.get("hasNextPage")?.jsonPrimitive?.booleanOrNull == true
+            if (!hasNext || nodes.isEmpty()) break
+            offset += nodes.size
+        }
+        return result
+    }
+
+    /** Reconciles with the app library as it is now (the periodic check, for changes made on the server). */
+    private suspend fun reconcileNow() {
+        val ids = AkatsukiSources.sources.value.map { akatsukiSourceId(it.id) }.toSet()
+        if (ids.isEmpty() || !AkatsukiPreferences.isConfigured) return
+        reconcileLibrary(ids)
+    }
+
+    private suspend fun appLibrary(ids: Set<Long>): Map<Key, Entry> {
+        val names = globalAppGraph.getCategories.await().associate { it.id to it.name }
+        return globalAppGraph.getLibraryManga.await()
+            .filter { it.manga.source in ids }
+            .associate { it.toEntry(names) }
+    }
+
+    /**
+     * Brings library membership in step for the server sources [ids]. Both libraries are read under the lock, so one
+     * sync never works from a snapshot taken before another one changed things.
+     */
+    private suspend fun reconcileLibrary(ids: Set<Long>) = reconcileLock.withLock {
+        val current = appLibrary(ids)
+        val server = serverLibrary().filterKeys { it.sourceId in ids }
+        val stored = AkatsukiPreferences.libraryBaseline?.mapNotNull { decodeKey(it) }?.toSet()
+        // entries of sources the server doesn't list right now are left as they are
+        val baseline = stored?.filter { it.sourceId in ids }?.toSet()
+        val plan = reconcile(current.keys, server.keys, baseline, AkatsukiPreferences.mirrorRemovals)
+
+        val pushed = setInLibrary(plan.addToServer.mapNotNull { current[it] }, inLibrary = true)
+        val removed = setInLibrary(
+            plan.removeFromServer.mapNotNull { key -> appManga(key)?.let { Entry(it, emptySet(), 0) } },
+            inLibrary = false,
+        )
+        val appCategories = if (plan.addToApp.isEmpty()) emptyMap() else globalAppGraph.getCategories.await().associate { it.name to it.id }
+        for (key in plan.addToApp) {
+            val entry = server[key] ?: continue
+            val manga = globalAppGraph.networkToLocalManga(
+                Manga.create().copy(
+                    source = key.sourceId,
+                    url = key.url,
+                    ogTitle = entry.title,
+                    ogThumbnailUrl = entry.thumbnailUrl,
+                    initialized = false,
+                ),
+                updateInfo = false,
+            )
+            pulledFromServer += key
+            globalAppGraph.updateManga.awaitUpdateFavorite(manga.id, true)
+            val categoryIds = entry.categories.mapNotNull { appCategories[it] }
+            if (categoryIds.isNotEmpty()) globalAppGraph.setMangaCategories.await(manga.id, categoryIds)
+        }
+        for (key in plan.removeFromApp) {
+            val manga = current[key]?.manga ?: continue
+            globalAppGraph.updateManga.awaitUpdateFavorite(manga.id, false)
+        }
+        AkatsukiPreferences.setLibraryBaseline(
+            settledBaseline(plan, pushed, removed).plus(stored.orEmpty().filter { it.sourceId !in ids })
+                .map { it.encode() }.toSet(),
+        )
+        if (plan.addToServer.size + plan.removeFromServer.size + plan.addToApp.size + plan.removeFromApp.size > 0) {
+            logcat {
+                "Akatsuki: library sync - to server +${plan.addToServer.size} -${plan.removeFromServer.size}, " +
+                    "from server +${plan.addToApp.size} -${plan.removeFromApp.size}"
+            }
+        }
+    }
+
+    private suspend fun appManga(key: Key): Manga? = globalAppGraph.getMangaByUrlAndSourceId.await(key.url, key.sourceId)
+
+    private const val LIBRARY_PAGE = 1000
+
     private fun LibraryManga.toEntry(names: Map<Long, String>): Pair<Key, Entry> =
         Key(manga.source, manga.url) to Entry(
             manga = manga,
@@ -264,9 +452,11 @@ object AkatsukiLibrarySync {
 
     private fun ids(list: List<Int>) = JsonArray(list.map { JsonPrimitive(it) })
 
-    private suspend fun setInLibrary(entries: List<Entry>, inLibrary: Boolean) {
-        if (entries.isEmpty()) return
-        val ids = entries.mapNotNull { serverId(it.manga) }
+    /** Returns the keys of the [entries] the server knows (the ones it changed). */
+    private suspend fun setInLibrary(entries: List<Entry>, inLibrary: Boolean): Set<Key> {
+        if (entries.isEmpty()) return emptySet()
+        val resolved = entries.mapNotNull { entry -> serverId(entry.manga)?.let { entry.manga.key() to it } }
+        val ids = resolved.map { it.second }
         ids.chunked(100).forEach { chunk ->
             AkatsukiClient.query(
                 """
@@ -280,6 +470,7 @@ object AkatsukiLibrarySync {
                 },
             )
         }
+        return resolved.map { it.first }.toSet()
     }
 
     // ------------------------------------------------------------ categories

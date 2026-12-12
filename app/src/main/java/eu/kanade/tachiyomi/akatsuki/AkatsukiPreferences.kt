@@ -22,6 +22,8 @@ object AkatsukiPreferences {
     const val KEY_REFRESH_TOKEN = "akatsuki_refresh_token"
     const val KEY_CACHED_SOURCES = "akatsuki_cached_sources"
     const val KEY_PENDING_READ_PUSH = "akatsuki_pending_read_push"
+    const val KEY_LIBRARY_BASELINE = "akatsuki_library_baseline"
+    const val KEY_LIBRARY_BASELINE_SERVER = "akatsuki_library_baseline_server"
 
     val prefs: SharedPreferences by lazy { sourcePreferences("source_$AKATSUKI_SERVER_SOURCE_ID") }
 
@@ -84,6 +86,22 @@ object AkatsukiPreferences {
     @Synchronized
     fun removePendingReadPush(id: Long) {
         prefs.edit { putStringSet(KEY_PENDING_READ_PUSH, (pendingReadPush - id).map { it.toString() }.toSet()) }
+    }
+
+    /**
+     * The server-source library entries ("sourceId<TAB>url") the app and the server both had at the last library
+     * sync, for [serverUrl]; null when there was none for this server yet. It tells an entry added on one side from
+     * one removed on the other.
+     */
+    val libraryBaseline: Set<String>?
+        get() = prefs.getStringSet(KEY_LIBRARY_BASELINE, null)
+            ?.takeIf { prefs.getString(KEY_LIBRARY_BASELINE_SERVER, null) == serverUrl }
+
+    fun setLibraryBaseline(entries: Set<String>) {
+        prefs.edit {
+            putStringSet(KEY_LIBRARY_BASELINE, entries)
+            putString(KEY_LIBRARY_BASELINE_SERVER, serverUrl)
+        }
     }
 
     fun clearTokens() {

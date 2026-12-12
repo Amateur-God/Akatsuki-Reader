@@ -143,6 +143,22 @@ object AkatsukiServerSource : HttpSource(), ConfigurableSource, UnmeteredSource 
 
     // ------------------------------------------------------------ settings
 
+    /**
+     * Points the app's SyncYomi sync at this server: the server hosts SyncYomi's API at /api/sync with its own API key.
+     */
+    private suspend fun setUpServerSync() {
+        val key = AkatsukiClient
+            .query("{ akatsukiSyncHost { apiKey } }")["akatsukiSyncHost"]
+            ?.jsonObject?.get("apiKey")?.jsonPrimitive?.contentOrNull
+            ?: error("this server has no sync yet; update it")
+        val sync = mihon.app.di.globalAppGraph.syncPreferences
+        val host = AkatsukiPreferences.serverUrl.trimEnd('/')
+        if (sync.clientHost().get() != host) sync.lastSyncEtag().set("")
+        sync.clientHost().set(host)
+        sync.clientAPIKey().set(key)
+        sync.syncService().set(eu.kanade.tachiyomi.data.sync.SyncManager.SyncService.SYNCYOMI.value)
+    }
+
     override fun setupPreferenceScreen(screen: PreferenceScreen) {
         val context = screen.context
 
@@ -227,6 +243,29 @@ object AkatsukiServerSource : HttpSource(), ConfigurableSource, UnmeteredSource 
                         "$result · ${AkatsukiSources.sources.value.size} sources"
                     } catch (e: Exception) {
                         "Connection failed: ${e.message}"
+                    }
+                    withContext(Dispatchers.Main) {
+                        summary = message
+                        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                    }
+                }
+                true
+            }
+            screen.addPreference(this)
+        }
+
+        Preference(context).apply {
+            title = "Sync this library through the server"
+            summary = "Keeps library, categories and reading progress the same on every device set up this way " +
+                "(SyncYomi sync, hosted by the server)"
+            setOnPreferenceClickListener {
+                scope.launch {
+                    val message = try {
+                        setUpServerSync()
+                        eu.kanade.tachiyomi.data.sync.SyncDataJob.startNow(context, manual = true)
+                        "Sync set up with the server and started. Do the same on your other devices."
+                    } catch (e: Exception) {
+                        "Could not set up sync: ${e.message}"
                     }
                     withContext(Dispatchers.Main) {
                         summary = message

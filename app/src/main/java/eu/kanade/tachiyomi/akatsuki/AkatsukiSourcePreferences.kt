@@ -73,14 +73,17 @@ object AkatsukiSourcePreferences {
             val pref: Preference = when (obj.str("__typename")) {
                 "SwitchPreference" -> SwitchPreferenceCompat(context).apply {
                     isChecked = obj.bool("boolValue") ?: obj.bool("boolDefault") ?: false
+                    setDefaultValue(isChecked)
                     onChange { value -> send(serverSourceId, position) { put("switchState", value as Boolean) } }
                 }
                 "CheckBoxPreference" -> CheckBoxPreference(context).apply {
                     isChecked = obj.bool("boolValue") ?: obj.bool("boolDefault") ?: false
+                    setDefaultValue(isChecked)
                     onChange { value -> send(serverSourceId, position) { put("checkBoxState", value as Boolean) } }
                 }
                 "EditTextPreference" -> EditTextPreference(context).apply {
                     text = obj.str("stringValue") ?: obj.str("text") ?: obj.str("stringDefault")
+                    setDefaultValue(text)
                     dialogTitle = obj.str("dialogTitle")
                     dialogMessage = obj.str("dialogMessage")
                     onChange { value -> send(serverSourceId, position) { put("editTextState", value as String) } }
@@ -89,12 +92,14 @@ object AkatsukiSourcePreferences {
                     entries = obj.strings("entries").orEmpty().toTypedArray()
                     entryValues = obj.strings("entryValues").orEmpty().toTypedArray()
                     value = obj.str("stringValue") ?: obj.str("stringDefault")
+                    setDefaultValue(value)
                     onChange { value -> send(serverSourceId, position) { put("listState", value as String) } }
                 }
                 "MultiSelectListPreference" -> MultiSelectListPreference(context).apply {
                     entries = obj.strings("entries").orEmpty().toTypedArray()
                     entryValues = obj.strings("entryValues").orEmpty().toTypedArray()
                     values = (obj.strings("listValue") ?: obj.strings("listDefault")).orEmpty().toSet()
+                    setDefaultValue(values)
                     dialogTitle = obj.str("dialogTitle")
                     onChange { value ->
                         @Suppress("UNCHECKED_CAST")
@@ -106,6 +111,9 @@ object AkatsukiSourcePreferences {
                 }
                 else -> return@forEachIndexed
             }
+            // The settings screen has a preference data store, so attaching a preference resets it to its default
+            // value: the server's value is that default, or switches show off, lists blank and a multi-select with no
+            // default crashes on a null set
             pref.apply {
                 key = "akatsuki_${serverSourceId}_${obj.str("key") ?: position}"
                 isPersistent = false

@@ -1,14 +1,14 @@
-# Akatsuki Reader — Brand Kit
+# Akatsuki Reader — Brand Kit (Concept 2: Sunrise Spine)
 
 ## Overview
-Akatsuki Reader combines deep OLED-friendly obsidian dark surfaces with high-contrast crimson eclipse accents inspired by midnight cyberpunk aesthetics.
+Akatsuki Reader adapts the AkatsukiOS crimson eclipse and horizon needle flare into the **Sunrise Spine** emblem—an upper dawn arch whose ends flare cleanly into a sharp horizon line directly above an open manga/novel volume.
 
 ## Package Contents
 - `logos/`
-  - `akatsuki-logo.svg` — Scalable vector icon with crimson glow filter
-  - `akatsuki-logo-transparent.png` — `1024x1024` transparent PNG mark for overlays and README headers
-  - `akatsuki-logo-glow.jpg` — High-contrast glowing emblem on black
-  - `akatsuki-logo-flat.jpg` — Clean flat vector-style emblem on black
+  - `akatsuki-reader-logo.svg` — Scalable vector emblem
+  - `akatsuki-reader-logo-transparent.png` — `1024x1024` transparent PNG mark
+  - `akatsuki-reader-logo-glow.png` — Luminous crimson mark on obsidian `#09090B`
+  - `akatsuki-reader-logo-flat.png` — Flat vector-style mark on pure black `#000000`
 - `icons/`
   - `akatsuki-reader.ico` — Multi-resolution Windows desktop icon (`16px`–`256px`)
   - `app-icon-squircle-1024.png` — Master `1024x1024` transparent-corner squircle launcher icon
@@ -16,18 +16,7 @@ Akatsuki Reader combines deep OLED-friendly obsidian dark surfaces with high-con
 - `banners/`
   - `github-social-banner.png` — `1280x640` (`2:1`) repository social preview & README hero banner
 - `wallpapers/`
-  - `wallpaper-01.jpg` & `wallpaper-02.jpg` — Official promotional & splash-screen artwork
+  - `wallpaper-01.jpg` & `wallpaper-02.jpg` — Promotional & splash-screen artwork (from the first brand kit)
 - `theme/`
-  - `tokens.json` — Design tokens for app theming (Material / Compose / Web)
+  - `tokens.json` — Design tokens for app theming
   - `akatsuki-theme.css` — Ready-to-use CSS custom properties
-
-## Color Palette
-| Token | Hex | Usage |
-| :--- | :--- | :--- |
-| **Obsidian Black** | `#09090B` | Primary OLED background |
-| **Midnight Surface** | `#121216` | Navigation bars, drawers, reader chrome |
-| **Elevated Card** | `#1A1A20` | Manga/novel cards, modals, menus |
-| **Akatsuki Crimson** | `#FF1018` | Primary brand mark, active tabs, progress bars |
-| **Crimson Glow** | `#D90429` | Hover states, subtle radial highlights |
-| **Text Primary** | `#F4F4F5` | Titles, primary UI labels |
-| **Text Secondary** | `#A1A1AA` | Metadata, chapter counts, subtitles |

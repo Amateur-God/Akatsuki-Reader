@@ -188,4 +188,15 @@ class AkatsukiLibraryReconcileTest {
             ),
         ).shouldBeEmpty()
     }
+
+    @Test
+    fun `a copy the user already filed in a category is still repaired`() {
+        repairPairs(
+            listOf(
+                // the copy, moved out of Default by hand but never read
+                Candidate(1, "Series", onServerSource = true, empty = false, noHistory = true),
+                Candidate(2, "Series", onServerSource = false, empty = false, inLibrary = false, lastRead = 500),
+            ),
+        ) shouldBe listOf(2L to 1L)
+    }
 }

@@ -25,6 +25,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import mihon.app.di.globalAppGraph
+import mihon.domain.migration.models.MigrationFlag
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.library.model.LibraryManga
 import tachiyomi.domain.manga.model.Manga
@@ -326,6 +327,8 @@ object AkatsukiLibrarySync {
         val inLibrary: Boolean = true,
         /** When it was last read, in epoch milliseconds; 0 for never. */
         val lastRead: Long = 0,
+        /** No reading history (it may have a category: the user can file a copy before it is repaired). */
+        val noHistory: Boolean = empty,
     )
 
     /**
@@ -348,7 +351,7 @@ object AkatsukiLibrarySync {
             .filterKeys { it.isNotEmpty() }
             .values
             .mapNotNull { group ->
-                val copy = group.singleOrNull { it.inLibrary && it.onServerSource && it.empty && it.addedAt >= since }
+                val copy = group.singleOrNull { it.inLibrary && it.onServerSource && it.noHistory && it.addedAt >= since }
                     ?: return@mapNotNull null
                 val others = group.filter { it !== copy && !it.empty }
                 val inLibrary = others.filter { it.inLibrary }
@@ -376,6 +379,7 @@ object AkatsukiLibrarySync {
                 empty = it.lastRead == 0L && it.categories.all { category -> category == 0L },
                 addedAt = it.manga.dateAdded,
                 lastRead = it.lastRead,
+                noHistory = it.lastRead == 0L,
             )
         }
         val inLibrary = library.mapTo(HashSet()) { it.id }
@@ -395,8 +399,10 @@ object AkatsukiLibrarySync {
     }
 
     /** Moves [from] onto [to] with the app's migration: chapters read, history, categories and the rest go along. */
-    private suspend fun merge(from: Manga, to: Manga): Boolean = try {
-        globalAppGraph.migrateMangaUseCase(from, to, replace = true, presetFlags = AkatsukiLibraryMove.flags)
+    private suspend fun merge(from: Manga, to: Manga, keepCategories: Boolean = false): Boolean = try {
+        // categories the user already gave [to] stay; the old entry's would replace them
+        val flags = if (keepCategories) AkatsukiLibraryMove.flags - MigrationFlag.CATEGORY else AkatsukiLibraryMove.flags
+        globalAppGraph.migrateMangaUseCase(from, to, replace = true, presetFlags = flags)
         // the migration can end without the target in the library; the caller then adds it as it is
         val ok = globalAppGraph.getManga.await(to.id)?.favorite == true
         // the moved reads go on to the server
@@ -416,12 +422,14 @@ object AkatsukiLibrarySync {
     private suspend fun repairDuplicates(ids: Set<Long>) {
         if (AkatsukiPreferences.duplicateRepairDone) return
         // only copies the first two-way sync can have made: it shipped in v2.0.7.3
-        val pairs = repairPairs(candidates(ids), since = TWO_WAY_SYNC_RELEASED)
+        val candidates = candidates(ids)
+        val pairs = repairPairs(candidates, since = TWO_WAY_SYNC_RELEASED)
+        val filed = candidates.filter { it.inLibrary && !it.empty }.mapTo(HashSet()) { it.id }
         var merged = 0
         for ((fromId, toId) in pairs) {
             val from = globalAppGraph.getManga.await(fromId) ?: continue
             val to = globalAppGraph.getManga.await(toId) ?: continue
-            if (merge(from, to)) merged++
+            if (merge(from, to, keepCategories = toId in filed)) merged++
         }
         if (pairs.isNotEmpty()) logcat { "Akatsuki: merged $merged of ${pairs.size} duplicate library entries" }
         // an offline server fails the merges; try again next time rather than give up

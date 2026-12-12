@@ -1,0 +1,17 @@
+:root {
+  /* Core Backgrounds */
+  --akatsuki-bg-primary: #09090B;
+  --akatsuki-bg-surface: #121216;
+  --akatsuki-bg-elevated: #1A1A20;
+
+  /* Brand Accents */
+  --akatsuki-crimson: #FF1018;
+  --akatsuki-crimson-hover: #E00B12;
+  --akatsuki-crimson-glow: rgba(255, 16, 24, 0.35);
+  --akatsuki-crimson-subtle: rgba(255, 16, 24, 0.12);
+
+  /* Text & Borders */
+  --akatsuki-text-primary: #F4F4F5;
+  --akatsuki-text-secondary: #A1A1AA;
+  --akatsuki-border: #27272A;
+}

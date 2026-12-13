@@ -2,10 +2,14 @@ package eu.kanade.domain.chapter.interactor
 
 import eu.kanade.domain.download.interactor.DeleteDownload
 import eu.kanade.domain.manga.interactor.CompleteRereadIfNeeded
+import eu.kanade.tachiyomi.ui.reader.setting.NovelTypographyPreferences
+import eu.kanade.tachiyomi.ui.reader.viewer.novel.NovelProgress
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -38,6 +42,7 @@ class SetReadStatusTest {
     private val chapterRepository: ChapterRepository = mockk()
     private val getMergedChaptersByMangaId: GetMergedChaptersByMangaId = mockk(relaxed = true)
     private val completeRereadIfNeeded: CompleteRereadIfNeeded = mockk(relaxed = true)
+    private val novelPreferences: NovelTypographyPreferences = mockk(relaxed = true)
 
     private val interactor = SetReadStatus(
         downloadPreferences,
@@ -46,13 +51,15 @@ class SetReadStatusTest {
         chapterRepository,
         getMergedChaptersByMangaId,
         completeRereadIfNeeded,
+        novelPreferences,
     )
 
-    private fun chapter(id: Long, read: Boolean = false, lastPageRead: Long = 0) = Chapter.create().copy(
+    private fun chapter(id: Long, read: Boolean = false, lastPageRead: Long = 0, url: String = "") = Chapter.create().copy(
         id = id,
         mangaId = 10L,
         read = read,
         lastPageRead = lastPageRead,
+        url = url,
     )
 
     private fun givenChapters(vararg chapters: Chapter) {
@@ -134,5 +141,38 @@ class SetReadStatusTest {
                 ),
             )
         }
+    }
+
+    @Test
+    fun `marking unread also forgets the novel readers position`() = runTest {
+        // The novel reader keeps its position in a private preference beside the database, so
+        // the last_page_read reset alone left a book reopening where it was left (#175).
+        val position = NovelProgress.Position(documentIndex = 3, characterOffset = 1200, characterLength = 5000)
+        every { novelPreferences.position("book.epub") } returns position
+        val touched = chapter(8L, read = true, lastPageRead = 12, url = "book.epub")
+        givenChapters(touched)
+
+        interactor.await(read = false, chapters = arrayOf(touched)) shouldBe SetReadStatus.Result.Success
+
+        verify(exactly = 1) { novelPreferences.clearPosition("book.epub") }
+    }
+
+    @Test
+    fun `marking unread writes no position entry it does not have`() = runTest {
+        every { novelPreferences.position(any()) } returns null
+        val touched = chapter(9L, read = true, lastPageRead = 2)
+
+        interactor.await(read = false, chapters = arrayOf(touched)) shouldBe SetReadStatus.Result.Success
+
+        verify(exactly = 0) { novelPreferences.clearPosition(any()) }
+    }
+
+    @Test
+    fun `marking read keeps the novel readers position`() = runTest {
+        val read = chapter(10L, read = false, lastPageRead = 9)
+
+        interactor.await(read = true, chapters = arrayOf(read)) shouldBe SetReadStatus.Result.Success
+
+        verify(exactly = 0) { novelPreferences.clearPosition(any()) }
     }
 }

@@ -207,7 +207,7 @@ class DomainModule : InjektModule {
         addFactory { GetChapterByUrlAndMangaId(get()) }
         addFactory { UpdateChapter(get()) }
         // KMK -->
-        addFactory { SetReadStatus(get(), get(), get(), get(), get(), get()) }
+        addFactory { SetReadStatus(get(), get(), get(), get(), get(), get(), get()) }
         // KMK <--
         addFactory { NeedsChapterUpdate() }
         // SY --> ChapterTombstones is Metro-bound; Injekt path gets a no-op.

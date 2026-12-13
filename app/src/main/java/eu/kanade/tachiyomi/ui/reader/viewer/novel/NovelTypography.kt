@@ -191,6 +191,19 @@ data class NovelTypography(
      * The resolved palette is [effectiveBackgroundColor]; see [NovelTypographyCss.resolvePalette].
      */
     val forceDark: Boolean? = null,
+
+    /**
+     * Let the book style its own flow: its colours, per-element sizes, margins and class rules
+     * survive instead of being flattened by the reader's `!important` ladder.
+     *
+     * A plain switch rather than a tri-state: the ladder's default is "the reader decides", and
+     * this is the explicit opt-out of it. The page frame (base text size, background, margins,
+     * image clamp) stays the reader's, because a book stylesheet is not expressing it; force dark
+     * keeps the ladder because there the palette itself is the feature. A non-blank custom CSS
+     * sheet already implies the same yielding, so this changes nothing while one is active.
+     * See [NovelTypographyCss.stylesheet].
+     */
+    val followPublisherCss: Boolean = false,
 ) {
     /**
      * The text size actually used for layout: [fontSizePt] scaled by [fontScale].

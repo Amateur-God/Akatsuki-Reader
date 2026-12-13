@@ -124,6 +124,12 @@ internal class NovelWebViewer(
 
     override val isVertical: Boolean get() = true
 
+    /**
+     * The loader this viewer was built for. It is bound to one chapter's archive, so the reader
+     * rebuilds the viewer when a switch lands on another chapter's loader.
+     */
+    val chapterLoader: TextPageLoader? get() = loader
+
     override val currentReaderPage: ReaderPage? get() = currentPage
 
     private var chapters: ViewerChapters? = null

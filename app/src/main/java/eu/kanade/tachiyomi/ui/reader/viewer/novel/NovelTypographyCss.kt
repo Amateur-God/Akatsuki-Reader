@@ -90,7 +90,11 @@ object NovelTypographyCss {
         // trying to express. Force dark keeps the full ladder for the same reason it keeps the
         // colour: its neutral already removed the flow's backgrounds and a publisher colour left
         // unopposed there reads as dark-on-dark.
-        val yieldsFlow = customCssActive && !forDark
+        //
+        // The follow-the-book switch asks for the same yielding without a pasted sheet: the book's
+        // own stylesheet is the stylesheet being honoured (issue #176). It is one flag on the
+        // reader's value rather than a second CSS path, so both answers stay the same rules.
+        val yieldsFlow = (customCssActive || t.followPublisherCss) && !forDark
 
         return buildString {
             appendLine("/* komikku reader typography */")

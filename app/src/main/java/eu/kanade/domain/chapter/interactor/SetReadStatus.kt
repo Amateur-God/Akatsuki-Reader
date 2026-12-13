@@ -7,6 +7,7 @@ import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
 import eu.kanade.tachiyomi.ui.library.LibraryViewModel
 import eu.kanade.tachiyomi.ui.manga.MangaViewModel
 import eu.kanade.tachiyomi.ui.reader.ReaderViewModel
+import eu.kanade.tachiyomi.ui.reader.setting.NovelTypographyPreferences
 import eu.kanade.tachiyomi.ui.updates.UpdatesViewModel
 import exh.source.isMergedSourceId
 import logcat.LogPriority
@@ -31,6 +32,7 @@ class SetReadStatus(
     // SY <--
     // KMK -->
     private val completeRereadIfNeeded: CompleteRereadIfNeeded,
+    private val novelTypographyPreferences: NovelTypographyPreferences,
     // KMK <--
 ) {
 
@@ -62,6 +64,17 @@ class SetReadStatus(
         manually: Boolean = true,
         // KMK <--
     ): Result = withNonCancellableContext {
+        // KMK --> Marking unread resets the novel reader's own position store too: it lives in a
+        // private preference beside the database, so the DB reset alone leaves a book reopening
+        // where it was left (issue #175). A chapter with no stored position writes nothing.
+        if (!read) {
+            chapters.forEach { chapter ->
+                if (novelTypographyPreferences.position(chapter.url) != null) {
+                    novelTypographyPreferences.clearPosition(chapter.url)
+                }
+            }
+        }
+        // KMK <--
         val chaptersToUpdate = chapters.filter {
             when (read) {
                 true -> !it.read

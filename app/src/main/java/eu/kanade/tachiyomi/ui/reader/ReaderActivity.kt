@@ -1762,6 +1762,16 @@ class ReaderActivity : BaseActivity() {
         // exist first. updateViewer is a no-op once a viewer is built for the same reading mode,
         // so the chapter-change path costs nothing here.
         updateViewer()
+        // KMK -->
+
+        // KMK --> A novel viewer is bound to the archive of the chapter it was built for, and
+        // the viewer survives chapter changes. Switching to another book (a chapter per file)
+        // read the new pages through the old EPUB's loader and left the previous chapter's text
+        // on screen (issue #173), so the viewer is rebuilt when the loader changes.
+        val novelViewer = viewModel.state.value.viewer as? NovelWebViewer
+        if (novelViewer != null && novelViewer.chapterLoader !== viewerChapters.currChapter.pageLoader) {
+            updateViewer(force = true)
+        }
         // KMK <--
         binding.readerContainer.removeView(loadingIndicator)
         // SY -->

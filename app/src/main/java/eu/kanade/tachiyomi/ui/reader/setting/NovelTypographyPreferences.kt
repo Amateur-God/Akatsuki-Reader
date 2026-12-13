@@ -243,6 +243,13 @@ class NovelTypographyPreferences(private val store: PreferenceStore) {
             NovelTypographySettingKeys.IGNORE_PUBLISHER_CSS.default,
         )
 
+    /** Whether the book's own styling keeps the flow; see [NovelTypography.followPublisherCss]. */
+    val followPublisherCss: Preference<Boolean>
+        get() = store.getBoolean(
+            NovelTypographySettingKeys.FOLLOW_PUBLISHER_CSS.key,
+            NovelTypographySettingKeys.FOLLOW_PUBLISHER_CSS.default,
+        )
+
     // ------------------------------------------------------------ footnotes
 
     /** Whether tapping a note reference opens a popup instead of navigating. */
@@ -465,6 +472,7 @@ class NovelTypographyPreferences(private val store: PreferenceStore) {
         textShadow = textShadow,
         textOutline = textOutline,
         wordSpacing = wordSpacing.get(),
+        followPublisherCss = followPublisherCss.get(),
     ).sanitized()
 
     fun setTypography(value: NovelTypography) {
@@ -493,6 +501,7 @@ class NovelTypographyPreferences(private val store: PreferenceStore) {
         marginRight.set(t.marginRight)
         marginTop.set(t.marginTop)
         marginBottom.set(t.marginBottom)
+        followPublisherCss.set(t.followPublisherCss)
     }
 
     /**
@@ -543,6 +552,7 @@ class NovelTypographyPreferences(private val store: PreferenceStore) {
             paragraphIndentLength.changes().asSignal(),
             customCssEnabled.changes().asSignal(),
             customCss.changes().asSignal(),
+            followPublisherCss.changes().asSignal(),
         )
         // Spread rather than passed as a List: `merge`'s overload set has no `Iterable` + transform
         // form, so a List argument silently binds to the single-argument Iterable overload instead and

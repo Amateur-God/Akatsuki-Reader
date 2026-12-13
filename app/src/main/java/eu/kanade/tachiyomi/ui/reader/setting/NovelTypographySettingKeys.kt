@@ -161,6 +161,15 @@ object NovelTypographySettingKeys {
      */
     val IGNORE_PUBLISHER_CSS = SettingKey("pref_novel_ignore_publisher_css", false)
 
+    /**
+     * Whether the book styles its own flow: its colours, per-element sizes, margins and class
+     * rules keep winning over the reader's ladder instead of being flattened by it.
+     *
+     * Off by default - the reader's typography is the app's reading experience - and the
+     * opposite direction of [IGNORE_PUBLISHER_CSS], which removes the book's rules entirely.
+     */
+    val FOLLOW_PUBLISHER_CSS = SettingKey("pref_novel_follow_publisher_css", false)
+
     // ------------------------------------------------------------ webnovel plain text
 
     /**
@@ -260,6 +269,7 @@ object NovelTypographySettingKeys {
         TTS_RATE,
         PARAGRAPH_INDENT_LENGTH,
         IGNORE_PUBLISHER_CSS,
+        FOLLOW_PUBLISHER_CSS,
         PLAIN_TEXT_CLEANUP,
         PLAIN_TEXT_TRIM_BLANK,
         PLAIN_TEXT_TRIM_SPACES,

@@ -357,6 +357,33 @@ fun main() {
             "{ background-color: transparent !important; }",
     )
 
+    // ---------------- the follow-the-book switch (issue #176) ----------------
+    // The same yielding, asked for without a pasted sheet: the book's own stylesheet is the one
+    // being honoured, so its heading colours, per-class sizes and margins survive.
+    val followed = NovelTypographyCss.stylesheet(NovelTypography(followPublisherCss = true))
+    check(
+        "follow the book drops the element ladder",
+        followed.contains("font-size: var(--kmk-font-size) !important; line-height: var(--kmk-line)"),
+        false,
+    )
+    check(
+        "follow the book drops the paragraph margin pair",
+        followed.contains("margin-bottom: var(--kmk-para) !important"),
+        false,
+    )
+    check(
+        "follow the book keeps the page frame",
+        followed.contains("font-size: var(--kmk-font-size) !important;"),
+        true,
+    )
+    // Force dark keeps its ladder there too: the palette is the feature, and a publisher colour
+    // left unopposed on a classed box reads as dark-on-dark.
+    contains(
+        "force dark keeps the ladder under follow-the-book",
+        NovelTypographyCss.stylesheet(NovelTypography(followPublisherCss = true, forceDark = true)),
+        "color: #ffffff !important; }",
+    )
+
     // ---------------- bundled font table ----------------
     // The picker stores and loads through these values; one wrong suffix and a family silently
     // stops existing. Asserted off-device because the file is pure.

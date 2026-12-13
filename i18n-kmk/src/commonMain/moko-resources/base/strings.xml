@@ -1053,6 +1053,8 @@
   <string name="pref_novel_status_show_when_hidden">Show while menus are hidden</string>
   <!-- KMK: Moon+ Reader port — drop the publisher\'s own stylesheets. -->
     <string name="pref_novel_ignore_publisher_css">Ignore publisher styles</string>
+  <!-- KMK: issue #176 — let the book style its own flow. -->
+    <string name="pref_novel_follow_publisher_css">Use the book\'s own styles</string>
   <!-- KMK: Discord manual token login -->
     <string name="pref_discord_token_login">Log in with token</string>
   <string name="pref_discord_token_login_description">Paste your Discord account token — it is validated against Discord and stored locally on this device. Skipping the WebView login avoids Discord flagging embedded-browser sessions.</string>

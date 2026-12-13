@@ -269,6 +269,12 @@ under the paged view's `overflow: hidden`. Do not replace this with unconditiona
 mode, with the reader's later custom sheet still able to override them deliberately.
 `NovelTypographyCssTest` covers default and custom-CSS emission.
 
+**The reader can hand the flow back to the book.** `novelPrefs.followPublisherCss` (off by default)
+makes the sheet yield exactly as an active custom-CSS sheet does: no ladder, no paragraph margin
+pair, no `!important` on the body's colour, line-height, tracking, alignment or family, while the
+page frame stays. It exists so a book's own heading colours, per-class sizes and margins render as
+designed (issue #176), and force dark still keeps the ladder.
+
 **The base URL is per document, and it is the highest-consequence detail in the folder.** For an EPUB
 it comes from `TextPage.baseHref` through `TextBaseUrlSource`, which maps the spine item to the
 *directory* containing it — not the archive root. With the root as the base, a document at
@@ -419,6 +425,11 @@ bridges: it is already fully visible, and the final short section must not leave
 `shouldPersistReadingPosition` before its threshold and `novelPrefs.setPosition`, so the old document
 and character anchor survive the private session. WebGPU's independent store uses the same guard.
 `NovelIncognitoPositionTest` and `WebGpuIncognitoPolicyTest` pin both sides.
+
+**Marking a chapter unread resets the novel position store too.** `SetReadStatus` clears the
+chapter's stored `NovelProgress.Position` beside the database update: the position lives in a
+private preference, so the `last_page_read` reset alone left a book reopening where it was left
+(issue #175). A chapter with no stored position writes nothing.
 
 **The top progress indicator is whole-entry and read-only.** `NovelWebViewer.bookProgressPercent`
 feeds `NovelBookProgressIndicator` in `ReaderAppBars`, outside the animated controls so it remains
@@ -652,8 +663,15 @@ that can decide from chapter content would otherwise be consulted before there w
 on and decline, and nothing would rebuild it later. `ReaderActivity.setChapters` calls back in.
 
 **The chosen renderer is logged.** `updateViewer` logs which viewer it built and whether the chapter
-was text. A wrong choice is invisible from the UI — the reader opens, the app bar looks right, the
-page is blank — so that line is what makes the next report diagnosable instead of a guessing game.
+was text. A wrong choice is invisible from the UI - the reader opens, the app bar looks right, the
+page is blank - so that line is what makes the next report diagnosable instead of a guessing game.
+
+**The novel viewer is chapter-scoped even though the reader reuses viewers.** `NovelWebViewer` is
+built around one chapter's `TextPageLoader` and its archive resource source, so `setChapters`
+rebuilds it when the incoming chapter's loader is not the one it was built with (issue #173: a
+switch to another book left the previous chapter's text on screen, because the new pages were read
+through the old EPUB's loader). Do not make the loader a settable field to dodge the rebuild: the
+WebView's resource interception is bound to the same archive lease.
 
 **The novel viewer turns chapters itself.** It has no transition page to draw the way the pager and
 webtoon viewers do, so reaching a chapter boundary goes through `ReaderViewModel.goToAdjacentChapter`,

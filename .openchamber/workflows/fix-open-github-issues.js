@@ -13,8 +13,9 @@ const repo = "PineappleTwilight/hyoukan";
 const limit = Math.max(1, Math.min(20, args.maxIssues ?? 5));
 const build = args.runBuild !== false;
 const publishRequested = args.publish !== false;
+const maxVerificationAttempts = 3;
 const cheap = "opencode/muse-ember-1.1-free#low";
-const strong = "nvidia/minimaxai/minimax-m3.1-flash#thinking";
+const strong = "nvidia/stepfun-ai/step-5-preview#high";
 const webgpu = "console-nvidia/moonshotai/kimi-k3.1-pro";
 const schema = {
   type: "object",
@@ -147,7 +148,10 @@ let verification = null;
 const verificationAttempts = [];
 let verificationRound = 0;
 
-while (!verification || verification.overall === "failed") {
+while (
+  (!verification || verification.overall === "failed") &&
+  verificationRound < maxVerificationAttempts
+) {
   verificationRound += 1;
   const previousAttempt = verificationAttempts.length
     ? verificationAttempts[verificationAttempts.length - 1]
@@ -168,7 +172,7 @@ Run applicable offline checks: scripts/kotlinc-check/check.sh <changed Kotlin fi
 Build authorization: ${build ? "AUTHORIZED" : "NOT AUTHORIZED"}.
 ${build ? `Run scripts/bugsanitizer/run.sh --agent. Its complete expected sweep is spotlessApply, spotlessCheck, compileDebugUnitTestKotlin, app:testMtlDebugUnitTest, app:compileNomtlDebugUnitTestKotlin, and app:assembleDebug. If any step fails, diagnose and fix the cause, then rerun the complete sweep from the beginning. Inspect formatting changes and rerun the full sweep after any later edit. Then use mobile MCP to find a running device, install the debug build through the normal Gradle path if needed, and exercise every affected flow. If device exercise exposes a defect, fix it and repeat the checks, build, and device verification. Mobile MCP is authoritative over adb; never reconfigure the emulator. Report exactly anything that cannot be device-verified.` : `Do not invoke Gradle, spotless, assemble, install, or any build. Fix all offline-check and code failures before returning. Explicitly report Gradle, formatting/build, and device verification as unrun.`}
 
-Do not return overall=failed just to report a fixable failure: repair it and verify the repair first. If failures remain when you return, the workflow will start another repair round from your report and the current checkout rather than accepting the failure as final.
+Do not return overall=failed just to report a fixable failure: repair it and verify the repair first. If failures remain when you return, the workflow will start another repair round from your report and the current checkout while attempts remain, up to ${maxVerificationAttempts} total rounds, rather than accepting the failure as final.
 Classify every attempted issue number in issues:
 - fixed: the final change is correct, the requested build is green, and the affected flow was exercised on a running device.
 - offline-only: the final change is correct and checks are green, but device verification was impossible or not done.

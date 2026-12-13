@@ -1,5 +1,8 @@
 import ca.mpreg.webgpuviewer.viewer.PageEntryAnimation
+import ca.mpreg.webgpuviewer.viewer.PageEntryFrame
 import ca.mpreg.webgpuviewer.viewer.PageEntryOrigin
+import ca.mpreg.webgpuviewer.viewer.PageEntryPlacement
+import ca.mpreg.webgpuviewer.viewer.PageEntryRect
 import ca.mpreg.webgpuviewer.viewer.chunkEntryFrame
 import ca.mpreg.webgpuviewer.viewer.pageEntryChunks
 import ca.mpreg.webgpuviewer.viewer.pageEntryDrawsChunks
@@ -7,6 +10,8 @@ import ca.mpreg.webgpuviewer.viewer.pageEntryDurationMs
 import ca.mpreg.webgpuviewer.viewer.pageEntryFrame
 import ca.mpreg.webgpuviewer.viewer.pageEntryInViewport
 import ca.mpreg.webgpuviewer.viewer.pageEntryIsChunked
+import ca.mpreg.webgpuviewer.viewer.pageEntryPieceX
+import ca.mpreg.webgpuviewer.viewer.pageEntryPieceY
 import ca.mpreg.webgpuviewer.viewer.pageEntryProgress
 import kotlin.math.abs
 
@@ -190,6 +195,106 @@ fun main() {
         check(!pageEntryInViewport(Float.NaN, 100f, 0f, 1000f)) { "NaN geometry must not start" }
         check(!pageEntryInViewport(0f, 100f, 1000f, 1000f)) { "an empty viewport must not start" }
         println("ok: the entry clock starts only once the page is in the viewport")
+
+        // The page's own pixels map across the settled rect. Page pixels used to be mapped as if
+        // they were page fractions, which put every piece thousands of pixels off its slot: the
+        // chunked styles drew nothing and the page popped into existence.
+        val place = PageEntryPlacement(
+            left = 100f,
+            top = 200f,
+            width = 1080f,
+            height = 1600f,
+            pageWidth = 1080f,
+            pageHeight = 1600f,
+        )
+        val identity = PageEntryFrame(alpha = 1f)
+        val wholePage = PageEntryRect(0f, 0f, 1f, 1f)
+        check(abs(pageEntryPieceX(place, wholePage, identity, 0f) - 100f) <= 0.001f) {
+            "the page's left edge must land on the settled rect's left edge"
+        }
+        check(abs(pageEntryPieceX(place, wholePage, identity, 1080f) - 1180f) <= 0.001f) {
+            "the page's right edge must land on the settled rect's right edge"
+        }
+        check(abs(pageEntryPieceX(place, wholePage, identity, 540f) - 640f) <= 0.001f) {
+            "the page's middle must land on the settled rect's middle"
+        }
+        check(abs(pageEntryPieceY(place, wholePage, identity, 0f) - 200f) <= 0.001f) {
+            "the page's top edge must land on the settled rect's top edge"
+        }
+        check(abs(pageEntryPieceY(place, wholePage, identity, 1600f) - 1800f) <= 0.001f) {
+            "the page's bottom edge must land on the settled rect's bottom edge"
+        }
+        for (style in chunked) {
+            for (piece in chunks(style)) {
+                val left = pageEntryPieceX(place, piece.bounds, identity, piece.bounds.left * 1080f)
+                val right = pageEntryPieceX(place, piece.bounds, identity, piece.bounds.right * 1080f)
+                val top = pageEntryPieceY(place, piece.bounds, identity, piece.bounds.top * 1600f)
+                val bottom = pageEntryPieceY(place, piece.bounds, identity, piece.bounds.bottom * 1600f)
+                check(left >= 99.9f && right <= 1180.1f && top >= 199.9f && bottom <= 1800.1f) {
+                    "$style piece must land inside the settled rect ($left,$top,$right,$bottom)"
+                }
+            }
+        }
+        println("ok: every piece lands inside the page's settled rect")
+
+        // The crop fills the settled rect: the visible part of the page is what is drawn.
+        val cropped = PageEntryPlacement(
+            left = 0f,
+            top = 0f,
+            width = 1080f,
+            height = 1000f,
+            pageWidth = 1080f,
+            pageHeight = 1600f,
+            visibleLeft = 100f,
+            visibleTop = 200f,
+            visibleWidth = 980f,
+            visibleHeight = 1000f,
+        )
+        check(abs(pageEntryPieceX(cropped, wholePage, identity, 100f)) <= 0.001f) {
+            "the crop's left edge must land on the settled rect's left edge"
+        }
+        check(abs(pageEntryPieceX(cropped, wholePage, identity, 1080f) - 1080f) <= 0.001f) {
+            "the crop's right edge must land on the settled rect's right edge"
+        }
+        check(abs(pageEntryPieceY(cropped, wholePage, identity, 200f)) <= 0.001f) {
+            "the crop's top edge must land on the settled rect's top edge"
+        }
+        check(abs(pageEntryPieceY(cropped, wholePage, identity, 1200f) - 1000f) <= 0.001f) {
+            "the crop's bottom edge must land on the settled rect's bottom edge"
+        }
+        println("ok: the crop fills the settled rect")
+
+        // A piece scales around its own centre and slides by a fraction of the page.
+        val atOrigin = PageEntryPlacement(
+            left = 0f,
+            top = 0f,
+            width = 1080f,
+            height = 1600f,
+            pageWidth = 1080f,
+            pageHeight = 1600f,
+        )
+        val middle = PageEntryRect(0.25f, 0.25f, 0.75f, 0.75f)
+        val shrinking = PageEntryFrame(alpha = 1f, scale = 0.5f)
+        check(abs(pageEntryPieceX(atOrigin, middle, shrinking, 540f) - 540f) <= 0.001f) {
+            "the piece's centre must not move while it scales"
+        }
+        check(abs(pageEntryPieceY(atOrigin, middle, shrinking, 800f) - 800f) <= 0.001f) {
+            "the piece's centre must not move while it scales"
+        }
+        check(abs(pageEntryPieceX(atOrigin, middle, shrinking, 270f) - 405f) <= 0.001f) {
+            "the piece's edge must close in on its centre"
+        }
+        check(abs(pageEntryPieceY(atOrigin, middle, shrinking, 400f) - 600f) <= 0.001f) {
+            "the piece's edge must close in on its centre"
+        }
+        val sliding = PageEntryFrame(alpha = 1f, offsetX = 0.08f, offsetY = 0.06f)
+        check(abs(pageEntryPieceX(atOrigin, wholePage, sliding, 0f) - 0.08f * 1080f) <= 0.001f) {
+            "the piece must slide by a fraction of the page's width"
+        }
+        check(abs(pageEntryPieceY(atOrigin, wholePage, sliding, 0f) - 0.06f * 1600f) <= 0.001f) {
+            "the piece must slide by a fraction of the page's height"
+        }
+        println("ok: a piece scales around its centre and slides by a fraction of the page")
 
         0
     } catch (error: Throwable) {

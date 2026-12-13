@@ -21,6 +21,7 @@ files moved. See .github/scripts/release_notes.py.
 
 ### Fix
 
+- The **Tiles**, **Jigsaw**, **Assembler** and **Masonry** page entry animations now render. Their pieces were placed thousands of pixels away from the page, so nothing was drawn and the page simply appeared instead of animating in.
 - Continuous page entry animations now actually play: a page's animation starts when it scrolls into view, not a tile early while it is still off screen, so pages slide and fade in instead of snapping into place.
 - Waifu2x and Real-CUGAN upscaling no longer turns skin blue. Their red and blue channels were being swapped on the way out, and pages cached in the wrong colours are discarded.
 - Long-strip manga now open in the continuous reader even when no tag mentions it. The reader used to decide between the paged and the continuous viewer from the entry's genres alone, so a series that was never tagged as a webtoon opened page by page, where a page four thousand pixels tall is an unreadable sliver. The page is now measured when it loads, and the reader switches to the strip view when the page turns out to be one.

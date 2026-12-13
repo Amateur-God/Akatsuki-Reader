@@ -291,6 +291,16 @@ publishes immutable snapshots. `DeviceTier`/`MemoryPressure` are shared with `co
   animations don't work, pages zap in". `pageEntryInViewport` (pure, in `PageEntryMotion.kt`) is
   the gate; a started clock still runs to completion so leaving early cannot freeze a page
   mid-entry. `PageEntryChunksHarness` and `PageEntryMotionTest` pin the geometry.
+- **Entries are queued, and their length is a setting.** One page runs its entry clock at a
+  time: pages that scroll in together wait in `PageEntryQueue` (`PageEntryMotion.kt`, bounded at
+  four) in reading order of travel, a waiting page stays hidden until its turn, the read-through
+  page jumps the queue, and a page that leaves the walk or finds no room settles instead of
+  waiting forever. A queued page is not drawn at all - a full-page draw at alpha 0, or every
+  chunk of a chunked style, is pure GPU waste. `pref_page_entry_duration` (percent, default
+  100, clamped 50-200) scales every style's own duration through
+  `pageEntryDurationMs(animation, scale)`; 100% is exactly the old timing.
+  `PageEntryQueueHarness`, `PageEntryQueueTest` and
+  `PageEntryChunksTest.durationScalesWithTheSetting` pin it.
 - Continuous fast and tile-cached pages share `ContinuousPageGeometry` for their vertical bands. Both
   snap the same camera anchor and consume the original `docTop`/`contentHeight`: the old raw-camera
   fast draw disagreed with the snapped tile clip by up to half a pixel on mixed-coverage frames, and

@@ -64,6 +64,10 @@ class WebGpuViewerContinuous(activity: ReaderActivity, val useGap: Boolean = fal
         readerPreferences.pageEntryAnimation().changes()
             .onEach { state.entryAnimation = pageEntryAnimationOf(it) }
             .launchIn(scope)
+        state.entryDurationScale = pageEntryDurationScaleOf(readerPreferences.pageEntryDuration().get())
+        readerPreferences.pageEntryDuration().changes()
+            .onEach { state.entryDurationScale = pageEntryDurationScaleOf(it) }
+            .launchIn(scope)
         // KMK <--
 
         state.onViewport = { readThrough ->

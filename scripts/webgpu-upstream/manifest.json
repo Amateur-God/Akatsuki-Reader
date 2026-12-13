@@ -44,7 +44,7 @@
         "upstream": "app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webgpu/WebGpuViewerContinuous.kt",
         "local": "app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webgpu/upstream/WebGpuViewerContinuous.kt",
         "baseSha256": "7e63494587b86ae91d46c416dcb4c2d2c798b848f6fed0edc21ee50e7ee75ffc",
-        "overlaySha256": "6989448be61a843743027c0d554e2894053332da9af1940a3293c7a36f96598b"
+        "overlaySha256": "7ee3d43e94c4ec96ca54722dc17f5ca834a8a5e9448c07d2056b2a92489e807d"
       },
       {
         "upstream": "app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webgpu/WebGpuViewerSettings.kt",
@@ -202,7 +202,7 @@
         "upstream": "library/src/main/java/ca/mpreg/webgpuviewer/viewer/ImagePage.kt",
         "local": "library/src/main/java/ca/mpreg/webgpuviewer/viewer/ImagePage.kt",
         "baseSha256": "6f0fdb93932e34b9806c9f73308061a7b0fb4d4331c51a9bf966c8730d5c790b",
-        "overlaySha256": "02c59de6a4e82f16a7a45d320f0d7b0bfa91310ea0982520e6df57d786dd548a"
+        "overlaySha256": "66583e845f6b3d40904f5d7fff45f4bb355b3c7658e5d4c4cd9292754b5ab40f"
       },
       {
         "upstream": "library/src/main/java/ca/mpreg/webgpuviewer/viewer/ImageViewer.kt",
@@ -220,7 +220,7 @@
         "upstream": "library/src/main/java/ca/mpreg/webgpuviewer/viewer/ImageViewerContinuousState.kt",
         "local": "library/src/main/java/ca/mpreg/webgpuviewer/viewer/ImageViewerContinuousState.kt",
         "baseSha256": "aa60b05a8c51c9cd944b9651cd925b3fa6718534dc003315cbc4f30d38c3427c",
-        "overlaySha256": "f6062fe4a74a5e0819ece69dff9140bb1ed002b319b95c86cb25e0aa53423bda"
+        "overlaySha256": "53e80d3fdd0a7a9b29e2cac97dedc26549db6ab659629c8bddbd1000dc81e2e6"
       },
       {
         "upstream": "library/src/main/java/ca/mpreg/webgpuviewer/viewer/ImageViewerState.kt",
@@ -270,7 +270,8 @@
       "library/src/test/kotlin/ca/mpreg/webgpuviewer/viewer/HoldUntilFinalPolicyTest.kt",
       "library/src/test/kotlin/ca/mpreg/webgpuviewer/viewer/PageTurnMotionTest.kt",
       "library/src/test/kotlin/ca/mpreg/webgpuviewer/viewer/PageEntryMotionTest.kt",
-      "library/src/test/kotlin/ca/mpreg/webgpuviewer/viewer/PageEntryChunksTest.kt"
+      "library/src/test/kotlin/ca/mpreg/webgpuviewer/viewer/PageEntryChunksTest.kt",
+      "library/src/test/kotlin/ca/mpreg/webgpuviewer/viewer/PageEntryQueueTest.kt"
     ]
   },
   "i18n": {

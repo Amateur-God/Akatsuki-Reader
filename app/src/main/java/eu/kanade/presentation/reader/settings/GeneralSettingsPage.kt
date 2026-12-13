@@ -36,6 +36,8 @@ import eu.kanade.tachiyomi.ui.reader.ChapterCompleteSoundPackManager
 import eu.kanade.tachiyomi.ui.reader.SoundTier
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderSettingsViewModel
+import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.PAGE_ENTRY_DURATION_MAX
+import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.PAGE_ENTRY_DURATION_MIN
 import eu.kanade.tachiyomi.util.system.hasDisplayCutout
 import eu.kanade.tachiyomi.util.system.toast
 import tachiyomi.core.common.preference.toggle
@@ -309,6 +311,21 @@ internal fun GeneralPage(screenModel: ReaderSettingsViewModel) {
             icon = Icons.Outlined.Animation,
             onClick = { showEntryAnimationDialog = true },
         )
+        // KMK --> How long each entry style runs, as a percentage of its own timing.
+        val entryDuration by screenModel.preferences.pageEntryDuration().collectAsState()
+        SliderItem(
+            label = stringResource(KMR.strings.pref_page_entry_duration),
+            value = entryDuration,
+            valueRange = PAGE_ENTRY_DURATION_MIN..PAGE_ENTRY_DURATION_MAX,
+            steps = 14,
+            valueString = stringResource(
+                KMR.strings.pref_page_entry_duration_value,
+                entryDuration,
+            ),
+            onChange = { screenModel.preferences.pageEntryDuration().set(it) },
+            pillColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+        )
+        // KMK <--
         if (showEntryAnimationDialog) {
             val options = listOf(
                 "CONNECTED_TILE" to KMR.strings.pref_page_entry_animation_connected_tile,

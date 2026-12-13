@@ -11,10 +11,12 @@ files moved. See .github/scripts/release_notes.py.
 ### New
 
 - Four new page entry animations for continuous reading: **Tiles**, **Jigsaw**, **Assembler** and **Masonry**. Pick one in Reader settings → General → Page entry animation.
+- Page entry animation duration is now adjustable in Reader settings → General: a slider scales every style's timing from 50% to 200% (100% is the default).
 - Downloaded chapters can be upscaled automatically once they finish downloading, so they read smoothly offline. It is on by default under Settings → Upscaler → **Upscale downloads** (it uses more storage), and the chapter list shows an upward arrow with a progress ring while it runs.
 
 ### Improve
 
+- Continuous page entry animations now run one page at a time: pages that stream in together queue up instead of all animating at once, so the strip reads as a sequence instead of overlapping motion.
 - Page entry animations now mirror their vertical motion when you scroll back up: a page entering from above slides down (and its pieces animate bottom to top) instead of replaying the downward gesture. Horizontal motion keeps its direction.
 - Continuous loading is lighter: settled pages return to the normal whole-page renderer after chunked entry animations, and download progress updates are coalesced instead of forcing a recomposition for every source tick.
 - Continuous reading no longer re-uploads the loading placeholder into the page texture on every frame while it scrolls: the fallback snapshot now refreshes at a bounded rate, and off-screen pages skip their warmup and capture work entirely.

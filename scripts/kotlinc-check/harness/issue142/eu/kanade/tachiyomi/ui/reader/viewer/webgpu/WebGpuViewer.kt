@@ -67,11 +67,17 @@ open class WebGpuViewer(
 
 internal class ReaderPreferencesStub {
     fun pageEntryAnimation() = StringPreferenceStub()
+    fun pageEntryDuration() = IntPreferenceStub()
 }
 
 internal class StringPreferenceStub {
     fun get(): String = "CONNECTED_TILE"
     fun changes(): Flow<String> = flowOf("CONNECTED_TILE")
+}
+
+internal class IntPreferenceStub {
+    fun get(): Int = 100
+    fun changes(): Flow<Int> = flowOf(100)
 }
 
 class TransitionPage(

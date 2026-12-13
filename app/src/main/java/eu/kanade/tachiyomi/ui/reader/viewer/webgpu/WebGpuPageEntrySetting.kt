@@ -18,4 +18,15 @@ internal fun pageEntryAnimationOf(stored: String?): PageEntryAnimation = when (s
     "MASONRY" -> PageEntryAnimation.MASONRY
     else -> PageEntryAnimation.CONNECTED_TILE
 }
+
+/** The entry-duration slider's bounds, in percent of each style's own timing. */
+internal const val PAGE_ENTRY_DURATION_MIN = 50
+internal const val PAGE_ENTRY_DURATION_MAX = 200
+
+/**
+ * The stored percentage as a duration multiplier. A missing, out-of-range or legacy value is
+ * clamped, so 1x remains today's timing and a restored preference can never stall the reader.
+ */
+internal fun pageEntryDurationScaleOf(percent: Int?): Float =
+    ((percent ?: 100).coerceIn(PAGE_ENTRY_DURATION_MIN, PAGE_ENTRY_DURATION_MAX) / 100f)
 // KMK <--

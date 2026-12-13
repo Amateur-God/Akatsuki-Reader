@@ -1268,4 +1268,6 @@
   <string name="pref_page_entry_animation_assembler">Assembler</string>
   <string name="pref_page_entry_animation_masonry">Masonry</string>
   <string name="pref_page_entry_animation_none">None</string>
+  <string name="pref_page_entry_duration">Page entry animation duration</string>
+  <string name="pref_page_entry_duration_value">%1$d%%</string>
 </resources>

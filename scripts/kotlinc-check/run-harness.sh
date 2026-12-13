@@ -528,6 +528,11 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
     if [ "$NAME" = "LibraryUpdateHarness" ] || [ "$NAME" = "SyncWorkHarness" ] || [ "$NAME" = "ContinuousChapterProgressHarness" ]; then
         FEATURE_CP=":$COROUTINES"
     fi
+    # The continuous-window regression drives the real callback-lifetime adapter with coroutines.
+    if [ "$NAME" = "DocumentHarness" ]; then
+        SOURCES+=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/novel/NovelWindowGrowth.kt")
+        FEATURE_CP=":$COROUTINES"
+    fi
     if [ "$NAME" = "NovelPluginHarness" ]; then
         SOURCES+=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/data/novel/NovelPluginCodec.kt")
         SOURCES+=("$REPO_ROOT/source-api/src/commonMain/kotlin/eu/kanade/tachiyomi/source/text/TextPage.kt")

@@ -2066,19 +2066,23 @@ internal class NovelWebViewer(
                 fragmentInline(page)
             }
             // KMK <--
-            webView.evaluateJavascript(
-                NovelContinuous.appendScript(fragment, position, textPage.url, epoch),
-            ) { answer ->
-                // The script answers "false" when it ran against a document that was replaced
-                // underneath it; only a fresh answer may move the window bookkeeping.
-                if (NovelContinuous.isStale(answer)) return@evaluateJavascript
-                windowLast = position
-                trimToWindow()
-                // KMK --> One section further is already being asked for by the probe's
-                // near-bottom pass; warm the one *after* it, so a fast fling through a short
-                // section still arrives pre-read.
-                readAhead(chapters?.currChapter?.pages?.getOrNull(position + 1))
-                // KMK <--
+            runNovelGrowthScript { onComplete ->
+                webView.evaluateJavascript(
+                    NovelContinuous.appendScript(fragment, position, textPage.url, epoch),
+                ) { answer ->
+                    // The script answers "false" when it ran against a document that was replaced
+                    // underneath it; only a fresh answer may move the window bookkeeping.
+                    if (!NovelContinuous.isStale(answer)) {
+                        windowLast = position
+                        trimToWindow()
+                        // KMK --> One section further is already being asked for by the probe's
+                        // near-bottom pass; warm the one *after* it, so a fast fling through a short
+                        // section still arrives pre-read.
+                        readAhead(chapters?.currChapter?.pages?.getOrNull(position + 1))
+                        // KMK <--
+                    }
+                    onComplete()
+                }
             }
         }
     }
@@ -2109,12 +2113,16 @@ internal class NovelWebViewer(
                 fragmentInline(page)
             }
             // KMK <--
-            webView.evaluateJavascript(
-                NovelContinuous.prependScript(fragment, position, textPage.url, epoch),
-            ) { answer ->
-                if (NovelContinuous.isStale(answer)) return@evaluateJavascript
-                windowFirst = position
-                trimToWindow()
+            runNovelGrowthScript { onComplete ->
+                webView.evaluateJavascript(
+                    NovelContinuous.prependScript(fragment, position, textPage.url, epoch),
+                ) { answer ->
+                    if (!NovelContinuous.isStale(answer)) {
+                        windowFirst = position
+                        trimToWindow()
+                    }
+                    onComplete()
+                }
             }
         }
     }

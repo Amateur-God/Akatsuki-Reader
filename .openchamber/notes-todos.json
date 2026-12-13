@@ -1,5 +1,12 @@
 {
   "version": 1,
   "notes": [],
-  "todos": []
+  "todos": [
+    {
+      "id": "b611e5f5-2720-404e-b80a-942c09cc4e28",
+      "text": "Verify GitHub issue #177 on a real Android device: install a bsan debug build, open a multi-section EPUB in continuous novel mode, fling through several section boundaries in both directions, and confirm no section repeats. Local red/green regression checks, all 86 offline harnesses, and the full bsan sweep are green; no local device was available.",
+      "completed": false,
+      "createdAt": 1797130474463
+    }
+  ]
 }

@@ -14,6 +14,7 @@ import eu.kanade.tachiyomi.ui.reader.viewer.novel.NovelReaderTheme
 import eu.kanade.tachiyomi.ui.reader.viewer.novel.NovelScrollBridge
 import eu.kanade.tachiyomi.ui.reader.viewer.novel.NovelTypography
 import eu.kanade.tachiyomi.ui.reader.viewer.novel.NovelTypographyCss
+import eu.kanade.tachiyomi.ui.reader.viewer.novel.runNovelGrowthScript
 import mihon.core.archive.EpubArchiveUrls
 import mihon.core.archive.EpubDoctype
 import mihon.core.archive.EpubMimeSniff
@@ -24,6 +25,11 @@ import mihon.core.archive.plainTextOf
 import mihon.core.archive.stripImages
 import tachiyomi.source.local.io.LocalBookFolder
 import java.io.ByteArrayInputStream
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 
 private var failures = 0
 
@@ -63,6 +69,53 @@ private val REAL_SPINE_ITEM = """
 
 /** The document sits in `OEBPS/Text`, so `../style/main.css` has to resolve to `OEBPS/style/main.css`. */
 private const val BASE = "https://book.internal/OEBPS/Text/"
+
+/** Models two probes arriving after a growth script was queued but before its callback ran. */
+private fun checkGrowthRace(forward: Boolean) = runBlocking {
+    val scope = this
+    val direction = if (forward) "append" else "prepend"
+    val dom = mutableListOf(1)
+    val pending = mutableListOf<Pair<Int, () -> Unit>>()
+    var first = 1
+    var last = 1
+    var growthJob: Job? = null
+
+    fun growWindow() {
+        if (growthJob?.isActive == true) return
+        val position = if (forward) last + 1 else first - 1
+        growthJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            runNovelGrowthScript { onComplete ->
+                pending.add(
+                    position to {
+                        if (forward) {
+                            last = position
+                            dom.add(position)
+                        } else {
+                            first = position
+                            dom.add(0, position)
+                        }
+                        onComplete()
+                    },
+                )
+            }
+        }
+    }
+
+    growWindow()
+    growWindow()
+
+    val expectedPosition = if (forward) 2 else 0
+    check("$direction probe queues one section", pending.map { it.first }, listOf(expectedPosition))
+
+    pending.forEach { it.second() }
+    yield()
+
+    check(
+        "$direction callbacks leave strictly ordered unique segments",
+        dom,
+        if (forward) listOf(1, 2) else listOf(0, 1),
+    )
+}
 
 fun main() {
     val t = NovelTypography.DEFAULT
@@ -425,6 +478,11 @@ fun main() {
     checkTrue("a stale answer survives surrounding whitespace", NovelContinuous.isStale("\nfalse\n"))
     checkTrue("a fresh append answer is kept", !NovelContinuous.isStale("true"))
     checkTrue("no answer is kept", !NovelContinuous.isStale(null))
+
+    // The host's growth job must remain active until the asynchronous WebView callback lands.
+    // Otherwise a second probe chooses the same boundary and the reader walks the section twice.
+    checkGrowthRace(forward = true)
+    checkGrowthRace(forward = false)
 
     // ---------------- inlining: the book's resources travel inside the document ----------------
     // A fetcher that knows the archive: plate.jpg and main.css resolve (the css in turn names

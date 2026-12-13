@@ -163,6 +163,7 @@ The reader's preferences are layered on as an injected stylesheet; the document 
 | `NovelDocument.kt` | Turns one spine item's XHTML into a document the engine can be handed |
 | `NovelPageLayout.kt` | The book as discrete pages: the column CSS, the `KmkPaged` bridge script, and the pure parsers for its replies. Pure |
 | `NovelContinuous.kt` | The book as one continuous scroll: segment markers, the probe, append/prepend/trim/seek scripts. Pure strings |
+| `NovelWindowGrowth.kt` | Holds the growth coroutine open until the asynchronous WebView callback finishes its window bookkeeping. Pure coroutines |
 | `NovelInline.kt` | Rewrites a document's images and stylesheets into `data:` URIs. Pure |
 | `NovelBaseUrl.kt` | Absolute HTTP(S) `TextPage.baseHref` handling for webnovels/plugins; EPUB sources keep their own mapping. Pure |
 | `NovelMarkup.kt` | Render-time plain-text/image transforms and their inline-cache identity. Pure; this is where Show images is applied in both directions |
@@ -603,6 +604,8 @@ and each script refuses to run against a different one, answering `false` — wh
 with `NovelContinuous.isStale` and drops, instead of moving `windowFirst`/`windowLast` of a window
 that just ended, or worse, letting a stale *prepend* scroll the reader with its own compensation. The
 render also cancels the window job in flight, for everything that has not left yet.
+
+**Queueing a growth script is not completing it.** `evaluateJavascript` returns before its callback, so a growth coroutine that ends after queueing leaves `windowJob.isActive` false while the DOM mutation is still pending. A second near-edge probe then selects the same `windowLast + 1` / `windowFirst - 1` and repeats the section (issue #177). `runNovelGrowthScript` keeps that job suspended until the callback has finished the window bookkeeping and called `onComplete`; append and prepend both go through it. `DocumentHarness` and `NovelContinuousGrowthTest` drive two probes across that pending-callback gap and assert strictly ordered, duplicate-free segment indexes.
 
 **A contents entry for another chapter is shown, not dropped.** A whole-book contents points at files
 the open chapter never loaded. Those rows render disabled (`NovelTocEntry.reachable`) so the structure

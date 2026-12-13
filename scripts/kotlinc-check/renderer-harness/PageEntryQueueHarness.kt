@@ -1,11 +1,13 @@
 import ca.mpreg.webgpuviewer.viewer.PageEntryAnimation
 import ca.mpreg.webgpuviewer.viewer.PageEntryQueue
 import ca.mpreg.webgpuviewer.viewer.pageEntryDurationMs
+import ca.mpreg.webgpuviewer.viewer.pageEntryStaggerNanos
 
 /**
- * Executes the real page-entry queue and duration scaling: pages wait in admission order, one
- * entry runs at a time, the page being read jumps ahead, the queue is bounded, and a page that
- * left the render walk is dropped. The duration scale is the setting's own timing rule.
+ * Executes the real page-entry queue and timing rules: pages wait in admission order, starts are
+ * staggered into the previous entry rather than serialized, the page being read jumps ahead, the
+ * queue is bounded, and a page that left the render walk is dropped. The duration scale is the
+ * setting's own timing rule.
  */
 fun main() {
     val status = try {
@@ -69,6 +71,15 @@ fun main() {
             check(pageEntryDurationMs(style, Float.NaN) == base) { "$style: a bad scale keeps the timing" }
         }
         println("ok: the duration scale multiplies each style's own timing")
+
+        for (style in PageEntryAnimation.entries) {
+            val duration = pageEntryDurationMs(style, 1f)
+            check(pageEntryStaggerNanos(duration) == duration * 500_000L) {
+                "$style: the next entry starts halfway into the previous one"
+            }
+        }
+        check(pageEntryStaggerNanos(0) > 0L) { "a degenerate duration still leaves a gap" }
+        println("ok: entry starts are staggered rather than serialized")
 
         0
     } catch (error: Throwable) {

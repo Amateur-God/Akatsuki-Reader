@@ -291,16 +291,26 @@ publishes immutable snapshots. `DeviceTier`/`MemoryPressure` are shared with `co
   animations don't work, pages zap in". `pageEntryInViewport` (pure, in `PageEntryMotion.kt`) is
   the gate; a started clock still runs to completion so leaving early cannot freeze a page
   mid-entry. `PageEntryChunksHarness` and `PageEntryMotionTest` pin the geometry.
-- **Entries are queued, and their length is a setting.** One page runs its entry clock at a
-  time: pages that scroll in together wait in `PageEntryQueue` (`PageEntryMotion.kt`, bounded at
-  four) in reading order of travel, a waiting page stays hidden until its turn, the read-through
-  page jumps the queue, and a page that leaves the walk or finds no room settles instead of
-  waiting forever. A queued page is not drawn at all - a full-page draw at alpha 0, or every
-  chunk of a chunked style, is pure GPU waste. `pref_page_entry_duration` (percent, default
-  100, clamped 50-200) scales every style's own duration through
-  `pageEntryDurationMs(animation, scale)`; 100% is exactly the old timing.
-  `PageEntryQueueHarness`, `PageEntryQueueTest` and
-  `PageEntryChunksTest.durationScalesWithTheSetting` pin it.
+- **Entries are queued and staggered, and their length is a setting.** Pages that scroll in
+  together wait in `PageEntryQueue` (`PageEntryMotion.kt`, bounded at four) in reading order of
+  travel, a waiting page stays hidden until its turn, the read-through page jumps the queue, and
+  a page that leaves the walk or finds no room settles instead of waiting forever. The next
+  queued page starts `pageEntryStaggerNanos` (half the entry duration) into the previous one,
+  not after it finishes: by then the previous page has spent ~87% of its motion, so the seam
+  stays readable while a burst of pages runs as an overlapping wave instead of filling the
+  screen one page per full duration. A page that finds no room is marked `entrySettled` and drawn in
+  place - it must never start its clock later and jump back to invisible. A queued page is not
+  drawn at all - a full-page draw at alpha 0, or every chunk of a chunked style, is pure GPU
+  waste. `pref_page_entry_duration` (percent, default 100, clamped 25-400) scales every style's
+  own duration through `pageEntryDurationMs(animation, scale)`; 100% is exactly the old timing.
+  `PageEntryQueueHarness`, `PageEntryQueueTest`,
+  `PageEntryChunksTest.durationScalesWithTheSetting` and
+  `PageEntryMotionTest.theNextEntryStartsStaggeredIntoThePreviousOne` pin it.
+- **An entry animation owns its page's appearance.** `ImagePage.beginEntry` cancels a running
+  replacement fade, and `fadeIn` refuses to start while an entry is active: both write the same
+  alpha veil from different clocks, so together they flickered the page and the 200 ms fade
+  overrode the entry's alpha whatever its duration. `isSettled` also requires the entry to be
+  over, so `holdUntilFinal` cannot hold a chunked entry's frames after its first one.
 - Continuous fast and tile-cached pages share `ContinuousPageGeometry` for their vertical bands. Both
   snap the same camera anchor and consume the original `docTop`/`contentHeight`: the old raw-camera
   fast draw disagreed with the snapped tile clip by up to half a pixel on mixed-coverage frames, and

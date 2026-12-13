@@ -19,9 +19,13 @@ internal fun pageEntryAnimationOf(stored: String?): PageEntryAnimation = when (s
     else -> PageEntryAnimation.CONNECTED_TILE
 }
 
-/** The entry-duration slider's bounds, in percent of each style's own timing. */
-internal const val PAGE_ENTRY_DURATION_MIN = 50
-internal const val PAGE_ENTRY_DURATION_MAX = 200
+/**
+ * The entry-duration slider's bounds, in percent of each style's own timing. The span is wide
+ * on purpose: the entry motion is front-loaded, so a narrow range around 100 barely changed
+ * what the eye sees.
+ */
+internal const val PAGE_ENTRY_DURATION_MIN = 25
+internal const val PAGE_ENTRY_DURATION_MAX = 400
 
 /**
  * The stored percentage as a duration multiplier. A missing, out-of-range or legacy value is

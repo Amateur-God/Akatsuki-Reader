@@ -32,11 +32,11 @@ class WebGpuPageEntrySettingTest {
     @Test
     fun `duration percent maps to a bounded scale`() {
         pageEntryDurationScaleOf(100) shouldBe 1f
-        pageEntryDurationScaleOf(50) shouldBe 0.5f
-        pageEntryDurationScaleOf(200) shouldBe 2f
+        pageEntryDurationScaleOf(25) shouldBe 0.25f
+        pageEntryDurationScaleOf(400) shouldBe 4f
         // Missing, legacy or out-of-range values clamp instead of stalling or hiding the page.
         pageEntryDurationScaleOf(null) shouldBe 1f
-        pageEntryDurationScaleOf(0) shouldBe 0.5f
-        pageEntryDurationScaleOf(500) shouldBe 2f
+        pageEntryDurationScaleOf(0) shouldBe 0.25f
+        pageEntryDurationScaleOf(500) shouldBe 4f
     }
 }

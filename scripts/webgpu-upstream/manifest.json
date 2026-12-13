@@ -202,7 +202,7 @@
         "upstream": "library/src/main/java/ca/mpreg/webgpuviewer/viewer/ImagePage.kt",
         "local": "library/src/main/java/ca/mpreg/webgpuviewer/viewer/ImagePage.kt",
         "baseSha256": "6f0fdb93932e34b9806c9f73308061a7b0fb4d4331c51a9bf966c8730d5c790b",
-        "overlaySha256": "66583e845f6b3d40904f5d7fff45f4bb355b3c7658e5d4c4cd9292754b5ab40f"
+        "overlaySha256": "bd618c415de79187c6f03ce32e27e060c47cd23d91d6abf06f75c8bcf9346096"
       },
       {
         "upstream": "library/src/main/java/ca/mpreg/webgpuviewer/viewer/ImageViewer.kt",
@@ -220,7 +220,7 @@
         "upstream": "library/src/main/java/ca/mpreg/webgpuviewer/viewer/ImageViewerContinuousState.kt",
         "local": "library/src/main/java/ca/mpreg/webgpuviewer/viewer/ImageViewerContinuousState.kt",
         "baseSha256": "aa60b05a8c51c9cd944b9651cd925b3fa6718534dc003315cbc4f30d38c3427c",
-        "overlaySha256": "53e80d3fdd0a7a9b29e2cac97dedc26549db6ab659629c8bddbd1000dc81e2e6"
+        "overlaySha256": "e0f532379e43351f561a72362e1edba091aa0499678dc2b1f3c2e390f17c9c7c"
       },
       {
         "upstream": "library/src/main/java/ca/mpreg/webgpuviewer/viewer/ImageViewerState.kt",

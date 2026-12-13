@@ -187,6 +187,8 @@ Thank you to all the people who have contributed!
     <img src="https://contrib.rocks/image?repo=PineappleTwilight/hyoukan" alt="Hyoukan contributors" title="Hyoukan contributors" width="800"/>
 </a>
 
+Powered by [Weblate](https://weblate.org/en/)
+
 ### Disclaimer
 
 The developer(s) of this application does not have any affiliation with the content providers available, and this application hosts zero content.

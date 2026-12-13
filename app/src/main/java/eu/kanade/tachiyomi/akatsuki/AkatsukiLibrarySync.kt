@@ -55,7 +55,8 @@ import kotlin.time.Duration.Companion.seconds
  * read, but never marks a server chapter unread.
  */
 object AkatsukiLibrarySync {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    // background work, so the server puts what the user is waiting for first (see AkatsukiBackground)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + AkatsukiBackground)
     private var job: Job? = null
     private var pullJob: Job? = null
 

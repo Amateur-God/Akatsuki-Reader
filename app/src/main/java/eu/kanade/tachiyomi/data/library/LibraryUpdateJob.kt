@@ -48,7 +48,6 @@ import mihon.domain.chapter.interactor.FilterChaptersForDownload
 import mihon.domain.source.interactor.UpdateMangaFromRemote
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.preference.getAndSet
-import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.category.interactor.GetCategoryUpdateInterval
@@ -163,7 +162,8 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         // SY <--
         addMangaToQueue(categoryId, group, groupExtra)
 
-        return withIOContext {
+        // Akatsuki: library updates are background work, so the server puts what the user is waiting for first
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO + eu.kanade.tachiyomi.akatsuki.AkatsukiBackground) {
             try {
                 when (target) {
                     Target.CHAPTERS -> updateChapterList()

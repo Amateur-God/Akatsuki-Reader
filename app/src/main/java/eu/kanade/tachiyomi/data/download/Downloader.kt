@@ -132,7 +132,8 @@ class Downloader(
     }
     // KMK <--
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    // Akatsuki: downloads are background work, so the server puts what the user is waiting for first
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + eu.kanade.tachiyomi.akatsuki.AkatsukiBackground)
     private var downloaderJob: Job? = null
 
     /**

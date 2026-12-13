@@ -52,6 +52,25 @@ object AkatsukiClient {
     /** Requests in flight to the server at once (the server serves each on a thread of its own). */
     private const val MAX_REQUESTS = 32
 
+    /**
+     * Background requests (downloads, library updates, the library sync) in flight at once: what the server says it
+     * can take, kept well below [MAX_REQUESTS] so the user's requests always have room. Servers without request
+     * lanes say nothing and get the fallback.
+     */
+    val background = AkatsukiBackgroundLimiter(ceiling = 16, fallback = 6)
+
+    /** Times a background request is retried after the server said it is busy, before it fails as usual. */
+    private const val BUSY_RETRIES = 4
+
+    /** Reads the server's background limit off every response from it. */
+    private val limitInterceptor = Interceptor { chain ->
+        val response = chain.proceed(chain.request())
+        if (isServerRequest(response.request.url)) {
+            background.update(response.header(AkatsukiBackground.LIMIT_HEADER)?.trim()?.toIntOrNull())
+        }
+        response
+    }
+
     val client: OkHttpClient by lazy {
         globalAppGraph.networkHelper.client.newBuilder()
             // A queue of its own. The shared client lets 5 requests run per host, which suits sources spread over
@@ -66,7 +85,10 @@ object AkatsukiClient {
             // Self-hosted servers are usually reached by LAN IP or a local resolver that DoH cannot answer.
             .dns(Dns.SYSTEM)
             .readTimeout(5, TimeUnit.MINUTES)
+            // the shared client's 2-minute cap on a whole call would cut a long chapter fetch short of the read timeout
+            .callTimeout(6, TimeUnit.MINUTES)
             .addInterceptor(tokenInterceptor)
+            .addInterceptor(limitInterceptor)
             .authenticator(basicAuthenticator)
             .build()
     }
@@ -194,15 +216,52 @@ object AkatsukiClient {
             put("variables", variables)
         }.toString().toRequestBody(jsonMime)
 
-        val response = client.newCall(POST(graphqlUrl, body = body)).await()
-        response.use {
-            if (it.code == 401) {
-                return JsonObject(mapOf("errors" to JsonArray(listOf(buildJsonObject { put("message", "Unauthorized") }))))
+        return send(POST(graphqlUrl, body = body), { client.newCall(it) }) { response ->
+            response.use {
+                if (it.code == 401) {
+                    return@send JsonObject(
+                        mapOf("errors" to JsonArray(listOf(buildJsonObject { put("message", "Unauthorized") }))),
+                    )
+                }
+                if (!it.isSuccessful) throw AkatsukiException("Server answered HTTP ${it.code}")
+                json.parseToJsonElement(it.body.string()).jsonObject
             }
-            if (!it.isSuccessful) throw AkatsukiException("Server answered HTTP ${it.code}")
-            return json.parseToJsonElement(it.body.string()).jsonObject
         }
     }
+
+    /**
+     * Sends [request] to the server and hands the response to [read]. The user's requests go straight out, as
+     * before. Background work (see [AkatsukiBackground]) says so, waits for one of the slots the server allows, and
+     * waits and asks again while the server says it is busy; [read] runs while the slot is held, so a slot counts
+     * until the response is read.
+     */
+    internal suspend fun <T> send(
+        request: okhttp3.Request,
+        newCall: (okhttp3.Request) -> okhttp3.Call,
+        read: suspend (okhttp3.Response) -> T,
+    ): T {
+        if (!AkatsukiBackground.isActive()) return read(newCall(request).await())
+        val tagged = request.newBuilder().header(AkatsukiBackground.HEADER, AkatsukiBackground.VALUE).build()
+        var attempt = 0
+        while (true) {
+            val busyFor = background.withSlot {
+                val response = newCall(tagged).await()
+                if (response.code == 503 && attempt < BUSY_RETRIES) {
+                    val retryAfter = response.header("Retry-After")?.trim()?.toIntOrNull()
+                    response.close()
+                    Result.failure<T>(ServerBusy(retryAfter))
+                } else {
+                    Result.success(read(response))
+                }
+            }
+            val busy = busyFor.exceptionOrNull() as? ServerBusy ?: return busyFor.getOrThrow()
+            // waits without holding a slot
+            AkatsukiBackgroundLimiter.pause(busy.retryAfter, attempt)
+            attempt++
+        }
+    }
+
+    private class ServerBusy(val retryAfter: Int?) : Exception()
 
     private suspend fun okhttp3.Call.await(): okhttp3.Response =
         kotlinx.coroutines.suspendCancellableCoroutine { cont ->

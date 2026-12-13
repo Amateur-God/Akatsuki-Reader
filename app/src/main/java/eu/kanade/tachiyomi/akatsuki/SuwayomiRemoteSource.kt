@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.akatsuki
 
 import androidx.preference.PreferenceScreen
+import eu.kanade.tachiyomi.network.newCachelessCallWithProgress
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.UnmeteredSource
 import eu.kanade.tachiyomi.source.model.FilterList
@@ -20,6 +21,7 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import okhttp3.Headers
 import okhttp3.OkHttpClient
+import okhttp3.ResponseBody.Companion.toResponseBody
 import rx.Observable
 import tachiyomi.core.common.util.lang.runAsObservable
 import java.util.concurrent.ConcurrentHashMap
@@ -213,6 +215,23 @@ class SuwayomiRemoteSource(val serverSourceId: String) : HttpSource(), Configura
     override fun fetchPageList(chapter: SChapter): Observable<List<Page>> = runAsObservable { getPageList(chapter) }
 
     override suspend fun getImageUrl(page: Page): String = page.imageUrl ?: error("No image url")
+
+    /**
+     * Pages for the reader go out as before. Pages for downloads are background work (see [AkatsukiBackground]):
+     * read in full while the server's slot is held, so the slot counts until the page is here.
+     */
+    override suspend fun getImage(page: Page): okhttp3.Response {
+        if (!AkatsukiBackground.isActive()) return super.getImage(page)
+        return AkatsukiClient.send(imageRequest(page), { client.newCachelessCallWithProgress(it, page) }) { response ->
+            if (!response.isSuccessful) {
+                response.close()
+                throw eu.kanade.tachiyomi.network.HttpException(response.code)
+            }
+            val type = response.body.contentType()
+            val bytes = response.body.use { it.bytes() }
+            response.newBuilder().body(bytes.toResponseBody(type)).build()
+        }
+    }
 
     // ------------------------------------------------------------ urls
 

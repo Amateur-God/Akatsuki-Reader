@@ -22,7 +22,7 @@ struct UpscaleSession {
     ncnn::Net net;
     int nativeScale = 2;
     int inputOrder = 0; // 0 = RGB, 1 = BGR
-    int outputOrder = 1; // NCNN super-resolution weights commonly emit BGR.
+    int outputOrder = 0; // The caller declares the model's convention; both sides must agree.
     int inputIndex = 0;
     int outputIndex = 0;
 #if NCNN_VULKAN

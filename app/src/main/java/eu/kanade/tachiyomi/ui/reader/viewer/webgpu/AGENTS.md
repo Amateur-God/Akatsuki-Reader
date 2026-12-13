@@ -273,6 +273,13 @@ publishes immutable snapshots. `DeviceTier`/`MemoryPressure` are shared with `co
   the ordinary whole-page fast/tile path, not the per-piece path for the rest of its life.
   Loading percentage updates use `forLoadingProgress` (10 Hz with the final value retained), so
   source progress cannot drive one recomposition per tick.
+- **An entry animation's clock starts when the page is in the viewport, not when it enters the
+  render snapshot.** The continuous walk includes decoded pages up to a tile beyond either
+  viewport edge so their tiles can be prepared; starting the 180 ms clock there spends the whole
+  motion off screen and the page is already settled when it scrolls in - reported as "the
+  animations don't work, pages zap in". `pageEntryInViewport` (pure, in `PageEntryMotion.kt`) is
+  the gate; a started clock still runs to completion so leaving early cannot freeze a page
+  mid-entry. `PageEntryChunksHarness` and `PageEntryMotionTest` pin the geometry.
 - Continuous fast and tile-cached pages share `ContinuousPageGeometry` for their vertical bands. Both
   snap the same camera anchor and consume the original `docTop`/`contentHeight`: the old raw-camera
   fast draw disagreed with the snapped tile clip by up to half a pixel on mixed-coverage frames, and
@@ -447,6 +454,7 @@ nested class through a type alias - so `PageKey.Reader` does not compile.
 | Continuous scrolling latency on every device | `ContinuousPageFetchHarness`: the two ordinary render walks cost 24 first-frame navigation steps, not 600, and zero additional steps when unchanged; cache validation must stay scoped (98, not 1,300, on that unchanged pair), and evicted shells must fail the identity check |
 | Continuous frames rejected for a Stencil8 attachment mismatch | `ContinuousRenderPassHarness`; cache-off passes and every page/fade pipeline must agree |
 | Thin flickering black line between continuous pages | `ContinuousPageSeamHarness`; fast and cached pages must share the snapped camera and original-input page band, including long-document offsets. During entry animation, `continuousPageDrawPlan` must suppress static tiles entirely and the fade veil must use the same transformed band; drawing both paths causes a stationary/animated double image and doubles GPU work |
+| Continuous entry animations do not play (pages snap in) | The entry clock must start only when `pageEntryInViewport` says the page is in the viewport - the render walk includes decoded pages a tile beyond either edge, so a clock started on the snapshot finishes off screen. Also check `entryAnimation` is not NONE and `Hdr.requestFrame` is armed |
 | PowerVR screentone moiré | `ImageMipPolicyHarness` and the real `ImageMipSelectionHarness`; nearest mip selection and the tile-cache preference, not decoder downsampling |
 | Loader never reaches native decode | `PageLivenessHarness`; load/watch timestamps and the 30-second recovery deadline |
 | A decoded page flashes through a background frame | `PageSwapHarness`; Compose loader replacements must not start a background veil |

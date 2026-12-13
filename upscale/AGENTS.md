@@ -82,11 +82,16 @@ backends it drives.
   runtime instead of recording the same expected demotion on every page, while ARM keeps NCNN.
   A runtime that exists but fails during session creation or inference still demotes and logs;
   the policy must never hide that genuine failure.
-- **Channel order belongs to the exact model artifact, not to NCNN in general.** Real-CUGAN and
-  waifu2x NCNN emit BGR; Real-ESRGAN's own NCNN pipeline uses `PIXEL_RGB` for both input and
-  output, so its manifest artifacts explicitly declare `inputOrder = 0` and `outputOrder = 0`.
-  `UpscaleManifestHarness` pins both families. Cache v4 is intentional: v3 had no channel-order
-  identity and would otherwise keep serving the blue-skinned output written by the old config.
+- **Channel order belongs to the exact model artifact, and the two sides must agree.** None of
+  the shipped networks permutes channels internally, so an RGB input read back as BGR swaps red
+  and blue - the blue-skinned bug. waifu2x, Real-CUGAN and Real-ESRGAN NCNN are all RGB-native
+  (ncnn's own waifu2x/realcugan tools feed `PIXEL_RGB` on Android, neither param contains a
+  permute layer, and Real-CUGAN's ONNX sibling of the same network is RGB); a model that genuinely
+  needs BGR must declare **both** sides as 1. `UpscaleModelSpec` defaults to 0/0 so an undeclared
+  model never gets a silent swap. `UpscaleManifestHarness` pins each family and the
+  input==output invariant. Cache v5 is intentional: v4 had no channel-order identity and would
+  otherwise keep serving the blue-skinned output written by the old config (v4 itself superseded
+  v3 for the same reason on Real-ESRGAN).
 - **Native inference must leave render/input headroom.** NCNN and ORT both use
   `upscaleNativeWorkerThreads` (`cores - 2`, capped at four), not `cores - 1`; the JNI bridge
   scopes the calling worker to background priority and restores it afterward. An inference that

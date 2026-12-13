@@ -15,7 +15,9 @@
           "name": "realcugan-2x.ncnn.param",
           "url": "https://raw.githubusercontent.com/HaoweiLi97/mihon_img_upscale/65e3f190058d27c52a148447acfd6b15a2f0f814/app/src/main/assets/realcugan-models/up2x-denoise2x.param",
           "size": 4761,
-          "sha256": "4b3b5c5710ad1d00503c8243417aa75f13fe497723e8b4952e8b1abfc08f9b84"
+          "sha256": "4b3b5c5710ad1d00503c8243417aa75f13fe497723e8b4952e8b1abfc08f9b84",
+          "inputOrder": 0,
+          "outputOrder": 0
         },
         {
           "format": "NCNN",
@@ -133,7 +135,9 @@
           "name": "waifu2x-2x.ncnn.param",
           "url": "https://raw.githubusercontent.com/HaoweiLi97/mihon_img_upscale/65e3f190058d27c52a148447acfd6b15a2f0f814/app/src/main/assets/waifu2x-models/noise2_scale2.0x_model.param",
           "size": 7249,
-          "sha256": "ccc3b2f1c9fad829ecdda40cac8dc853fcddf14917170efba888b256fbf9074a"
+          "sha256": "ccc3b2f1c9fad829ecdda40cac8dc853fcddf14917170efba888b256fbf9074a",
+          "inputOrder": 0,
+          "outputOrder": 0
         },
         {
           "format": "NCNN",
@@ -159,7 +163,9 @@
           "name": "realcugan-3x.ncnn.param",
           "url": "https://raw.githubusercontent.com/HaoweiLi97/mihon_img_upscale/65e3f190058d27c52a148447acfd6b15a2f0f814/app/src/main/assets/realcugan-models/up3x-denoise3x.param",
           "size": 4761,
-          "sha256": "4e8b144dd34e558f530231026d229bedb0eb8877233bf5d9b457bf1bfa4558c1"
+          "sha256": "4e8b144dd34e558f530231026d229bedb0eb8877233bf5d9b457bf1bfa4558c1",
+          "inputOrder": 0,
+          "outputOrder": 0
         },
         {
           "format": "NCNN",

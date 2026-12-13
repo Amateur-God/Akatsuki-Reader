@@ -238,7 +238,7 @@ fun main() {
     check("different factor → different key", keyA != keyFactor)
     check(
         "channel-order corrections invalidate pages cached with swapped channels",
-        UpscaleIdentity.KEY_VERSION == "upscale-cache-v4",
+        UpscaleIdentity.KEY_VERSION == "upscale-cache-v5",
     )
     check("one-core inference stays single threaded", upscale.policy.upscaleNativeWorkerThreads(1) == 1)
     check("dual-core inference leaves a UI core", upscale.policy.upscaleNativeWorkerThreads(2) == 1)

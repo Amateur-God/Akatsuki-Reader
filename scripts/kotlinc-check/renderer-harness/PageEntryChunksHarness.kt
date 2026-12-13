@@ -5,6 +5,7 @@ import ca.mpreg.webgpuviewer.viewer.pageEntryChunks
 import ca.mpreg.webgpuviewer.viewer.pageEntryDrawsChunks
 import ca.mpreg.webgpuviewer.viewer.pageEntryDurationMs
 import ca.mpreg.webgpuviewer.viewer.pageEntryFrame
+import ca.mpreg.webgpuviewer.viewer.pageEntryInViewport
 import ca.mpreg.webgpuviewer.viewer.pageEntryIsChunked
 import ca.mpreg.webgpuviewer.viewer.pageEntryProgress
 import kotlin.math.abs
@@ -174,6 +175,21 @@ fun main() {
         check(abs(half - 0.5f) <= 0.01f) { "half duration is half progress, was $half" }
         check(pageEntryProgress(999_999L, 0) == 1f) { "a zero duration must clamp, not divide" }
         println("ok: progress is time-based with the style's duration")
+
+        // The entry clock starts only for a page the reader can see. The render walk includes
+        // decoded pages up to a tile beyond either viewport edge, and an animation started there
+        // has already settled when the page scrolls in - which reads as pages zapping in.
+        check(!pageEntryInViewport(2100f, 800f, 1000f, 2000f)) { "a margin page below must wait" }
+        check(!pageEntryInViewport(100f, 800f, 1000f, 2000f)) { "a margin page above must wait" }
+        check(!pageEntryInViewport(2000f, 800f, 1000f, 2000f)) { "touching the bottom is not visible" }
+        check(!pageEntryInViewport(200f, 800f, 1000f, 2000f)) { "touching the top is not visible" }
+        check(pageEntryInViewport(1999f, 800f, 1000f, 2000f)) { "entering from below must start" }
+        check(pageEntryInViewport(201f, 800f, 1000f, 2000f)) { "entering from above must start" }
+        check(pageEntryInViewport(0f, 9000f, 1000f, 2000f)) { "a long page spanning the viewport starts" }
+        check(!pageEntryInViewport(0f, 0f, 0f, 1000f)) { "a zero-height page has no entry" }
+        check(!pageEntryInViewport(Float.NaN, 100f, 0f, 1000f)) { "NaN geometry must not start" }
+        check(!pageEntryInViewport(0f, 100f, 1000f, 1000f)) { "an empty viewport must not start" }
+        println("ok: the entry clock starts only once the page is in the viewport")
 
         0
     } catch (error: Throwable) {

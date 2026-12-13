@@ -21,6 +21,8 @@ files moved. See .github/scripts/release_notes.py.
 
 ### Fix
 
+- Continuous page entry animations now actually play: a page's animation starts when it scrolls into view, not a tile early while it is still off screen, so pages slide and fade in instead of snapping into place.
+- Waifu2x and Real-CUGAN upscaling no longer turns skin blue. Their red and blue channels were being swapped on the way out, and pages cached in the wrong colours are discarded.
 - Long-strip manga now open in the continuous reader even when no tag mentions it. The reader used to decide between the paged and the continuous viewer from the entry's genres alone, so a series that was never tagged as a webtoon opened page by page, where a page four thousand pixels tall is an unreadable sliver. The page is now measured when it loads, and the reader switches to the strip view when the page turns out to be one.
 - Deleting a downloaded chapter stored as a CBZ now actually sticks: the download cache kept the bare chapter name while deletion only removed the `.cbz` spelling, so the chapter stayed marked as downloaded and the next delete silently found nothing to remove.
 - Covers in formats the system cannot decode (JXL, JP2, and AVIF/HEIF on older Android versions) now keep their shape and their colour: they are measured with the same image decoder that draws them, instead of being left at the default cover shape with no cover-based theme colour.

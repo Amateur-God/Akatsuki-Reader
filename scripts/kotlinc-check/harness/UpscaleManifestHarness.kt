@@ -127,9 +127,10 @@ fun main() {
             .count { it.jsonObject.getValue("format").jsonPrimitive.content == "ONNX" }
         check("waifu2x-2x ships no fixed-shape ONNX artifact", waifuOnnx == 0)
 
-        // 5) Channel order is per artifact format. The NCNN and ONNX weights of one model
-        //    disagree (NCNN commonly emits BGR), and resolving the first declared order
-        //    regardless of backend swapped red and blue on NCNN devices.
+        // 5) Channel order is per artifact format, and the two sides must agree. None of the
+        //    shipped networks permutes channels internally, so an RGB input read back as BGR
+        //    swaps red and blue - the blue-skinned bug. waifu2x/Real-CUGAN NCNN models are
+        //    RGB-native (ncnn's own tools feed PIXEL_RGB on Android), as is Real-ESRGAN.
         val artifacts = models.associate { m ->
             m.getValue("id").jsonPrimitive.content to m.getValue("artifacts").jsonArray.map { a ->
                 val o = a.jsonObject
@@ -153,12 +154,40 @@ fun main() {
             artifacts.getValue("realcugan-2x"),
         )
         check("realcugan-2x NCNN input stays RGB", realcugan.inputOrder(UpscaleModelFormat.NCNN) == 0)
-        check("realcugan-2x NCNN output stays BGR", realcugan.outputOrder(UpscaleModelFormat.NCNN) == 1)
+        check("realcugan-2x NCNN output stays RGB", realcugan.outputOrder(UpscaleModelFormat.NCNN) == 0)
         check("realcugan-2x ONNX input stays RGB", realcugan.inputOrder(UpscaleModelFormat.ONNX) == 0)
         check("realcugan-2x ONNX output stays RGB", realcugan.outputOrder(UpscaleModelFormat.ONNX) == 0)
 
-        // Real-ESRGAN's own NCNN pipeline uses PIXEL_RGB input and PIXEL_RGB output. Unlike
-        // Real-CUGAN/waifu2x, treating its channel 0 as blue turns skin blue.
+        // waifu2x used to inherit inputOrder=0 / outputOrder=1 from the spec defaults, which is
+        // the one combination that always swaps channels. Pin both sides explicitly.
+        val waifu2x = ResolvedUpscaleModel(
+            UpscaleModelSpec(
+                id = "waifu2x-2x", family = "WAIFU2X", label = "", nativeScale = 2,
+            ),
+            UpscaleModelFormat.NCNN,
+            artifacts.getValue("waifu2x-2x"),
+        )
+        check("waifu2x-2x NCNN input is RGB", waifu2x.inputOrder(UpscaleModelFormat.NCNN) == 0)
+        check("waifu2x-2x NCNN output is RGB", waifu2x.outputOrder(UpscaleModelFormat.NCNN) == 0)
+
+        // The invariant behind both cases: no shipped artifact may swap only one side.
+        for ((id, list) in artifacts) {
+            for (format in UpscaleModelFormat.entries) {
+                if (list.none { it.format.equals(format.name, ignoreCase = true) }) continue
+                val model = ResolvedUpscaleModel(
+                    UpscaleModelSpec(id = id, family = "", label = "", nativeScale = 2),
+                    format,
+                    list,
+                )
+                check(
+                    "$id $format channel order is consistent",
+                    model.inputOrder(format) == model.outputOrder(format),
+                    "input=${model.inputOrder(format)} output=${model.outputOrder(format)}",
+                )
+            }
+        }
+
+        // Real-ESRGAN's own NCNN pipeline uses PIXEL_RGB input and PIXEL_RGB output.
         listOf("realesrgan-2x", "realesrgan-4x").forEach { id ->
             val spec = models.first { it.getValue("id").jsonPrimitive.content == id }.jsonObject
             val model = ResolvedUpscaleModel(

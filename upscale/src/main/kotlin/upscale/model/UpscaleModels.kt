@@ -55,8 +55,17 @@ data class UpscaleModelSpec(
     val nativeScale: Int,
     val tileSize: Int = 128,
     val padding: Int = 16,
+    /**
+     * Channel order the network consumes, 0 = RGB, 1 = BGR.
+     *
+     * [inputOrder] and [outputOrder] must describe the SAME convention: none of the shipped
+     * networks permutes channels internally, so a mismatch swaps red and blue (blue-skinned
+     * characters) rather than correcting anything. The old output default of 1 against an RGB
+     * input was exactly that bug. Declare orders per artifact when a model's formats disagree;
+     * otherwise leave both at RGB.
+     */
     val inputOrder: Int = 0,
-    val outputOrder: Int = 1,
+    val outputOrder: Int = 0,
     val artifacts: List<UpscaleArtifact> = emptyList(),
     /** Set for user-imported models; they live outside the manifest and are deletable. */
     val imported: Boolean = false,
@@ -92,9 +101,11 @@ data class ResolvedUpscaleModel(
 
     /**
      * Channel order of the artifact actually being run. Orders are per artifact because the
-     * backends disagree: a model's NCNN weights commonly emit BGR while its ONNX export emits RGB.
-     * Resolving the first declared order regardless of format fed the NCNN path the ONNX answer,
-     * swapping red and blue (blue-skinned characters) on devices where NCNN serves the page.
+     * formats of one model can disagree: its NCNN weights and its ONNX export are separate
+     * conversions and may use different conventions. Resolving the first declared order
+     * regardless of format fed the NCNN path the ONNX answer, swapping red and blue
+     * (blue-skinned characters) on devices where NCNN serves the page. The input and output
+     * order of one artifact must still agree - none of the shipped networks permutes channels.
      */
     fun inputOrder(format: UpscaleModelFormat): Int =
         artifacts.firstOrNull {

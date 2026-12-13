@@ -49,8 +49,20 @@ object AkatsukiClient {
 
     private val authMutex = Mutex()
 
+    /** Requests in flight to the server at once (the server serves each on a thread of its own). */
+    private const val MAX_REQUESTS = 32
+
     val client: OkHttpClient by lazy {
         globalAppGraph.networkHelper.client.newBuilder()
+            // A queue of its own. The shared client lets 5 requests run per host, which suits sources spread over
+            // many sites; here every cover, chapter list, page and download goes to the one server, so a few slow
+            // downloads or library-update checks held up opening a manga until they finished.
+            .dispatcher(
+                okhttp3.Dispatcher().apply {
+                    maxRequests = MAX_REQUESTS
+                    maxRequestsPerHost = MAX_REQUESTS
+                },
+            )
             // Self-hosted servers are usually reached by LAN IP or a local resolver that DoH cannot answer.
             .dns(Dns.SYSTEM)
             .readTimeout(5, TimeUnit.MINUTES)

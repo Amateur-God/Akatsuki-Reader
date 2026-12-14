@@ -20,11 +20,15 @@ class AkatsukiSendTest {
     /** What the server saw: the priority header of each request, or "-" without one. */
     private val seen = Collections.synchronizedList(mutableListOf<String>())
 
-    /** The server says it is busy to this many background requests first. */
+    /** The server holds back this many background requests first. */
     @Volatile
     private var busyAnswers = 0
 
     private val http = OkHttpClient()
+
+    /** The server answers an ordinary 503 (not holding work back). */
+    @Volatile
+    private var plainError = false
 
     @BeforeEach
     fun start() {
@@ -36,6 +40,12 @@ class AkatsukiSendTest {
             if (busy) busyAnswers--
             val body = (if (busy) "busy" else "ok").toByteArray()
             exchange.responseHeaders.add("Retry-After", "1")
+            if (busy) exchange.responseHeaders.add(AkatsukiBackground.LIMIT_HEADER, "1")
+            if (plainError) {
+                exchange.sendResponseHeaders(503, -1)
+                exchange.close()
+                return@createContext
+            }
             exchange.sendResponseHeaders(if (busy) 503 else 200, body.size.toLong())
             exchange.responseBody.use { it.write(body) }
         }
@@ -48,7 +58,7 @@ class AkatsukiSendTest {
     private fun request() = Request.Builder().url("http://127.0.0.1:${server.address.port}/api/graphql").build()
 
     private suspend fun send(): Pair<Int, String> =
-        AkatsukiClient.send(request(), { http.newCall(it) }) { it.code to it.body.string() }
+        AkatsukiClient.send(request(), { c, r -> c.newCall(r) }, { it.code to it.body.string() }, http, http)
 
     @Test
     fun `the user's requests go out untagged and are never retried`() = runBlocking<Unit> {
@@ -63,5 +73,12 @@ class AkatsukiSendTest {
         withTimeout(30_000) { withContext(AkatsukiBackground) { send() } } shouldBe (200 to "ok")
         seen shouldBe listOf("background", "background", "background")
         AkatsukiClient.background.running shouldBe 0
+    }
+
+    @Test
+    fun `an ordinary server error is not taken for being held back`() = runBlocking<Unit> {
+        plainError = true
+        withTimeout(10_000) { withContext(AkatsukiBackground) { send() } }.first shouldBe 503
+        seen shouldBe listOf("background")
     }
 }

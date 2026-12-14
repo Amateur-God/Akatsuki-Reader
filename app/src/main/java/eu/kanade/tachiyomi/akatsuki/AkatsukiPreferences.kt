@@ -18,6 +18,7 @@ object AkatsukiPreferences {
     const val KEY_PASSWORD_ENCRYPTED = "akatsuki_password_enc"
     const val KEY_ENABLED = "akatsuki_enabled"
     const val KEY_MIRROR_REMOVALS = "akatsuki_mirror_removals"
+    const val KEY_SERVER_PACING = "akatsuki_server_pacing"
     const val KEY_ACCESS_TOKEN = "akatsuki_access_token"
     const val KEY_REFRESH_TOKEN = "akatsuki_refresh_token"
     const val KEY_CACHED_SOURCES = "akatsuki_cached_sources"
@@ -61,6 +62,9 @@ object AkatsukiPreferences {
 
     /** Removing a manga from the app library also removes it from the server library. */
     val mirrorRemovals: Boolean get() = prefs.getBoolean(KEY_MIRROR_REMOVALS, true)
+
+    /** Whether background work is paced by the server (see AkatsukiBackground). Off: every request goes straight out. */
+    val serverPacing: Boolean get() = prefs.getBoolean(KEY_SERVER_PACING, false)
 
     var accessToken: String?
         get() = prefs.getString(KEY_ACCESS_TOKEN, null)

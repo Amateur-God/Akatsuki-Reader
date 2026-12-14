@@ -28,6 +28,7 @@ class AkatsukiSendTest {
 
     @BeforeEach
     fun start() {
+        AkatsukiClient.pacing = { true }
         server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/api/graphql") { exchange ->
             val lane = exchange.requestHeaders.getFirst(AkatsukiBackground.HEADER) ?: "-"
@@ -63,5 +64,13 @@ class AkatsukiSendTest {
         withTimeout(30_000) { withContext(AkatsukiBackground) { send() } } shouldBe (200 to "ok")
         seen shouldBe listOf("background", "background", "background")
         AkatsukiClient.background.running shouldBe 0
+    }
+
+    @Test
+    fun `with pacing off, background requests go straight out like the user's`() = runBlocking<Unit> {
+        AkatsukiClient.pacing = { false }
+        busyAnswers = 5
+        withContext(AkatsukiBackground) { send() } shouldBe (200 to "ok")
+        seen shouldBe listOf("-")
     }
 }

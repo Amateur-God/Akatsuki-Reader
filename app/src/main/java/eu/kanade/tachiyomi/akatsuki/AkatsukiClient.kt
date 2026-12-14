@@ -49,18 +49,11 @@ object AkatsukiClient {
 
     private val authMutex = Mutex()
 
-    /** Requests in flight to the server at once (the server serves each on a thread of its own). */
-    private const val MAX_REQUESTS = 32
-
     /**
-     * Background requests (downloads, library updates, the library sync) in flight at once: what the server says it
-     * can take, kept well below [MAX_REQUESTS] so the user's requests always have room. Servers without request
-     * lanes say nothing and get the fallback.
+     * Background requests (downloads, library updates, the library sync) in flight at once: as many as the server says
+     * it can take right now (it works that out from its own load).
      */
-    val background = AkatsukiBackgroundLimiter(ceiling = 16, fallback = 6)
-
-    /** Times a background request is retried after the server said it is busy, before it fails as usual. */
-    private const val BUSY_RETRIES = 4
+    val background = AkatsukiBackgroundLimiter()
 
     /** Reads the server's background limit off every response from it. */
     private val limitInterceptor = Interceptor { chain ->
@@ -76,12 +69,7 @@ object AkatsukiClient {
             // A queue of its own. The shared client lets 5 requests run per host, which suits sources spread over
             // many sites; here every cover, chapter list, page and download goes to the one server, so a few slow
             // downloads or library-update checks held up opening a manga until they finished.
-            .dispatcher(
-                okhttp3.Dispatcher().apply {
-                    maxRequests = MAX_REQUESTS
-                    maxRequestsPerHost = MAX_REQUESTS
-                },
-            )
+            .dispatcher(unboundedDispatcher())
             // Self-hosted servers are usually reached by LAN IP or a local resolver that DoH cannot answer.
             .dns(Dns.SYSTEM)
             .readTimeout(5, TimeUnit.MINUTES)
@@ -91,6 +79,18 @@ object AkatsukiClient {
             .addInterceptor(limitInterceptor)
             .authenticator(basicAuthenticator)
             .build()
+    }
+
+    /**
+     * The same client for background work, on a queue of its own: the user's requests never wait behind it. How many
+     * run is up to the server ([background]). Shares the connections of [client].
+     */
+    val backgroundClient: OkHttpClient by lazy { client.newBuilder().dispatcher(unboundedDispatcher()).build() }
+
+    /** A queue with no number of its own: how much goes to the server at once is the server's call. */
+    private fun unboundedDispatcher() = okhttp3.Dispatcher().apply {
+        maxRequests = Int.MAX_VALUE
+        maxRequestsPerHost = Int.MAX_VALUE
     }
 
     private fun isServerRequest(url: okhttp3.HttpUrl): Boolean {
@@ -216,7 +216,7 @@ object AkatsukiClient {
             put("variables", variables)
         }.toString().toRequestBody(jsonMime)
 
-        return send(POST(graphqlUrl, body = body), { client.newCall(it) }) { response ->
+        return send(POST(graphqlUrl, body = body), { c, r -> c.newCall(r) }) { response ->
             response.use {
                 if (it.code == 401) {
                     return@send JsonObject(
@@ -230,23 +230,32 @@ object AkatsukiClient {
     }
 
     /**
-     * Sends [request] to the server and hands the response to [read]. The user's requests go straight out, as
-     * before. Background work (see [AkatsukiBackground]) says so, waits for one of the slots the server allows, and
-     * waits and asks again while the server says it is busy; [read] runs while the slot is held, so a slot counts
-     * until the response is read.
+     * Sends [request] to the server and hands the response to [read]. The user's requests go straight out on
+     * [client]. Background work (see [AkatsukiBackground]) goes out on [backgroundClient], says so, waits for one of
+     * the slots the server allows, and while the server says it is busy, waits as it asks and tries again: being
+     * held back is not a failure. [read] runs while the slot is held, so a slot counts until the response is read.
      */
     internal suspend fun <T> send(
         request: okhttp3.Request,
-        newCall: (okhttp3.Request) -> okhttp3.Call,
+        newCall: (OkHttpClient, okhttp3.Request) -> okhttp3.Call,
         read: suspend (okhttp3.Response) -> T,
+    ): T = send(request, newCall, read, client, backgroundClient)
+
+    internal suspend fun <T> send(
+        request: okhttp3.Request,
+        newCall: (OkHttpClient, okhttp3.Request) -> okhttp3.Call,
+        read: suspend (okhttp3.Response) -> T,
+        interactive: OkHttpClient,
+        backgroundWork: OkHttpClient,
     ): T {
-        if (!AkatsukiBackground.isActive()) return read(newCall(request).await())
+        if (!AkatsukiBackground.isActive()) return read(newCall(interactive, request).await())
         val tagged = request.newBuilder().header(AkatsukiBackground.HEADER, AkatsukiBackground.VALUE).build()
         var attempt = 0
         while (true) {
             val busyFor = background.withSlot {
-                val response = newCall(tagged).await()
-                if (response.code == 503 && attempt < BUSY_RETRIES) {
+                val response = newCall(backgroundWork, tagged).await()
+                if (response.code == 503 && response.header(AkatsukiBackground.LIMIT_HEADER) != null) {
+                    // the server holding background work back (a 503 without its limit is an ordinary error)
                     val retryAfter = response.header("Retry-After")?.trim()?.toIntOrNull()
                     response.close()
                     Result.failure<T>(ServerBusy(retryAfter))

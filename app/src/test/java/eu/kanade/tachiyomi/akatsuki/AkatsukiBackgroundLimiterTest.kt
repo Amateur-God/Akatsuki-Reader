@@ -35,17 +35,17 @@ class AkatsukiBackgroundLimiterTest {
     }
 
     @Test
-    fun `without a word from the server the fallback applies`() = runBlocking<Unit> {
-        withTimeout(10_000) { peak(AkatsukiBackgroundLimiter(ceiling = 16, fallback = 6), 30) } shouldBe 6
+    fun `without a word from the server there is no limit`() = runBlocking<Unit> {
+        withTimeout(10_000) { peak(AkatsukiBackgroundLimiter(), 30) } shouldBe 30
     }
 
     @Test
-    fun `the server's limit applies, capped so the user's requests keep room`() = runBlocking<Unit> {
-        val limiter = AkatsukiBackgroundLimiter(ceiling = 16, fallback = 6)
+    fun `the server's limit applies as it says`() = runBlocking<Unit> {
+        val limiter = AkatsukiBackgroundLimiter()
         limiter.update(3)
         withTimeout(10_000) { peak(limiter, 20) } shouldBe 3
-        limiter.update(500)
-        limiter.currentLimit shouldBe 16
+        limiter.update(250)
+        limiter.currentLimit shouldBe 250
         limiter.update(0)
         limiter.currentLimit shouldBe 1
         limiter.update(null)
@@ -54,7 +54,7 @@ class AkatsukiBackgroundLimiterTest {
 
     @Test
     fun `a raised limit lets waiting requests through`() = runBlocking<Unit> {
-        val limiter = AkatsukiBackgroundLimiter(ceiling = 16, fallback = 1)
+        val limiter = AkatsukiBackgroundLimiter().apply { update(1) }
         // the server raises its limit while requests are waiting: in the answer to whichever one went first
         val started = AtomicInteger()
         val most = withTimeout(10_000) { peak(limiter, 12) { if (started.getAndIncrement() == 0) limiter.update(4) } }
@@ -64,7 +64,7 @@ class AkatsukiBackgroundLimiterTest {
 
     @Test
     fun `a failed request gives its slot back`() = runBlocking<Unit> {
-        val limiter = AkatsukiBackgroundLimiter(ceiling = 4, fallback = 1)
+        val limiter = AkatsukiBackgroundLimiter().apply { update(1) }
         runCatching { limiter.withSlot { error("boom") } }
         limiter.running shouldBe 0
         withTimeout(2_000) { limiter.withSlot { "ok" } } shouldBe "ok"
@@ -80,6 +80,8 @@ class AkatsukiBackgroundLimiterTest {
         // a missing or silly Retry-After is bounded
         (AkatsukiBackgroundLimiter.backoff(null, 0, random) >= 2.seconds) shouldBe true
         (AkatsukiBackgroundLimiter.backoff(100_000, 0, random) < 61.seconds) shouldBe true
+        // however long the server stays busy, it is asked again at least once a minute
+        (AkatsukiBackgroundLimiter.backoff(30, 50, random) < 61.seconds) shouldBe true
     }
 
     @Test

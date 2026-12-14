@@ -1,16 +1,22 @@
 package eu.kanade.tachiyomi.akatsuki
 
+import app.cash.sqldelight.Query
 import eu.kanade.tachiyomi.source.model.SManga
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonArray
@@ -65,6 +71,9 @@ object AkatsukiLibrarySync {
     private var syncedAt = 0L
 
     private val PULL_INTERVAL = 10.minutes
+
+    /** The shortest time between two reads of the library for the sync (see librarySnapshots). */
+    private val SNAPSHOT_GAP = 5.seconds
 
     /**
      * Chapters to mark unread on the server: unread here, read there, and changed here since [since] (epoch seconds).
@@ -133,6 +142,25 @@ object AkatsukiLibrarySync {
         )
     }
 
+    /**
+     * The library, read again after it changes, at most once every [SNAPSHOT_GAP]. Subscribing to the library query
+     * itself re-ran its whole aggregation (chapter counts for every manga) on each chapter or reading-history write:
+     * hundreds of times during a library update, and every few pages while reading, holding up the database for the
+     * screens in use. Changes are only noted here, so nothing runs until the library is read.
+     */
+    private fun librarySnapshots(): Flow<List<LibraryManga>> = callbackFlow {
+        val query = globalAppGraph.database.libraryViewQueries.libraryCount()
+        val listener = Query.Listener { trySend(Unit) }
+        query.addListener(listener)
+        send(Unit)
+        awaitClose { query.removeListener(listener) }
+    }
+        .conflate()
+        .transform {
+            emit(globalAppGraph.getLibraryManga.await())
+            delay(SNAPSHOT_GAP)
+        }
+
     fun start() {
         if (job?.isActive == true) return
         job = scope.launch {
@@ -142,7 +170,7 @@ object AkatsukiLibrarySync {
                 .distinctUntilChanged()
             val categoryNames = globalAppGraph.getCategories.subscribe()
                 .map { list -> list.associate { it.id to it.name } }
-            combine(remoteIds, categoryNames, globalAppGraph.getLibraryManga.subscribe()) { ids, names, library ->
+            combine(remoteIds, categoryNames, librarySnapshots()) { ids, names, library ->
                 // Without the server's sources (not set up, offline at start) there is nothing to compare: an empty
                 // snapshot here would read as "everything was removed".
                 if (ids.isEmpty() || !AkatsukiPreferences.isConfigured) {

@@ -306,6 +306,43 @@ fun main() {
 
     check("fragment extracted", NovelContinuous.bodyFragment("<html><body>HELLO</body></html>"), "HELLO")
     check("fragment without a body is itself", NovelContinuous.bodyFragment("just text"), "just text")
+    // Window style dedup: the same publisher sheet rides every spine item, and re-applying it
+    // per appended segment restyles the whole window for no visible change.
+    val seenStyles = mutableSetOf<String>()
+    val styledDoc = "<html><head><style>p{color:red}</style><style>p{color:red}</style></head>" +
+        "<body><p>x</p></body></html>"
+    check(
+        "a repeated head style is applied once",
+        NovelContinuous.bodyFragment(styledDoc, seenStyles),
+        "<style>p{color:red}</style><p>x</p>",
+    )
+    check(
+        "a style applied in an earlier segment is not re-applied",
+        NovelContinuous.bodyFragment(styledDoc, seenStyles),
+        "<p>x</p>",
+    )
+    check(
+        "without a set every style is kept",
+        NovelContinuous.bodyFragment(styledDoc),
+        "<style>p{color:red}</style><style>p{color:red}</style><p>x</p>",
+    )
+    // Probe pacing: one round trip in flight, no more often than the interval.
+    val pacer = NovelContinuous.ProbePacer(intervalMs = 150)
+    checkTrue("the first probe runs", pacer.request(1_000))
+    check("a probe in flight blocks the next", pacer.request(2_000), false)
+    pacer.answered()
+    check("the interval still throttles after an answer", pacer.request(1_100), false)
+    check("a probe runs once the interval passed", pacer.request(1_151), true)
+    pacer.answered()
+    pacer.reset()
+    check("a reset lets the next document probe at once", pacer.request(1_160), true)
+    check("a probe in flight blocks the next", pacer.request(1_400), false)
+    pacer.reset()
+    check(
+        "a reset drops a lost in-flight probe so probes cannot stall",
+        pacer.request(1_401),
+        true,
+    )
 
     // ---------------- paged mode: a different document, not a different stylesheet call ----------------
     // A paged document carries the column box and the KmkPaged bridge beside the scroll bridge;
@@ -490,10 +527,13 @@ fun main() {
     val inlineDoc = (
         "<html><head>" +
             """<link rel="stylesheet" type="text/css" href="../style/main.css" />""" +
+            """<style>p { background: url(../images/bg.png) }</style>""" +
             "</head><body>" +
             """<p>hi</p><img src="../images/plate.jpg" />""" +
             """<img src="../images/missing.png" />""" +
             """<img src="https://example.com/x.jpg" />""" +
+            """<img srcset="../images/plate.jpg 1x, ../images/missing.png 2x, https://example.com/y.jpg 3x" />""" +
+            """<picture><source srcset="../images/plate.jpg 1x" /><img src="../images/plate.jpg" /></picture>""" +
             """<image xlink:href="cover.svg" />""" +
             "</body></html>"
         )
@@ -526,6 +566,21 @@ fun main() {
     )
     contains("external image untouched", inlined, """src="https://example.com/x.jpg"""")
     containsTrue("svg image inlined", inlined, """xlink:href="data:image/svg+xml;base64,""")
+    // srcset is what the engine picks from before src: every candidate resolves like src, so an
+    // appended fragment cannot leave them pointing at the live document's directory.
+    containsTrue("srcset candidate inlined", inlined, """srcset="data:image/jpeg;base64,/9j/ 1x""")
+    contains(
+        "srcset archive candidate re-pointed absolute",
+        inlined,
+        """https://book.internal/OEBPS/images/missing.png 2x""",
+    )
+    contains("srcset external candidate kept", inlined, """https://example.com/y.jpg 3x""")
+    containsTrue("source srcset inlined", inlined, """<source srcset="data:image/jpeg;base64,/9j/ 1x" />""")
+    containsTrue(
+        "inline style url inlined against the document",
+        inlined,
+        """<style>p { background: url(data:image/png;base64,iVBOR""",
+    )
 
     // The same, in a *fragment*: the continuous window's appends carry body markup with no base,
     // which is exactly where the relative spelling went wrong.

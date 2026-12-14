@@ -92,14 +92,56 @@ object NovelContinuous {
      * Styles are read from the markup **before** `<body>` only, so a `<style>` the publisher put in
      * the body is not collected twice.
      */
-    fun bodyFragment(markup: String): String {
+    fun bodyFragment(markup: String, seenStyles: MutableSet<String>? = null): String {
         val body = BODY.find(markup) ?: return markup
         val inner = body.groupValues[1].ifBlank { return markup }
         val head = markup.substring(0, body.range.first)
-        return HEAD_STYLE.findAll(head).joinToString("") { it.value } + inner
+        return HEAD_STYLE.findAll(head).joinToString("") { style ->
+            // The same publisher sheet rides every spine item. Applying it once per appended
+            // segment makes the engine restyle the whole window for no visible change, so a
+            // caller that keeps [seenStyles] across a window gets each sheet only once.
+            if (seenStyles == null || seenStyles.add(style.value)) style.value else ""
+        } + inner
     }
 
     private val BODY = Regex("""<body\b[^>]*>([\s\S]*)</body\s*>""", RegexOption.IGNORE_CASE)
+
+    /**
+     * Paces the continuous probe: one round trip in flight at a time, and no more often than
+     * [intervalMs].
+     *
+     * A fling fires the scroll listener every frame, and the probe is not free - it reads the
+     * laid-out document, so a slow answer lets several probes queue up behind it and each one
+     * repeats the same layout pass. The in-flight gate keeps that to one.
+     */
+    internal class ProbePacer(private val intervalMs: Long) {
+        private var lastAt: Long? = null
+        private var inFlight = false
+
+        /** True when the caller should dispatch a probe at [now]. */
+        fun request(now: Long): Boolean {
+            if (inFlight) return false
+            val last = lastAt
+            if (last != null && now - last < intervalMs) return false
+            lastAt = now
+            inFlight = true
+            return true
+        }
+
+        /** The dispatched probe answered; the next request may go out. */
+        fun answered() {
+            inFlight = false
+        }
+
+        /**
+         * Forget the throttle interval and any probe in flight - a document replacement drops
+         * the old document's pending answer, so waiting for it would stall every later probe.
+         */
+        fun reset() {
+            lastAt = null
+            inFlight = false
+        }
+    }
 
     /** A complete `<style>` element, closing tag included — a self-closing form is not a thing. */
     private val HEAD_STYLE = Regex("""<style\b[^>]*>[\s\S]*?</style\s*>""", RegexOption.IGNORE_CASE)
@@ -152,6 +194,16 @@ object NovelContinuous {
 
     const val PROBE: String = """
         (function(){
+          // A horizontal drag on a vertically flowing document leaves a stray x offset that
+          // shifts every line under the left edge - the reported cut-off text. The reading axis
+          // here is y (horizontal writing scrolls vertically), so x belongs at 0; vertical
+          // writing is left alone because x is its reading axis.
+          try {
+            var wm = document.body ? getComputedStyle(document.body).writingMode : '';
+            if (wm.indexOf('vertical') !== 0 && window.scrollX !== 0) {
+              window.scrollTo(0, window.pageYOffset);
+            }
+          } catch (e) {}
 $MEASURE_CHAPTER_PAGE
           return measureChapterPage();
         })()

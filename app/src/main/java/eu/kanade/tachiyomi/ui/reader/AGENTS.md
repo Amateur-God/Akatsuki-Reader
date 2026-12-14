@@ -262,6 +262,13 @@ inside tables: `NovelTypographyCss` emits a later zero-margin rule for prose ele
 so every one-line row does not inherit the same tall paragraph block. Font size and line height still
 apply there, and active custom CSS keeps ownership of table margins. `TypographyHarness` covers it.
 
+**The size ladder stops at the text-bearing set; headings keep their own scale.** Forcing
+`--kmk-font-size` onto `h1`–`h6` flattened every heading to the body size, so a book's whole
+hierarchy vanished (reported as "heading tags do not work"). The base size still reaches them
+through `html`/`body`, so relative heading CSS and the engine's own defaults scale with the
+reader's font size; only line-height is asserted on them. `TypographyHarness` pins that the
+ladder line carries no heading selector.
+
 Long unbroken prose and `<pre>` content use `overflow-wrap: anywhere`; preformatted blocks also use
 `white-space: pre-wrap`, preserving whitespace without letting a line escape the column and disappear
 under the paged view's `overflow: hidden`. Do not replace this with unconditional
@@ -333,7 +340,11 @@ which is the point of this rule: intercepted subresource loading is the one link
 that can fail without a single log line, and it has now failed three times. So the references a
 reader actually reads — `<img>`, SVG `<image>`, and `<link rel="stylesheet">` with the `url()`s
 inside it — are resolved and embedded into the document itself before it is handed over, travelling
-the same channel as the text, which has never once failed to arrive. Per-resource and per-document
+the same channel as the text, which has never once failed to arrive. That set includes every
+reference a document can fetch through a tag the engine reads: `srcset` candidate lists on
+`<img>` and `<source>` (the engine picks from them before `src`, and an appended fragment has no
+base to resolve them against, which is exactly how "some images do not render" happens), and the
+`url()`s of an inline `<style>` as well as a linked one. Per-resource and per-document
 ceilings degrade oversized books to the streaming path rather than to a missing chapter — the
 reference is re-spelled *absolute* for that path to answer (a relative one in an appended fragment
 would resolve against the live document's directory; see the inlining-cache rule below) — and
@@ -515,6 +526,13 @@ scroll past the end of the *book* — where no append can answer — turns to th
 the continuous manga reader runs off its last page; mid-book, "nowhere to scroll" means an append
 has not landed, and is not a turn. A tap, a button or a contents jump re-renders fresh and starts a
 new window on purpose.
+
+Two rules keep that window cheap. The probe is paced (`NovelContinuous.ProbePacer`): at most one
+round trip is in flight and at most one per interval, because the probe reads laid-out geometry
+and a fling would otherwise queue several behind a slow answer, each repeating the same layout
+pass. And an appended segment carries its head styles only once per window (`bodyFragment`'s
+seen set): the same publisher sheet rides every spine item, and re-applying it restyles the
+whole window for no visible change. `DocumentHarness` covers both.
 
 The settings UI for all of the above is the **Reading appearance** tab in `ReaderSettingsDialog`
 (`NovelTypographySettingsPage`), offered only while the open chapter is text — the same signal that

@@ -323,9 +323,17 @@ internal class NovelWebViewer(
     private var windowJob: Job? = null
 
     /**
-     * When the scroll position was last probed, so a fling does not run one per frame.
+     * Paces the continuous probe: one in flight, and no more than one per interval, so a fling
+     * cannot queue layout-forcing round trips behind a slow answer.
      */
-    private var lastProbeAt = 0L
+    private val probePacer = NovelContinuous.ProbePacer(PROBE_INTERVAL_MS)
+
+    /**
+     * Head styles already applied in this continuous window. The same publisher sheet rides
+     * every spine item; re-applying it per appended segment restyles the whole window for no
+     * visible change.
+     */
+    private val windowStyles = mutableSetOf<String>()
 
     /**
      * Where the reader is inside the section under the viewport, 0..1 — the value the bottom
@@ -472,6 +480,7 @@ internal class NovelWebViewer(
             NovelInline.inline(
                 NovelContinuous.bodyFragment(
                     NovelMarkup.of(textPage.text, textPage.kind == TextPage.Kind.PLAIN, settings),
+                    windowStyles,
                 ),
                 baseUrlFor(textPage),
                 inlineFetcher,
@@ -1387,7 +1396,7 @@ internal class NovelWebViewer(
         } else {
             // Typography reflow does not resize the viewport, so the page-side resize listener
             // cannot see it. Re-measure after the stylesheet swap just as after a scroll.
-            lastProbeAt = 0
+            probePacer.reset()
             scheduleContinuousProbe()
         }
         webView.invalidate()
@@ -1495,7 +1504,9 @@ internal class NovelWebViewer(
         pagedPageCount = null
         // A scroll/probe on the document just replaced must not throttle the new document's first
         // page-geometry read; its settled report and `scheduleContinuousProbe` share this gate.
-        lastProbeAt = 0L
+        probePacer.reset()
+        // A fresh window starts with no applied fragment styles.
+        windowStyles.clear()
         stuckForward = 0
         stuckBackward = 0
         lastObservedScrollY = 0
@@ -2000,14 +2011,14 @@ internal class NovelWebViewer(
     private fun scheduleContinuousProbe() {
         if (isPagedMode) return
         if (fractionDragActive) return
-        val now = System.currentTimeMillis()
-        if (now - lastProbeAt < PROBE_INTERVAL_MS) return
-        lastProbeAt = now
+        if (!probePacer.request(System.currentTimeMillis())) return
         webView.evaluateJavascript(NovelContinuous.PROBE) { raw -> onProbe(raw) }
     }
 
     /** The probe's answer, once parsed. Drives everything that follows the reader as they read. */
     private fun onProbe(raw: String?) {
+        // Released first: an unparseable answer must not block every later probe.
+        probePacer.answered()
         val probe = parseProbe(raw) ?: return
 
         if (!fractionDragActive) {
@@ -2231,7 +2242,7 @@ internal class NovelWebViewer(
         } else {
             // A seek's scroll events were muted while the thumb was moving. Probe once now so the
             // continuous page count and navigator both settle on the document's final position.
-            lastProbeAt = 0
+            probePacer.reset()
             scheduleContinuousProbe()
         }
         // KMK <--

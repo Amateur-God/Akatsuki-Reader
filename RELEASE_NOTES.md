@@ -16,6 +16,7 @@ files moved. See .github/scripts/release_notes.py.
 
 ### Improve
 
+- Continuous book reading does less repeated work: probes no longer pile up behind a slow layout read while scrolling, and a publisher stylesheet repeated by every section is applied once per window instead of on each appended one.
 - Page entry animations are cheaper while scrolling: at most two run at once, a page's pieces are laid out once instead of on every frame and only the on-screen ones are drawn, and a queued page that scrolls out stops waiting instead of spending its animation off screen.
 - The entry queue now animates the page you are reading first, then the most visible ones, and a live duration change no longer rewinds an animation that is already running.
 - Continuous page entry animations now run as an overlapping wave: pages that stream in together queue up and start half an entry apart instead of all animating at once and instead of filling the screen one page per full duration.
@@ -25,6 +26,9 @@ files moved. See .github/scripts/release_notes.py.
 
 ### Fix
 
+- Book headings keep their own hierarchy again: H1–H6 were all forced to the body text size, so every heading rendered at the same size and a book's structure disappeared.
+- Illustrations listed in `srcset`/`<source>` or named by a `url()` inside a book's inline style now render: they are resolved like ordinary images instead of silently pointing at the wrong file.
+- Continuous book reading no longer leaves the text shifted sideways after a horizontal drag, which clipped the left edge of every line.
 - The **Tiles**, **Jigsaw**, **Assembler** and **Masonry** page entry animations now render. Their pieces were placed thousands of pixels away from the page, so nothing was drawn and the page simply appeared instead of animating in.
 - Continuous page entry animations now actually play: a page's animation starts when it scrolls into view, not a tile early while it is still off screen, so pages slide and fade in instead of snapping into place.
 - Page entry animations no longer flicker or end early: a page's replacement fade ran at the same time and overwrote the animation's alpha from its own 200 ms clock, so the page dimmed and re-faded underneath it. The entry animation now owns the appearance, and a page that finds no room in the queue settles in place instead of animating anyway.

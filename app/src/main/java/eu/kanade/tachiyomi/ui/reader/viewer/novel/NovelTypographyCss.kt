@@ -297,13 +297,20 @@ object NovelTypographyCss {
             "{ background-color: transparent !important; }"
 
     private fun elementsRule(t: NovelTypography, textColor: String?): String = buildString {
-        append("body, p, div, span, li, td, th, blockquote, dd, dt, section, article, h1, h2, h3, h4, h5, h6 {")
+        // The text-bearing set, not the headings: forcing the body size onto `h1`-`h6` flattened
+        // every heading to one size, so a book's whole hierarchy vanished - the reported
+        // "heading tags do not work". A heading's size is the book's (or the engine's own
+        // relative default) and scales from the base size set on `html`/`body` above.
+        append("body, p, div, span, li, td, th, blockquote, dd, dt, section, article {")
         append(" font-size: var(--kmk-font-size) !important;")
         append(" line-height: var(--kmk-line) !important;")
         if (t.fontSpacing != 0f) append(" letter-spacing: var(--kmk-tracking) !important;")
         if (t.wordSpacing != 0f) append(" word-spacing: var(--kmk-word) !important;")
         textColor?.let { append(" color: $it !important;") }
         append(" }")
+        appendLine()
+        // Headings keep their own scale; only the shared rhythm is asserted on them.
+        append("h1, h2, h3, h4, h5, h6 { line-height: var(--kmk-line) !important; }")
     }
 
     /**

@@ -101,8 +101,17 @@ object NovelInline {
      */
     fun inline(markup: String, baseUrl: String, fetch: Fetcher): String {
         val budget = Budget(fetch)
-        return EXTERNAL_TAG.replace(markup) { match -> rewriteTag(match.value, baseUrl, budget) }
+        val tagsInlined = EXTERNAL_TAG.replace(markup) { match -> rewriteTag(match.value, baseUrl, budget) }
+        // A publisher's inline <style> carries the same url() references as a linked sheet, and
+        // it resolves them against the document it lives in - which in an appended continuous
+        // fragment is no longer the document it came from. Inline them where the sheet is.
+        return STYLE_BLOCK.replace(tagsInlined) { match ->
+            "${match.groupValues[1]}${inlineCssUrls(match.groupValues[2], baseUrl, budget)}${match.groupValues[3]}"
+        }
     }
+
+    /** The opening tag, body and closing tag of an inline stylesheet, kept apart. */
+    private val STYLE_BLOCK = Regex("""(<style\b[^>]*>)([\s\S]*?)(</style\s*>)""", RegexOption.IGNORE_CASE)
 
     /**
      * The spend-accounting for one document.
@@ -152,14 +161,53 @@ object NovelInline {
      * publisher's own typography, without which drop caps and ruby rules quietly vanish. Anything
      * else — scripts, video, icons — is left to the serving path.
      */
-    private val EXTERNAL_TAG = Regex("""<img\b[^>]*>|<image\b[^>]*>|<link\b[^>]*>""", RegexOption.IGNORE_CASE)
+    private val EXTERNAL_TAG = Regex(
+        """<img\b[^>]*>|<image\b[^>]*>|<source\b[^>]*>|<link\b[^>]*>""",
+        RegexOption.IGNORE_CASE,
+    )
 
     private fun rewriteTag(tag: String, baseUrl: String, budget: Budget): String = when {
-        tag.startsWith("<img", ignoreCase = true) -> rewriteAttribute(tag, baseUrl, budget, setOf("src"))
+        tag.startsWith("<img", ignoreCase = true) ->
+            rewriteSrcset(rewriteAttribute(tag, baseUrl, budget, setOf("src")), baseUrl, budget)
         tag.startsWith("<image", ignoreCase = true) -> rewriteAttribute(tag, baseUrl, budget, setOf("xlink:href", "href"))
+        // A <source> in a <picture> carries the candidate list the engine prefers over <img src>.
+        tag.startsWith("<source", ignoreCase = true) -> rewriteSrcset(tag, baseUrl, budget)
         tag.startsWith("<link", ignoreCase = true) -> inlineStylesheet(tag, baseUrl, budget)
         else -> tag
     }
+
+    /**
+     * `srcset` is a candidate list, and the engine picks from it before `src`. Left alone in an
+     * appended continuous fragment it resolves against the live document's directory, so the
+     * illustration silently points at the wrong file and does not render - the reported
+     * missing images. Every candidate gets the same treatment as `src`: inlined when it fits,
+     * re-spelled absolute when it is this book's file, kept for an external URL, and dropped
+     * when it can be neither. An emptied list loses the attribute so `src` wins.
+     */
+    private fun rewriteSrcset(tag: String, baseUrl: String, budget: Budget): String {
+        val attribute = SRCSET.find(tag) ?: return tag
+        val value = attribute.groupValues[2].ifEmpty { attribute.groupValues[3] }
+        val kept = value.split(',').mapNotNull { candidate ->
+            val match = SRCSET_ENTRY.matchEntire(candidate.trim()) ?: return@mapNotNull null
+            val (url, descriptor) = match.groupValues[1] to match.groupValues[2]
+            val absolute = resolve(baseUrl, url) ?: return@mapNotNull "$url$descriptor"
+            // Not this book's to copy - keep the publisher's spelling, as `src` does.
+            if (!EpubArchiveUrls.isArchiveUrl(absolute)) return@mapNotNull "$url$descriptor"
+            val data = budget.dataUri(absolute) ?: absolute
+            "$data$descriptor"
+        }
+        return if (kept.isEmpty()) {
+            tag.replaceRange(attribute.range, "")
+        } else {
+            tag.replaceRange(attribute.range, "${attribute.groupValues[1]}\"${kept.joinToString(", ")}\"")
+        }
+    }
+
+    /** `srcset="…"` (or single-quoted) with its name and `=` prefix kept. */
+    private val SRCSET = Regex("""(\ssrcset\s*=\s*)(?:"([^"]*)"|'([^']*)')""", RegexOption.IGNORE_CASE)
+
+    /** One candidate: a URL and its optional descriptor (`2x`, `640w`), kept verbatim. */
+    private val SRCSET_ENTRY = Regex("""^(\S+)(\s+.*)?$""")
 
     /**
      * Rewrites the first of [names] found anywhere in [tag] to its `data:` URI.
@@ -212,14 +260,17 @@ object NovelInline {
 
         val cssUrl = resolve(baseUrl, href) ?: return tag
         val css = budget.textOf(cssUrl) ?: return tag
-        val inlined = CSS_URL.replace(css) { match ->
+        return "<style>${inlineCssUrls(css, cssUrl, budget)}</style>"
+    }
+
+    /** Every CSS `url()` resolved against the sheet's own URL and inlined when it is this book's. */
+    private fun inlineCssUrls(css: String, cssUrl: String, budget: Budget): String =
+        CSS_URL.replace(css) { match ->
             // External url()s (a CDN font, a web background) are the publisher's business.
             val absolute = resolve(cssUrl, match.groupValues[1]) ?: return@replace match.value
             val data = budget.dataUri(absolute) ?: return@replace match.value
             "url($data)"
         }
-        return "<style>$inlined</style>"
-    }
 
     /**
      * `url(...)` in CSS: optional quotes, value captured up to the closing paren.

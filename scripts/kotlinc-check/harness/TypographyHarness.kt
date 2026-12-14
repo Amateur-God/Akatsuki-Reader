@@ -134,6 +134,15 @@ fun main() {
     check("closing tag escaped", hostile.contains("</style><p>"), false)
     checkTrue("escaped form present", hostile.contains("""<\/style>"""))
 
+    // ---------------- headings keep the book's own scale ----------------
+    // The reported bug: every heading rendered at the body size, because the element ladder
+    // forced --kmk-font-size onto h1-h6 as well.
+    val headingCss = NovelTypographyCss.stylesheet(NovelTypography())
+    val sizeLadder = headingCss.lines().first {
+        it.contains("font-size: var(--kmk-font-size)") && it.contains("blockquote")
+    }
+    check("the size ladder skips the headings", sizeLadder.contains("h1"), false)
+
     // ---------------- a background implies a text colour ----------------
     // The reported bug: any background other than white made the page unreadable, because the sheet
     // honoured a reader-chosen background and left the text in the publisher's own colour.

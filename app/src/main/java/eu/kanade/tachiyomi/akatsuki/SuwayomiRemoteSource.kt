@@ -221,7 +221,7 @@ class SuwayomiRemoteSource(val serverSourceId: String) : HttpSource(), Configura
      * read in full while the server's slot is held, so the slot counts until the page is here.
      */
     override suspend fun getImage(page: Page): okhttp3.Response {
-        if (!AkatsukiClient.paced()) return super.getImage(page)
+        if (!AkatsukiBackground.isActive()) return super.getImage(page)
         return AkatsukiClient.send(imageRequest(page), { client.newCachelessCallWithProgress(it, page) }) { response ->
             if (!response.isSuccessful) {
                 response.close()

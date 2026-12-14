@@ -244,15 +244,6 @@ object AkatsukiServerSource : HttpSource(), ConfigurableSource, UnmeteredSource 
             screen.addPreference(this)
         }
 
-        SwitchPreferenceCompat(context).apply {
-            key = AkatsukiPreferences.KEY_SERVER_PACING
-            title = "Let the server pace background work"
-            summary = "Downloads, library updates and sync run only as fast as the server says it can take, so " +
-                "what you open comes first. Off: everything goes straight to the server."
-            setDefaultValue(false)
-            screen.addPreference(this)
-        }
-
         Preference(context).apply {
             title = "Test connection"
             summary = "Log in and load the server's sources"

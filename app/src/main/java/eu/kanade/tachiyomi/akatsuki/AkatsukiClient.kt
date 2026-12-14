@@ -59,12 +59,6 @@ object AkatsukiClient {
      */
     val background = AkatsukiBackgroundLimiter(ceiling = 16, fallback = 6)
 
-    /** Whether background work is paced by the server: the setting, replaced in tests. */
-    internal var pacing: () -> Boolean = { AkatsukiPreferences.serverPacing }
-
-    /** True for background work while the server paces it. */
-    internal suspend fun paced(): Boolean = AkatsukiBackground.isActive() && pacing()
-
     /** Times a background request is retried after the server said it is busy, before it fails as usual. */
     private const val BUSY_RETRIES = 4
 
@@ -246,7 +240,7 @@ object AkatsukiClient {
         newCall: (okhttp3.Request) -> okhttp3.Call,
         read: suspend (okhttp3.Response) -> T,
     ): T {
-        if (!paced()) return read(newCall(request).await())
+        if (!AkatsukiBackground.isActive()) return read(newCall(request).await())
         val tagged = request.newBuilder().header(AkatsukiBackground.HEADER, AkatsukiBackground.VALUE).build()
         var attempt = 0
         while (true) {

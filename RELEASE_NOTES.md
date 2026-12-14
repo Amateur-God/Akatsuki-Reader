@@ -16,6 +16,8 @@ files moved. See .github/scripts/release_notes.py.
 
 ### Improve
 
+- Page entry animations are cheaper while scrolling: at most two run at once, a page's pieces are laid out once instead of on every frame and only the on-screen ones are drawn, and a queued page that scrolls out stops waiting instead of spending its animation off screen.
+- The entry queue now animates the page you are reading first, then the most visible ones, and a live duration change no longer rewinds an animation that is already running.
 - Continuous page entry animations now run as an overlapping wave: pages that stream in together queue up and start half an entry apart instead of all animating at once and instead of filling the screen one page per full duration.
 - Page entry animations now mirror their vertical motion when you scroll back up: a page entering from above slides down (and its pieces animate bottom to top) instead of replaying the downward gesture. Horizontal motion keeps its direction.
 - Continuous loading is lighter: settled pages return to the normal whole-page renderer after chunked entry animations, and download progress updates are coalesced instead of forcing a recomposition for every source tick.

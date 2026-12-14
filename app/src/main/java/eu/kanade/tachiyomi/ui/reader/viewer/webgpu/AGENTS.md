@@ -285,7 +285,11 @@ publishes immutable snapshots. `DeviceTier`/`MemoryPressure` are shared with `co
   the chunked styles draw nothing and the page just appears - reported as "tile-based animations
   do not render". `PageEntryChunksHarness` and renderer `PageEntryChunksTest` pin the mapping:
   every piece lands inside the settled rect, the crop fills it, and the centre does not move
-  while a piece scales.
+  while a piece scales. The layout is cut once per page and cached (`entryChunksFor`, a bounded
+  LRU keyed by style, direction and page size) instead of being re-derived with its PRNG on
+  every frame of the entry, and a piece whose transformed bounds miss the target is skipped
+  before its draw, so a page much taller than the viewport does not pay for the pieces no one
+  can see.
 - **An entry animation's clock starts when the page is in the viewport, not when it enters the
   render snapshot.** The continuous walk includes decoded pages up to a tile beyond either
   viewport edge so their tiles can be prepared; starting the 180 ms clock there spends the whole
@@ -294,23 +298,32 @@ publishes immutable snapshots. `DeviceTier`/`MemoryPressure` are shared with `co
   the gate; a started clock still runs to completion so leaving early cannot freeze a page
   mid-entry. `PageEntryChunksHarness` and `PageEntryMotionTest` pin the geometry.
 - **Entries are queued and staggered, and their length is a setting.** Pages that scroll in
-  together wait in `PageEntryQueue` (`PageEntryMotion.kt`, bounded at four) in reading order of
-  travel, a waiting page stays hidden until its turn, the read-through page jumps the queue, and
-  a page that leaves the walk or finds no room settles instead of waiting forever. Only a page
-  still in the viewport may wait: a queued page that scrolls out is dropped - nothing was drawn,
-  so it can animate when it returns - instead of spending its animation on preload and delaying
-  the visible pages. The next
-  queued page starts `pageEntryStaggerNanos` (half the entry duration) into the previous one,
-  not after it finishes: by then the previous page has spent ~87% of its motion, so the seam
-  stays readable while a burst of pages runs as an overlapping wave instead of filling the
-  screen one page per full duration. A page that finds no room is marked `entrySettled` and drawn in
-  place - it must never start its clock later and jump back to invisible. A queued page is not
-  drawn at all - a full-page draw at alpha 0, or every chunk of a chunked style, is pure GPU
-  waste. `pref_page_entry_duration` (percent, default 100, clamped 25-400) scales every style's
-  own duration through `pageEntryDurationMs(animation, scale)`; 100% is exactly the old timing.
+  together wait in `PageEntryQueue` (`PageEntryMotion.kt`, bounded at four), ranked by
+  `rankEntryCandidates`: the read-through page first, then the most visible
+  (`pageVisibleFraction`), then reading order of travel. Ranking by visibility is what keeps a
+  bounded queue animating the page the reader is looking at instead of whichever page the walk
+  reached first. A waiting page stays hidden until its turn, and a page that leaves the walk or
+  finds no room settles instead of waiting forever. Only a page still in the viewport may wait:
+  a queued page that scrolls out is dropped - nothing was drawn, so it can animate when it
+  returns - instead of spending its animation on preload and delaying the visible pages. The
+  next queued page starts `pageEntryStaggerNanos` (half the entry duration) into the previous
+  one, not after it finishes: by then the previous page has spent ~87% of its motion, so the
+  seam stays readable while a burst of pages runs as an overlapping wave instead of filling the
+  screen one page per full duration. `pageEntryMayStart` also caps concurrent entries at
+  `PAGE_ENTRY_MAX_CONCURRENT` (two), which bounds the per-frame entry draw work however many
+  pages are in flight. The duration is pinned on the page at `beginEntry`, so changing the
+  setting live never rewinds a running entry (progress is elapsed over duration). A page that
+  finds no room is marked `entrySettled` and drawn in place - it must never start its clock
+  later and jump back to invisible. A queued page is not drawn at all - a full-page draw at
+  alpha 0, or every chunk of a chunked style, is pure GPU waste. `pref_page_entry_duration`
+  (percent, default 100, clamped 25-400) scales every style's own duration through
+  `pageEntryDurationMs(animation, scale)`; 100% is exactly the old timing.
   `PageEntryQueueHarness`, `PageEntryQueueTest`,
-  `PageEntryChunksTest.durationScalesWithTheSetting` and
-  `PageEntryMotionTest.theNextEntryStartsStaggeredIntoThePreviousOne` pin it.
+  `PageEntryChunksTest.durationScalesWithTheSetting`,
+  `PageEntryMotionTest.theNextEntryStartsStaggeredIntoThePreviousOne`,
+  `PageEntryMotionTest.startsAreCappedAndSpaced`,
+  `PageEntryMotionTest.admissionRanksReadThroughThenVisibilityThenOrder` and
+  `PageEntryMotionTest.visibleFractionMeasuresTheOverlap` pin it.
 - **An entry animation owns its page's appearance.** `ImagePage.beginEntry` cancels a running
   replacement fade, and `fadeIn` refuses to start while an entry is active: both write the same
   alpha veil from different clocks, so together they flickered the page and the 200 ms fade

@@ -88,8 +88,10 @@ class UpscaleController(
     // ---- page upscaling (the reader seam) ----
 
     /**
-     * Upscales one page for display; null means "show the original". Cache-first per plan step,
-     * then inference; every demotion recorded in the status hub. Never throws.
+     * Upscales one page for display; null means "show the original". Reader requests are
+     * cache-first per plan step, then inference; [ReaderKind.DOWNLOAD] bypasses cache reads,
+     * writes, and single-flight sharing because it builds a durable chapter, not a cache entry.
+     * Every demotion is recorded in the status hub. Never throws.
      */
     suspend fun upscaleDisplayBytes(
         mangaId: Long,
@@ -108,12 +110,16 @@ class UpscaleController(
             return null
         }
 
+        // DownloadUpscaleWork rewrites the chapter itself, so it must run every page independently of
+        // the ephemeral reader cache and of reader work that can be cancelled during browsing.
+        val usePageCache = config.cacheEnabled && readerKind != ReaderKind.DOWNLOAD
+        val shareInFlight = readerKind != ReaderKind.DOWNLOAD
         var lastBackend: String? = null
         for (step in plan.steps) {
             val backend = backendFor(step) ?: continue
             val modelId = modelIdOf(step)
             val cacheKey = cacheKeyFor(bytes, step, plan)
-            if (config.cacheEnabled) {
+            if (usePageCache) {
                 cache.getCached(cacheKey)?.let { cached ->
                     status.markDone(mangaId, chapterId, pageIndex, backend.id, modelId, 0, fromCache = true)
                     status.tryEmit(
@@ -134,7 +140,8 @@ class UpscaleController(
             val start = System.currentTimeMillis()
             val outcome = processStep(
                 cacheKey = cacheKey,
-                cacheEnabled = config.cacheEnabled,
+                cacheEnabled = usePageCache,
+                shareInFlight = shareInFlight,
                 backend = backend,
                 request = UpscaleRequest(
                     mangaId = mangaId,
@@ -228,6 +235,7 @@ class UpscaleController(
             val outcome = processStep(
                 cacheKey = cacheKey,
                 cacheEnabled = config.cacheEnabled,
+                shareInFlight = true,
                 backend = backend,
                 request = UpscaleRequest(
                     mangaId = work.mangaId,
@@ -293,27 +301,25 @@ class UpscaleController(
     // ---- internals ----
 
     /**
-     * Runs a plan step once for all callers waiting on the same cache key. The owner writes the
-     * cache before releasing waiters; both display and prefetch therefore share the native call
-     * instead of sequentially repeating it after the inference semaphore is released.
+     * Runs a plan step once for reader callers waiting on the same cache key. The owner writes
+     * the cache before releasing waiters; display and prefetch therefore share the native call
+     * instead of sequentially repeating it after the inference semaphore is released. Durable
+     * download work opts out of both sides so a cancelled reader cannot cancel its result.
      */
     private suspend fun processStep(
         cacheKey: String,
         cacheEnabled: Boolean,
+        shareInFlight: Boolean,
         backend: UpscalerBackend,
         request: UpscaleRequest,
     ): UpscaleOutcome? {
+        if (!shareInFlight) return runBackend(backend, request)
+
         val new = CompletableDeferred<UpscaleOutcome?>()
         val existing = stepInFlight.putIfAbsent(cacheKey, new)
         if (existing != null) return existing.await()
         try {
-            val outcome = runCatching { backend.process(request) }.getOrElse { error ->
-                if (error is kotlinx.coroutines.CancellationException) throw error
-                logcat(LogPriority.WARN) {
-                    "Upscale ${backend.id}/${request.target.modelId} failed: ${error.message}"
-                }
-                null
-            }
+            val outcome = runBackend(backend, request)
             if (outcome is UpscaleOutcome.Served && cacheEnabled) {
                 cache.putCached(cacheKey, outcome.bytes)
             }
@@ -325,6 +331,17 @@ class UpscaleController(
         } finally {
             stepInFlight.remove(cacheKey, new)
         }
+    }
+
+    private suspend fun runBackend(
+        backend: UpscalerBackend,
+        request: UpscaleRequest,
+    ): UpscaleOutcome? = runCatching { backend.process(request) }.getOrElse { error ->
+        if (error is kotlinx.coroutines.CancellationException) throw error
+        logcat(LogPriority.WARN) {
+            "Upscale ${backend.id}/${request.target.modelId} failed: ${error.message}"
+        }
+        null
     }
 
     private fun buildPolicyInput(

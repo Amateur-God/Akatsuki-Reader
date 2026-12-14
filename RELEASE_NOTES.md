@@ -13,3 +13,5 @@ files moved. See .github/scripts/release_notes.py.
 ### Improve
 
 ### Fix
+
+- Automatic downloaded-chapter upscaling no longer stops at reader-cache hits or gets cancelled with reader work. Every page now runs independently, and the reader cache is left untouched.

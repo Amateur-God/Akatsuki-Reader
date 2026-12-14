@@ -68,7 +68,10 @@ backends it drives.
   `UpscaleReaderBridge` does not upscale them again at read time; clear that marker whenever the
   download is deleted or re-downloaded. Never route this through `UpscalePageCache`: it lives in
   `cacheDir`, expires, and keys on source bytes, so a rewritten page would hash as new and be
-  upscaled twice.
+  upscaled twice. `ReaderKind.DOWNLOAD` therefore bypasses cache reads, cache writes AND the
+  cache-key single-flight map: joining a reader's deferred let a reader cancellation abort the
+  durable worker mid-chapter. Ordinary reader/prefetch sharing stays intact.
+  `UpscaleDownloadCacheHarness` and `UpscaleControllerConcurrencyTest` pin all three boundaries.
 - **MTL is decoupled by design.** `UpscalePreferences` has no `TranslationPreferences`
   dependency and no MTL gate; the per-manga toggle on MangaScreen shows whenever the global
   switch is on. Do not reintroduce the gate.

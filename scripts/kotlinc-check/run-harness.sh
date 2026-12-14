@@ -339,6 +339,28 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
         )
         UPSCALE_CP=":$COROUTINES"
     fi
+    # Download-time upscaling drives the real controller and disk cache. Only the Android/native
+    # boundaries are stubbed; the cache-first decision and its ReaderKind.DOWNLOAD bypass stay real.
+    if [ "$NAME" = "UpscaleDownloadCacheHarness" ]; then
+        SOURCES=(
+            "$REPO_ROOT/upscale/src/main/kotlin/upscale/UpscaleController.kt"
+            "$REPO_ROOT/upscale/src/main/kotlin/upscale/UpscaleConfigSource.kt"
+            "$REPO_ROOT/upscale/src/main/kotlin/upscale/sched/PrefetchScheduler.kt"
+            "$REPO_ROOT/upscale/src/main/kotlin/upscale/store/UpscalePageCache.kt"
+            "$REPO_ROOT/scripts/kotlinc-check/stubs/logcat/LogPriority.kt"
+            "$REPO_ROOT/scripts/kotlinc-check/stubs/tachiyomi/core/common/util/system/LogcatStub.kt"
+            "$REPO_ROOT/scripts/kotlinc-check/stubs/tachiyomi/core/common/util/system/ImageUtilStub.kt"
+        )
+        while IFS= read -r f; do SOURCES+=("$f"); done < <(
+            find "$REPO_ROOT/upscale/src/main/kotlin/upscale/core" \
+                 "$REPO_ROOT/upscale/src/main/kotlin/upscale/identity" \
+                 "$REPO_ROOT/upscale/src/main/kotlin/upscale/policy" \
+                 "$REPO_ROOT/upscale/src/main/kotlin/upscale/status" \
+                 "$REPO_ROOT/scripts/kotlinc-check/harness/upscaledownload" \
+                 -name '*.kt' 2>/dev/null | sort -u
+        )
+        UPSCALE_CP=":$COROUTINES"
+    fi
 
     # The WebGPU reader's pure policy. Each of these files carries no Android import precisely so it
     # can be compiled here directly rather than stubbed: a stub would be a *copy*, and a test that

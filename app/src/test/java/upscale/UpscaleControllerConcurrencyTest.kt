@@ -91,6 +91,46 @@ class UpscaleControllerConcurrencyTest {
         display.await() shouldBe bytes
         fixture.backend.calls shouldBe listOf(1)
     }
+
+    @Test
+    fun `download upscaling bypasses cache reads and writes without disabling reader caching`() = runTest {
+        val fixture = ControllerFixture(this, mangaOverride = true)
+        val bytes = byteArrayOf(7, 8, 9)
+        fixture.controller.upscaleDisplayBytes(1L, 2L, 1, bytes, ReaderKind.PAGER) shouldBe bytes
+        fixture.backend.calls.clear()
+        val readerCacheReads = fixture.cacheReads.get()
+        val readerCacheWrites = fixture.cacheWrites.get()
+
+        fixture.controller.upscaleDisplayBytes(1L, 2L, 1, bytes, ReaderKind.DOWNLOAD) shouldBe bytes
+
+        fixture.backend.calls shouldBe listOf(1)
+        fixture.cacheReads.get() shouldBe readerCacheReads
+        fixture.cacheWrites.get() shouldBe readerCacheWrites
+        fixture.controller.upscaleDisplayBytes(1L, 2L, 1, bytes, ReaderKind.PAGER) shouldBe bytes
+        fixture.backend.calls shouldBe listOf(1)
+    }
+
+    @Test
+    fun `cancelling reader work does not cancel a download upscale with the same key`() = runTest {
+        val fixture = ControllerFixture(this, mangaOverride = true, gated = true)
+        val bytes = byteArrayOf(7, 8, 9)
+        val reader = async {
+            fixture.controller.upscaleDisplayBytes(1L, 2L, 1, bytes, ReaderKind.PAGER)
+        }
+        runCurrent()
+        fixture.backend.calls shouldBe listOf(1)
+
+        val download = async {
+            fixture.controller.upscaleDisplayBytes(1L, 2L, 1, bytes, ReaderKind.DOWNLOAD)
+        }
+        runCurrent()
+        fixture.backend.calls shouldBe listOf(1, 1)
+
+        reader.cancel()
+        fixture.gate.complete(Unit)
+        download.await() shouldBe bytes
+        fixture.backend.calls shouldBe listOf(1, 1)
+    }
 }
 
 private class ControllerFixture(
@@ -109,10 +149,16 @@ private class ControllerFixture(
         override fun current(): UpscaleConfig = config
         override suspend fun overrideForManga(mangaId: Long): Boolean? = null
     }
+    val cacheReads = AtomicInteger(0)
+    val cacheWrites = AtomicInteger(0)
     private val cache = mockk<UpscalePageCache>().also { cache ->
-        every { cache.getCached(any()) } answers { cached[firstArg()] }
+        every { cache.getCached(any()) } answers {
+            cacheReads.incrementAndGet()
+            cached[firstArg()]
+        }
         every { cache.putCached(any(), any()) } answers {
             cached[firstArg()] = secondArg()
+            cacheWrites.incrementAndGet()
             Unit
         }
     }
@@ -156,18 +202,20 @@ private class BlockingBackend(
     override val capabilities = UpscalerCapabilities(kind = UpscalerKind.BYTE)
     override val readiness = MutableStateFlow<Readiness>(Readiness.Ready)
 
-    override suspend fun process(request: UpscaleRequest): UpscaleOutcome = inference.withPermit {
+    override suspend fun process(request: UpscaleRequest): UpscaleOutcome {
         calls += request.pageIndex
-        gate.await()
-        if (failures > 0) {
-            failures--
-            throw java.io.IOException("injected inference failure")
+        return inference.withPermit {
+            gate.await()
+            if (failures > 0) {
+                failures--
+                throw java.io.IOException("injected inference failure")
+            }
+            UpscaleOutcome.Served(
+                bytes = request.sourceBytes,
+                backendId = id,
+                modelId = request.target.modelId,
+                elapsedMs = 1L,
+            )
         }
-        UpscaleOutcome.Served(
-            bytes = request.sourceBytes,
-            backendId = id,
-            modelId = request.target.modelId,
-            elapsedMs = 1L,
-        )
     }
 }

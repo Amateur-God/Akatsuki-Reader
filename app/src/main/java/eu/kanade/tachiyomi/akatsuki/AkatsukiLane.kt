@@ -32,14 +32,11 @@ object AkatsukiBackground : AbstractCoroutineContextElement(AkatsukiBackgroundKe
 object AkatsukiBackgroundKey : CoroutineContext.Key<AkatsukiBackground>
 
 /**
- * How many background requests run at once: as many as the server last said it can take ([update]), never more
- * than [ceiling] so the user's requests always have room. Servers that send no limit get [fallback].
+ * How many background requests run at once: as many as the server last said it can take ([update]); the app sets no
+ * number of its own. Until the server says (and with servers that never do) there is no limit.
  */
-class AkatsukiBackgroundLimiter(
-    private val ceiling: Int,
-    private val fallback: Int,
-) {
-    private val limit = MutableStateFlow(fallback.coerceIn(1, ceiling))
+class AkatsukiBackgroundLimiter {
+    private val limit = MutableStateFlow(Int.MAX_VALUE)
     private val inFlight = MutableStateFlow(0)
 
     val currentLimit: Int get() = limit.value
@@ -48,7 +45,7 @@ class AkatsukiBackgroundLimiter(
     /** The server's limit from a response header; a limit of 0 still lets one request through to ask again. */
     fun update(serverLimit: Int?) {
         if (serverLimit == null) return
-        limit.value = serverLimit.coerceIn(1, ceiling)
+        limit.value = serverLimit.coerceAtLeast(1)
     }
 
     suspend fun <T> withSlot(block: suspend () -> T): T {
@@ -72,7 +69,8 @@ class AkatsukiBackgroundLimiter(
          * it is unit-tested.
          */
         fun backoff(retryAfter: Int?, attempt: Int, random: Random = Random.Default): Duration {
-            val base = (retryAfter ?: 2).coerceIn(1, 60).seconds * (attempt + 1)
+            // the server sets the pace; growing waits, up to a minute, keep a long-busy server from being asked too often
+            val base = ((retryAfter ?: 2).coerceIn(1, 60).seconds * (attempt + 1)).coerceAtMost(60.seconds)
             return base + random.nextLong(0, 1000).milliseconds
         }
 

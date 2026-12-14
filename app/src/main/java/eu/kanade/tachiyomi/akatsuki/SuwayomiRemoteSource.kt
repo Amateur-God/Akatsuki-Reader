@@ -222,7 +222,7 @@ class SuwayomiRemoteSource(val serverSourceId: String) : HttpSource(), Configura
      */
     override suspend fun getImage(page: Page): okhttp3.Response {
         if (!AkatsukiBackground.isActive()) return super.getImage(page)
-        return AkatsukiClient.send(imageRequest(page), { client.newCachelessCallWithProgress(it, page) }) { response ->
+        return AkatsukiClient.send(imageRequest(page), { c, r -> c.newCachelessCallWithProgress(r, page) }) { response ->
             if (!response.isSuccessful) {
                 response.close()
                 throw eu.kanade.tachiyomi.network.HttpException(response.code)

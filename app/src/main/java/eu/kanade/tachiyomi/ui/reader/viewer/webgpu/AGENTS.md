@@ -278,7 +278,9 @@ publishes immutable snapshots. `DeviceTier`/`MemoryPressure` are shared with `co
   source rect, so the rect that reaches the renderer is in page pixels. The page's pixels map
   across the settled screen rect through `PageEntryPlacement` and `pageEntryPieceX`/`pageEntryPieceY`
   (pure, same file): the visible part of the page (the crop, or the whole page) fills the settled
-  rect, and a piece scales around its own centre and slides by a fraction of the page. Mapping
+  rect, and a piece scales around its own centre and slides by a fraction of the placement's
+  `offsetHeight` - the page by default, the viewport from the continuous state, so a long page
+  does not move proportionally farther (and read as faster) in the same duration. Mapping
   page pixels as if they were fractions puts every piece thousands of pixels off its slot, so
   the chunked styles draw nothing and the page just appears - reported as "tile-based animations
   do not render". `PageEntryChunksHarness` and renderer `PageEntryChunksTest` pin the mapping:
@@ -294,7 +296,10 @@ publishes immutable snapshots. `DeviceTier`/`MemoryPressure` are shared with `co
 - **Entries are queued and staggered, and their length is a setting.** Pages that scroll in
   together wait in `PageEntryQueue` (`PageEntryMotion.kt`, bounded at four) in reading order of
   travel, a waiting page stays hidden until its turn, the read-through page jumps the queue, and
-  a page that leaves the walk or finds no room settles instead of waiting forever. The next
+  a page that leaves the walk or finds no room settles instead of waiting forever. Only a page
+  still in the viewport may wait: a queued page that scrolls out is dropped - nothing was drawn,
+  so it can animate when it returns - instead of spending its animation on preload and delaying
+  the visible pages. The next
   queued page starts `pageEntryStaggerNanos` (half the entry duration) into the previous one,
   not after it finishes: by then the previous page has spent ~87% of its motion, so the seam
   stays readable while a burst of pages runs as an overlapping wave instead of filling the

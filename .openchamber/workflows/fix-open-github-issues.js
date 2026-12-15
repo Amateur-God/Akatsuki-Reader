@@ -31,11 +31,7 @@ const models = {
     "nvidia/minimaxai/minimax-m3.1-flash#thinking"
   ],
   publish: ["nvidia/stepfun-ai/step-5-preview#high"],
-  close: ["nvidia/thinkingmachines/inkling-2-small#low"],
-  webgpu: [
-    "nvidia/moonshotai/kimi-k3.1-pro#high",
-    "nvidia/moonshotai/kimi-k3.1-pro#high"
-  ]
+  close: ["nvidia/thinkingmachines/inkling-2-small#low"]
 };
 
 if (publishRequested && !build) {
@@ -195,11 +191,6 @@ function validPathList(paths, allowEmpty = true) {
   return true;
 }
 
-function webgpuPath(path) {
-  return path.startsWith("app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/webgpu/")
-    || path.startsWith("external/webgpuviewer-houri/");
-}
-
 async function invoke(prompt, options) {
   try {
     return { value: await agent(prompt, options), error: "" };
@@ -273,7 +264,7 @@ function normalizeImplementation(value, issue, baseCommit) {
 }
 
 async function implementIssue(issue, baseCommit) {
-  const routes = issue.webgpu ? models.webgpu : models.implement;
+  const routes = models.implement;
   const attempts = [];
   let previousFailure = "";
   for (let index = 0; index < Math.min(maxAgentAttempts, routes.length); index += 1) {
@@ -390,15 +381,12 @@ const netChanges = implementations.filter(result => result.status === "implement
 if (!netChanges.length) {
   return { summary: "Every selected issue was skipped with no net change; verification and publication were not run.", issues, baseCommit, implementations, verification: null, publish: null, closed: null };
 }
-const usesWebGpu = issues.some(issue => issue.webgpu)
-  || implementations.some(result => result.webgpu || result.filesChanged.some(webgpuPath));
-
 phase("Verify");
 let verification = null;
 let verificationAssessment = null;
 const verificationAttempts = [];
 let previousFailure = "";
-const verifyRoutes = usesWebGpu ? models.webgpu : models.verify;
+const verifyRoutes = models.verify;
 for (let round = 1; round <= maxVerificationAttempts; round += 1) {
   const compactImplementations = implementations.map(result => ({
     number: result.number,

@@ -339,12 +339,17 @@ test("unexpected closer output is surfaced instead of trusted", async () => {
   assert.deepEqual(run.result.unexpectedClosed, [999]);
 });
 
-test("WebGPU implementation and verification use only active NVIDIA Kimi", async () => {
-  const webgpuIssue = { ...issue, webgpu: true };
-  const run = await runWorkflow({ issues: [webgpuIssue] });
-  assert.equal(callsOf(run, "implement")[0].options.model, "nvidia/moonshotai/kimi-k3.1-pro#high");
-  assert.equal(callsOf(run, "verify")[0].options.model, "nvidia/moonshotai/kimi-k3.1-pro#high");
-  assert.doesNotMatch(workflowSource, /console-nvidia/);
+test("WebGPU issues use the same model routes as other issues", async () => {
+  const standard = await runWorkflow();
+  const webgpu = await runWorkflow({ issues: [{ ...issue, webgpu: true }] });
+  assert.deepEqual(
+    callsOf(webgpu, "implement").map(call => call.options.model),
+    callsOf(standard, "implement").map(call => call.options.model),
+  );
+  assert.deepEqual(
+    callsOf(webgpu, "verify").map(call => call.options.model),
+    callsOf(standard, "verify").map(call => call.options.model),
+  );
 });
 
 test("prompt-injection issue text stays out of publish and close manifests", async () => {

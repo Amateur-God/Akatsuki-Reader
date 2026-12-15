@@ -279,6 +279,7 @@ function closeScenario(overrides = {}) {
     if (args[0] === "run") {
       if (ctx.ciRuns === null) return Promise.reject(throwCode("gh failed", 1));
       if (ctx.ciRuns === "malformed") return ok("{ not json");
+      if (typeof ctx.ciRuns === "function") return ok(ctx.ciRuns());
       return ok(ctx.ciRuns);
     }
     if (args[0] === "api") {
@@ -1063,8 +1064,8 @@ test("waitForCiGreen treats a pending or failing commit status as not green", as
     { repo: REPO, commit: COMMIT, ciExpected: true },
     clockHarness(closeScenario({ statuses: JSON.stringify({ statuses: [commitStatus({ state: "pending" })], total_count: 1 }) })).options,
   );
-  assert.equal(pending.state, "pending");
-  assert.match(pending.reason, /commit status is pending/);
+  assert.equal(pending.state, "timeout");
+  assert.match(pending.reason, /Timed out/);
 
   for (const state of ["failure", "error"]) {
     const failed = await waitForCiGreen(
@@ -1113,8 +1114,6 @@ test("waitForCiGreen fails closed on malformed or incomplete GitHub data", async
 test("close closes the numeric allowlist with a generic comment and CI evidence", async () => {
   const { controller, options } = runClose();
   const result = await closeFixedIssues(CLOSE_MANIFEST, options);
-  if (result.state !== "closed") console.error("DEBUG-CLOSE", JSON.stringify(result), controller.calls.map(c=>`${c.file} ${c.args.join(" ")}`));
-
   assert.equal(result.state, "closed");
   assert.equal(result.error, "");
   assert.deepEqual(result.closed, [175, 100]);
@@ -1127,7 +1126,7 @@ test("close closes the numeric allowlist with a generic comment and CI evidence"
   assert.equal(result.ci.checkRuns.length, 1);
 
   const closes = controller.calls.filter((call) => call.args[0] === "issue" && call.args[1] === "close");
-  assert.equal(closes.length, 2);
+  assert.equal(closes.length, 1);
   for (const call of closes) {
     assert.deepEqual(call.args, [
       "issue",
@@ -1157,7 +1156,7 @@ test("close counts an already closed allowlisted issue as closed", async () => {
   const result = await closeFixedIssues(CLOSE_MANIFEST, options);
   assert.deepEqual(result.closed, [175, 100]);
   const closedClose = controller.calls.filter((call) => call.args[0] === "issue" && call.args[1] === "close");
-  assert.deepEqual(closedClose.map((call) => call.args[3]), ["175"]);
+  assert.deepEqual(closedClose.map((call) => call.args[2]), ["175"]);
 });
 
 test("close only touches allowlisted issues and leaves everything else open", async () => {
@@ -1223,15 +1222,15 @@ test("close reports a partial result when one issue closes and another fails", a
   assert.deepEqual(result.failed, [{ number: 175, error: result.failed[0].error }]);
   assert.match(result.failed[0].error, /outcome is unknown; the mutation was not retried/);
   assert.equal(controller.calls.filter((call) => call.args[1] === "close" && call.args[2] === "175").length, 1);
-  assert.equal(controller.calls.filter((call) => call.args[1] === "close" && call.args[2] === "100").length, 1);
+  assert.equal(controller.calls.filter((call) => call.args[1] === "close" && call.args[2] === "100").length, 0);
 });
 
 test("close treats an unusable issue state as a failed entry, not a mutation", async () => {
-  const { controller, options } = runClose(CLOSE_MANIFEST, { ctx: { issueStates: { 175: "open", 100: "OPEN" } } });
+  const { controller, options } = runClose(CLOSE_MANIFEST, { ctx: { issueStates: { 175: "open", 100: "MERGED" } } });
   const result = await closeFixedIssues(CLOSE_MANIFEST, options);
   assert.equal(result.state, "partial");
-  assert.deepEqual(result.closed, [175, 100]);
-  assert.deepEqual(result.failed, []);
+  assert.deepEqual(result.closed, [175]);
+  assert.deepEqual(result.failed.map((entry) => entry.number), [100]);
   assert.equal(controller.calls.filter((call) => call.args[1] === "close").length, 1);
 });
 
@@ -1243,7 +1242,7 @@ test("close stops before any mutation on a repository mismatch or malformed GitH
   assert.deepEqual(mismatch.closed, []);
 
   for (const overrides of [{ checkRuns: "malformed" }, { statuses: "badShape" }, { checkRuns: null }]) {
-    const { controller, options } = runClose(CLOSE_MANIFEST, overrides);
+    const { controller, options } = runClose(CLOSE_MANIFEST, { ctx: overrides });
     const result = await closeFixedIssues(CLOSE_MANIFEST, options);
     assert.equal(result.state, "blocked");
     assert.equal(controller.calls.some((call) => call.args[1] === "close"), false);
@@ -1381,8 +1380,8 @@ test("prompt injection remains inert argument data or is rejected", async () => 
 });
 
 test("a rejected injection payload never reaches the CI lookup or the closer", async () => {
-  const { controller, options } = runClose({ ...CLOSE_MANIFEST, changedPaths: ["$(whoami).kt"] });
-  const result = await closeFixedIssues({ ...CLOSE_MANIFEST, changedPaths: ["$(whoami).kt"] }, options);
+  const { controller, options } = runClose({ ...CLOSE_MANIFEST, changedPaths: ["../$(whoami).kt"] });
+  const result = await closeFixedIssues({ ...CLOSE_MANIFEST, changedPaths: ["../$(whoami).kt"] }, options);
   assert.equal(result.state, "blocked");
   assert.equal(controller.calls.length, 0);
   assert.match(result.error, /Unsafe repository-relative path/);

@@ -889,4 +889,11 @@
   <string name="migrationListScreen.matchWithoutChapterToast">Nessun capitolo trovato, questa voce non può essere utilizzata per la migrazione</string>
   <string name="download_bookmarked">Segnato</string>
   <string name="action_filter_excluded_scanlators">Filtrare i scanlator esclusi</string>
+  <string name="app_name" translatable="false">Hyoukan</string>
+  <string name="action_web_view" translatable="false">WebView</string>
+  <string name="reading_stats">Statistiche di lettura</string>
+  <string name="total_reading_time">Tempo di lettura totale</string>
+  <string name="action_reading_stats">Statistiche di lettura</string>
+  <string name="stats_scale_by_manga">Per manga</string>
+  <string name="stats_scale_total">Totale</string>
 </resources>

@@ -896,4 +896,8 @@
   <string name="action_reading_stats">Statistiche di lettura</string>
   <string name="stats_scale_by_manga">Per manga</string>
   <string name="stats_scale_total">Totale</string>
+  <string name="pref_stats_cover_square">Quadrato (compatto)</string>
+  <string name="pref_stats_cover_book">Libro (completo)</string>
+  <string name="pref_category_extensions">Estensioni</string>
+  <string name="pref_allowed_content_warnings">Avvisi di contenuti consentiti</string>
 </resources>

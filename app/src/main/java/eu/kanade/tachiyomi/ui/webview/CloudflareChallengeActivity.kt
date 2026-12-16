@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.ui.webview
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -57,9 +59,11 @@ import tachiyomi.presentation.core.i18n.stringResource
  *
  * The page keeps the original request's user agent, headers and shared cookie jar. Cloudflare ties
  * `cf_clearance` to the user agent, so solving with a different agent would produce clearance this
- * app cannot reuse. Unrelated page content is hidden only when the verification widget can be
- * located; full-page challenges remain visible. A changed `cf_clearance` value resumes parked
- * requests; cancelling or destroying the popup fails them rather than silently retrying invisibly.
+ * app cannot reuse. Unrelated page content is hidden when the verification widget can be located.
+ * Until then the attached WebView stays invisible behind a loading indicator, so an image or other
+ * non-challenge response is never presented as a captcha; Expand reveals the page only on request.
+ * A changed `cf_clearance` value resumes parked requests; cancelling or destroying the popup fails
+ * them rather than silently retrying invisibly.
  *
  * Popup layout, verification-widget discovery, expand/retry controls and cancel semantics were
  * reworked with reference to xkana-shii/komikku `CloudflareChallengeDialog` and
@@ -258,6 +262,10 @@ private fun CloudflareChallengeContent(
                     modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
                 )
 
+                val showPage = CloudflareChallengePopupPolicy.shouldShowPage(
+                    hasWidget = widget != null,
+                    expanded = expanded,
+                )
                 val webViewModifier = if (widgetHeight != null && !expanded) {
                     Modifier.fillMaxWidth().height(widgetHeight)
                 } else {
@@ -268,10 +276,14 @@ private fun CloudflareChallengeContent(
                     modifier = if (fitToWidget) Modifier.fillMaxWidth() else Modifier.weight(1f).fillMaxWidth(),
                     contentAlignment = Alignment.Center,
                 ) {
+                    // Keep the WebView attached and laid out while it is hidden: challenge scripts
+                    // cannot discover or size the captcha in a detached view. INVISIBLE also blocks
+                    // drawing and touches, so an unresolved image/page cannot leak into the popup.
                     AndroidView(
                         factory = {
                             (webView.parent as? ViewGroup)?.removeView(webView)
                             webView.apply {
+                                visibility = if (showPage) View.VISIBLE else View.INVISIBLE
                                 layoutParams = ViewGroup.LayoutParams(
                                     ViewGroup.LayoutParams.MATCH_PARENT,
                                     ViewGroup.LayoutParams.MATCH_PARENT,
@@ -279,6 +291,7 @@ private fun CloudflareChallengeContent(
                             }
                         },
                         update = { view ->
+                            view.visibility = if (showPage) View.VISIBLE else View.INVISIBLE
                             widget?.let { bounds ->
                                 view.evaluateJavascript("window.scrollTo(0, ${bounds.top.toInt()})", null)
                             }
@@ -286,6 +299,9 @@ private fun CloudflareChallengeContent(
                         onRelease = { (it.parent as? ViewGroup)?.removeView(it) },
                         modifier = webViewModifier,
                     )
+                    if (!showPage) {
+                        CircularProgressIndicator()
+                    }
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),

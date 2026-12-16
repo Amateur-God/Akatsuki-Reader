@@ -72,6 +72,7 @@ enable and clear the mapping through `SettingsEhRoute`; `EhTagTranslationHarness
 - Fork markers: `// KMK -->` for Komikku additions
 - DI: Injekt with `injectLazy()`, `ExhPreferences`
 - URL import: `GalleryAdder.pickSource()` → `matchesUri()` → `mapUrlToMangaUrl()`
+- EH favorite category indexes map only to ordered top-level categories through `FavoriteCategoryPolicy`; subcategories keep their own names, order namespace and contents (issue #179). Both category renaming and gallery assignment must use that same mapping.
 - Source ID constants in `source-api/.../SourceIds.kt`
 
 ## Conventions

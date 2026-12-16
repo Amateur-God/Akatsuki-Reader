@@ -5,7 +5,8 @@ package eu.kanade.tachiyomi.network.interceptor
  * Find the Cloudflare verification widget, hide unrelated page content and report its bounds.
  *
  * The rest of the page is hidden with `display: none`, never removed, so challenge scripts keep
- * working. If no widget can be found, nothing is hidden or reported and the full page remains.
+ * working. If no widget can be found, nothing is hidden or reported by this script; the popup keeps
+ * the unresolved page invisible unless the user explicitly expands it.
  *
  * Ported from xkana-shii/komikku `ChallengeWidgetScript`, original author kana-shii
  * (deiimos.mars@gmail.com), Apache-2.0. Future commit trailer:

@@ -155,6 +155,17 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
     if [ "$NAME" = "LocalChapterDirHarness" ]; then
         SOURCES=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/data/download/LocalChapterDirNames.kt")
     fi
+    # EH favorite slots map onto top-level categories only, never their nested children.
+    if [ "$NAME" = "FavoriteCategoryPolicyHarness" ]; then
+        SOURCES=(
+            "$REPO_ROOT/app/src/main/java/exh/favorites/FavoriteCategoryPolicy.kt"
+            "$REPO_ROOT/domain/src/main/java/tachiyomi/domain/category/model/Category.kt"
+        )
+    fi
+    # The Cloudflare popup keeps unresolved page content hidden; only the captcha is shown.
+    if [ "$NAME" = "CloudflareChallengePopupPolicyHarness" ]; then
+        SOURCES=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/ui/webview/CloudflareChallengePopupPolicy.kt")
+    fi
     # E-Hentai profile recreation removes both current and legacy app-owned names.
     if [ "$NAME" = "EHProfileNameHarness" ]; then
         SOURCES=("$REPO_ROOT/app/src/main/java/exh/uconfig/EHProfileName.kt")

@@ -37,7 +37,6 @@ import tachiyomi.domain.category.interactor.CreateCategoryWithName
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.category.interactor.SetMangaCategories
 import tachiyomi.domain.category.interactor.UpdateCategory
-import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.category.model.CategoryUpdate
 import tachiyomi.domain.manga.interactor.GetLibraryManga
 import tachiyomi.domain.manga.interactor.GetManga
@@ -215,8 +214,7 @@ class FavoritesSyncHelper(val context: Context) {
     }
 
     private suspend fun applyRemoteCategories(categories: List<String>) {
-        val localCategories = getCategories.await()
-            .filterNot(Category::isSystemCategory)
+        val localCategories = FavoriteCategoryPolicy.remoteCategories(getCategories.await())
 
         categories.forEachIndexed { index, remote ->
             val local = localCategories.getOrElse(index) {
@@ -387,8 +385,7 @@ class FavoritesSyncHelper(val context: Context) {
         // KMK <--
 
         var insertedCount = 0
-        val categories = getCategories.await()
-            .filterNot(Category::isSystemCategory)
+        val categories = FavoriteCategoryPolicy.remoteCategories(getCategories.await())
 
         throttleManager.resetThrottle()
 

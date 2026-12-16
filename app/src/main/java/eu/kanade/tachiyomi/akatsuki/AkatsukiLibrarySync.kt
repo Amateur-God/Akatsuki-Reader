@@ -468,7 +468,13 @@ object AkatsukiLibrarySync {
     /** 2026-12-12T20:46:05Z, when v2.0.7.3 was published. */
     private const val TWO_WAY_SYNC_RELEASED = 1_797_108_365_000L
 
-    private data class ServerEntry(val title: String, val thumbnailUrl: String?, val categories: Set<String>)
+    /** A series in the server's library; [ids] are its server rows (more than one when the server has duplicates). */
+    private data class ServerEntry(
+        val title: String,
+        val thumbnailUrl: String?,
+        val categories: Set<String>,
+        val ids: List<Int> = emptyList(),
+    )
 
     private val reconcileLock = kotlinx.coroutines.sync.Mutex()
 
@@ -493,7 +499,7 @@ object AkatsukiLibrarySync {
                 """
                 query(${'$'}offset: Int!) {
                   mangas(condition: { inLibrary: true }, first: $LIBRARY_PAGE, offset: ${'$'}offset) {
-                    nodes { url title thumbnailUrl sourceId categories { nodes { name } } }
+                    nodes { id url title thumbnailUrl sourceId categories { nodes { name } } }
                     pageInfo { hasNextPage }
                   }
                 }
@@ -508,10 +514,14 @@ object AkatsukiLibrarySync {
                 val sourceId = obj["sourceId"]?.jsonPrimitive?.contentOrNull ?: return@forEach
                 val categories = obj["categories"]?.jsonObject?.get("nodes")?.jsonArray.orEmpty()
                     .mapNotNull { it.jsonObject["name"]?.jsonPrimitive?.contentOrNull }.toSet()
-                result[Key(akatsukiSourceId(sourceId), url)] = ServerEntry(
+                val id = obj["id"]?.jsonPrimitive?.intOrNull
+                val key = Key(akatsukiSourceId(sourceId), url)
+                val seen = result[key]
+                result[key] = seen?.copy(ids = seen.ids + listOfNotNull(id)) ?: ServerEntry(
                     title = obj["title"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                     thumbnailUrl = obj["thumbnailUrl"]?.jsonPrimitive?.contentOrNull?.let { AkatsukiClient.absolute(it) },
                     categories = categories,
+                    ids = listOfNotNull(id),
                 )
             }
             val hasNext = mangas["pageInfo"]?.jsonObject?.get("hasNextPage")?.jsonPrimitive?.booleanOrNull == true
@@ -549,10 +559,10 @@ object AkatsukiLibrarySync {
         val plan = reconcile(current.keys, server.keys, baseline, AkatsukiPreferences.mirrorRemovals)
 
         val pushed = setInLibrary(plan.addToServer.mapNotNull { current[it] }, inLibrary = true)
-        val removed = setInLibrary(
-            plan.removeFromServer.mapNotNull { key -> appManga(key)?.let { Entry(it, emptySet(), 0) } },
-            inLibrary = false,
-        )
+        // Removed by the rows the server listed: looking the manga up again could find another row of the same
+        // series (the server can hold duplicates, a migration leaves them), take that for done, and the series came
+        // back from the server's library on the next sync.
+        val removed = removeFromServer(plan.removeFromServer.associateWith { server[it]?.ids.orEmpty() })
         val appCategories = if (plan.addToApp.isEmpty()) emptyMap() else globalAppGraph.getCategories.await().associate { it.name to it.id }
         val candidates = if (plan.addToApp.isEmpty()) emptyList() else candidates(ids)
         for (key in plan.addToApp) {
@@ -596,8 +606,6 @@ object AkatsukiLibrarySync {
         }
     }
 
-    private suspend fun appManga(key: Key): Manga? = globalAppGraph.getMangaByUrlAndSourceId.await(key.url, key.sourceId)
-
     private const val LIBRARY_PAGE = 1000
 
     private fun LibraryManga.toEntry(names: Map<Long, String>): Pair<Key, Entry> =
@@ -621,6 +629,25 @@ object AkatsukiLibrarySync {
     }
 
     private fun ids(list: List<Int>) = JsonArray(list.map { JsonPrimitive(it) })
+
+    /** Takes the [rows] of each series out of the server's library; returns the series it took out. */
+    private suspend fun removeFromServer(rows: Map<Key, List<Int>>): Set<Key> {
+        val ids = rows.values.flatten().distinct()
+        ids.chunked(100).forEach { chunk ->
+            AkatsukiClient.query(
+                """
+                mutation(${'$'}input: UpdateMangasInput!) { updateMangas(input: ${'$'}input) { mangas { id } } }
+                """.trimIndent(),
+                buildJsonObject {
+                    putJsonObject("input") {
+                        put("ids", ids(chunk))
+                        putJsonObject("patch") { put("inLibrary", false) }
+                    }
+                },
+            )
+        }
+        return rows.filterValues { it.isNotEmpty() }.keys
+    }
 
     /** Returns the keys of the [entries] the server knows (the ones it changed). */
     private suspend fun setInLibrary(entries: List<Entry>, inLibrary: Boolean): Set<Key> {

@@ -2,10 +2,13 @@ package eu.kanade.tachiyomi.ui.webview
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.background
@@ -39,12 +42,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.lifecycleScope
 import eu.kanade.tachiyomi.network.interceptor.CloudflareChallenge
+import eu.kanade.tachiyomi.network.interceptor.CloudflareChallengePageSignal
 import eu.kanade.tachiyomi.network.interceptor.CloudflareChallengeWidgetScript
 import eu.kanade.tachiyomi.network.interceptor.CloudflareWidgetBounds
 import eu.kanade.tachiyomi.ui.base.activity.BaseActivity
 import eu.kanade.tachiyomi.util.system.WebViewUtil
 import eu.kanade.tachiyomi.util.system.setDefaultSettings
 import eu.kanade.tachiyomi.util.view.setComposeContent
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import mihon.app.di.globalAppGraph
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -62,8 +67,14 @@ import tachiyomi.presentation.core.i18n.stringResource
  * app cannot reuse. Unrelated page content is hidden when the verification widget can be located.
  * Until then the attached WebView stays invisible behind a loading indicator, so an image or other
  * non-challenge response is never presented as a captcha; Expand reveals the page only on request.
- * A changed `cf_clearance` value resumes parked requests; cancelling or destroying the popup fails
- * them rather than silently retrying invisibly.
+ * A page that is itself a Cloudflare challenge is shown even when its widget could not be located:
+ * a Turnstile the script cannot reach still has to be visible to the user (issue #185).
+ *
+ * A changed `cf_clearance` value resumes parked requests, and so does a page that loaded without
+ * an error: Cloudflare does not always hand out a new clearance, and waiting for one that never
+ * comes would leave the reader hanging until the timeout. Cancelling or destroying the popup fails
+ * the requests it owns rather than silently retrying them invisibly, and a popup that was replaced
+ * by a newer one for the same site never fails that newer challenge.
  *
  * Popup layout, verification-widget discovery, expand/retry controls and cancel semantics were
  * reworked with reference to xkana-shii/komikku `CloudflareChallengeDialog` and
@@ -73,17 +84,41 @@ import tachiyomi.presentation.core.i18n.stringResource
 class CloudflareChallengeActivity : BaseActivity() {
 
     private var webView: WebView? = null
+    private var session: CloudflareChallenge.Pending? = null
+    private var challengeJob: Job? = null
     private var challengeWidget by mutableStateOf<CloudflareWidgetBounds?>(null)
+    private var challengePage by mutableStateOf(false)
+    private var challengeHost by mutableStateOf("")
+
+    /** The page in the WebView is a Cloudflare challenge and needs the user. */
+    @Volatile
+    private var challengePageDetected = false
+
+    /** The main frame finished loading without an HTTP error. */
+    @Volatile
+    private var pageLoaded = false
+
+    /** The main frame came back with an error status, e.g. the challenge page itself. */
+    @Volatile
+    private var mainFrameError = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         val session = CloudflareChallenge.current()
-        if (session == null || !WebViewUtil.supportsWebView(this)) {
-            CloudflareChallenge.finish(false)
+        if (session == null) {
+            // Another screen owns the challenge now, or it was already resolved.
             finish()
             return
         }
+        if (!WebViewUtil.supportsWebView(this)) {
+            CloudflareChallenge.finish(session, false)
+            finish()
+            return
+        }
+
+        this.session = session
+        challengeHost = session.host
 
         val page = WebView(this).apply {
             setDefaultSettings()
@@ -98,7 +133,29 @@ class CloudflareChallengeActivity : BaseActivity() {
                 ?.takeIf { it.isNotBlank() }
                 ?.let { settings.userAgentString = it }
             webViewClient = object : WebViewClient() {
+                override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+                    mainFrameError = false
+                    pageLoaded = false
+                    runOnUiThread { challengePage = false }
+                    challengePageDetected = false
+                }
+
+                override fun onReceivedHttpError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    errorResponse: WebResourceResponse?,
+                ) {
+                    if (request?.isForMainFrame == true) {
+                        // The challenge page itself is served with an error status; a page that
+                        // loads cleanly is the one that got through.
+                        mainFrameError = true
+                    }
+                }
+
                 override fun onPageFinished(view: WebView, url: String) {
+                    if (!mainFrameError) {
+                        pageLoaded = true
+                    }
                     view.evaluateJavascript(CloudflareChallengeWidgetScript.SOURCE, null)
                 }
             }
@@ -107,8 +164,17 @@ class CloudflareChallengeActivity : BaseActivity() {
                     @Suppress("unused")
                     @JavascriptInterface
                     fun postMessage(event: String) {
-                        val bounds = CloudflareWidgetBounds.parse(event) ?: return
-                        runOnUiThread { challengeWidget = bounds }
+                        when (val signal = CloudflareChallengePageSignal.parse(event)) {
+                            is CloudflareChallengePageSignal.Widget ->
+                                runOnUiThread { challengeWidget = signal.bounds }
+
+                            CloudflareChallengePageSignal.ChallengePage -> {
+                                challengePageDetected = true
+                                runOnUiThread { challengePage = true }
+                            }
+
+                            null -> Unit
+                        }
                     }
                 },
                 "mihon",
@@ -120,32 +186,44 @@ class CloudflareChallengeActivity : BaseActivity() {
         setComposeContent {
             CloudflareChallengeContent(
                 webView = page,
-                host = session.host,
+                host = challengeHost,
                 widget = challengeWidget,
+                challengePage = challengePage,
                 onCancel = { cancelChallenge() },
                 onRetry = { retryChallenge() },
             )
         }
 
-        lifecycleScope.launchIO {
-            val deadline = System.currentTimeMillis() + TIMEOUT_MS
-            while (System.currentTimeMillis() < deadline) {
-                if (hasClearance(session.url, session.previousClearance)) {
-                    CloudflareChallenge.finish(true)
-                    withUIContext { finish() }
-                    return@launchIO
-                }
-                delay(POLL_INTERVAL_MS)
-            }
-            CloudflareChallenge.finish(false)
-            withUIContext { finish() }
-        }
+        awaitChallenge(session)
+    }
+
+    /**
+     * The screen is reused for a newer challenge of the same site: the intent that started it
+     * carries no data, so the new challenge is picked up from the shared session (issue #185).
+     */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val session = CloudflareChallenge.current() ?: return
+        if (session === this.session) return
+
+        this.session = session
+        challengeHost = session.host
+        challengeWidget = null
+        challengePage = false
+        challengePageDetected = false
+        pageLoaded = false
+        mainFrameError = false
+        webView?.loadUrl(session.url, session.headers)
+        awaitChallenge(session)
     }
 
     override fun onDestroy() {
-        // Back, cancel, timeout, clearance and window destruction all pass through here. No-op when
-        // clearance or cancel already resolved the shared request.
-        CloudflareChallenge.finish(false)
+        // Back, cancel, timeout, clearance and window destruction all pass through here. It only
+        // ever ends the challenge this screen was opened for: a screen that was replaced by a
+        // newer one must not fail that newer challenge.
+        session?.let { CloudflareChallenge.finish(it, false) }
+        challengeJob?.cancel()
+        challengeJob = null
         webView?.let { page ->
             runCatching { page.removeJavascriptInterface("mihon") }
             (page.parent as? ViewGroup)?.removeView(page)
@@ -157,13 +235,52 @@ class CloudflareChallengeActivity : BaseActivity() {
     }
 
     private fun cancelChallenge() {
-        CloudflareChallenge.finish(false)
+        session?.let { CloudflareChallenge.finish(it, false) }
         finish()
     }
 
     private fun retryChallenge() {
         challengeWidget = null
+        challengePage = false
+        challengePageDetected = false
+        pageLoaded = false
+        mainFrameError = false
         webView?.reload()
+    }
+
+    /**
+     * Waits for the challenge to be solved, either by a new clearance cookie or by a page that
+     * loaded without an error.
+     */
+    private fun awaitChallenge(session: CloudflareChallenge.Pending) {
+        challengeJob?.cancel()
+        challengeJob = lifecycleScope.launchIO {
+            val deadline = System.currentTimeMillis() + TIMEOUT_MS
+            var loadedSince = 0L
+            while (System.currentTimeMillis() < deadline) {
+                if (hasClearance(session.url, session.previousClearance)) {
+                    CloudflareChallenge.finish(session, true)
+                    withUIContext { finish() }
+                    return@launchIO
+                }
+                if (pageLoaded && !challengePageDetected) {
+                    // The page loaded, but the script may still report a challenge page a moment
+                    // later; wait for that answer before calling the challenge solved.
+                    if (loadedSince == 0L) {
+                        loadedSince = System.currentTimeMillis()
+                    } else if (System.currentTimeMillis() - loadedSince >= PAGE_LOADED_GRACE_MS) {
+                        CloudflareChallenge.finish(session, true)
+                        withUIContext { finish() }
+                        return@launchIO
+                    }
+                } else {
+                    loadedSince = 0L
+                }
+                delay(POLL_INTERVAL_MS)
+            }
+            CloudflareChallenge.finish(session, false)
+            withUIContext { finish() }
+        }
     }
 
     private fun hasClearance(url: String, previousClearance: String?): Boolean = runCatching {
@@ -177,6 +294,9 @@ class CloudflareChallengeActivity : BaseActivity() {
     companion object {
         private const val TIMEOUT_MS = 120_000L
         private const val POLL_INTERVAL_MS = 400L
+
+        // Long enough for the injected script to answer whether the loaded page is a challenge.
+        private const val PAGE_LOADED_GRACE_MS = 1_500L
 
         fun newIntent(context: Context): Intent {
             return Intent(context, CloudflareChallengeActivity::class.java).apply {
@@ -193,6 +313,7 @@ private fun CloudflareChallengeContent(
     webView: WebView,
     host: String,
     widget: CloudflareWidgetBounds?,
+    challengePage: Boolean,
     onCancel: () -> Unit,
     onRetry: () -> Unit,
 ) {
@@ -264,6 +385,7 @@ private fun CloudflareChallengeContent(
 
                 val showPage = CloudflareChallengePopupPolicy.shouldShowPage(
                     hasWidget = widget != null,
+                    challengePage = challengePage,
                     expanded = expanded,
                 )
                 val webViewModifier = if (widgetHeight != null && !expanded) {

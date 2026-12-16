@@ -132,8 +132,12 @@ done
 # spine-level dependencies (mtl/*), and without it every suspend-shaped call in a checked
 # file cascades into fake "suspension functions can only be called within coroutine body"
 # errors that bury the real ones.
+# -jvm-target 17 is the project's target: the cached jars are built for JVM 11+, and the
+# compiler's default (1.8) refuses to inline them, so every Kotest assertion in a test
+# file failed with "cannot inline bytecode built with JVM target 11".
 java -cp "$COMPILER_CP" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
     -no-stdlib -nowarn \
+    -jvm-target 17 \
     -cp "$STDLIB:$COROUTINES$EXTRA_CP" \
     -d "$OUT/classes" \
     $STUBS \
@@ -153,10 +157,10 @@ fi
 # the absent project classpath, but a handful can be real (a renamed symbol in
 # a sibling file). Counting them keeps that visible without blocking on it.
 ALL=$(java -cp "$COMPILER_CP" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
-        -no-stdlib -nowarn -cp "$STDLIB$COROUTINES$EXTRA_CP" -d "$OUT/classes" $STUBS "$@" 2>&1 \
+        -no-stdlib -nowarn -jvm-target 17 -cp "$STDLIB$COROUTINES$EXTRA_CP" -d "$OUT/classes" $STUBS "$@" 2>&1 \
       | grep -cE 'error:')
 UNRESOLVED=$(java -cp "$COMPILER_CP" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
-        -no-stdlib -nowarn -cp "$STDLIB$COROUTINES$EXTRA_CP" -d "$OUT/classes" $STUBS "$@" 2>&1 \
+        -no-stdlib -nowarn -jvm-target 17 -cp "$STDLIB$COROUTINES$EXTRA_CP" -d "$OUT/classes" $STUBS "$@" 2>&1 \
       | grep -cE 'unresolved reference')
 
 echo "OK — no hard errors (total diagnostics: $ALL, mostly unresolved refs from the absent project classpath: $UNRESOLVED)"

@@ -336,6 +336,7 @@
             android:name=".ui.webview.CloudflareChallengeActivity"
             android:configChanges="uiMode|orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|density"
             android:exported="false"
+            android:launchMode="singleTop"
             android:theme="@style/Theme.Tachiyomi.CloudflareChallenge" />
 
         <activity

@@ -12,6 +12,20 @@ Foundation module providing networking, security, storage, and shared utilities.
   to true; disabled popups fall back to invisible WebView solving. The visible popup keeps unresolved
   page content hidden and presents only the isolated captcha once found; a loading indicator covers
   automatic challenges, and Expand is the explicit full-page fallback. Modular host: `CloudflareSettingsHost`.
+
+**Visible challenge policy (issue #185)** – `CloudflareChallenge` (object) delegates to
+`CloudflareChallengeRegistry`, which holds the session the popup renders:
+- One session per host. Requests to the site already on screen join that session; a challenge for
+  another site replaces it and fails the older request cleanly.
+- A host stays blocked for `challengeCooldownMs` (60s) after its popup ended, so a site that
+  challenges every page cannot open a popup per image. `CloudflareChallenge.markHealthy(host)`
+  lifts the block as soon as a request for that host goes through.
+- The popup resolves the session it was opened for (`finish(session, solved)`). A popup that was
+  replaced by a newer one must never resolve that newer session.
+- The injected script reports the widget bounds and whether the loaded page is a challenge at all
+  (`CloudflareChallengePageSignal`); a challenge page is shown even when its widget is unreachable.
+- The policy is Android-free and asserted offline by `scripts/kotlinc-check/harness/CloudflareChallengeHarness.kt`
+  and the `core/common` unit tests.
 - KMK: MangaDex cover interceptor, download-with-resume (exponential backoff)
 - 12 DNS-over-HTTPS providers in `DohProviders.kt`
 

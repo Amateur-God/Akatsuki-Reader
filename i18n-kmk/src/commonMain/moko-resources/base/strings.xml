@@ -810,6 +810,7 @@
   <string name="cloudflare_challenge_collapse">Collapse</string>
   <string name="cloudflare_bypass_method_flaresolverr">FlareSolverr</string>
   <string name="cloudflare_bypass_method_webview">WebView</string>
+  <string name="cloudflare_challenge_recently_attempted">Cloudflare verification for this site was already attempted and did not get through. Try again in a moment.</string>
   <string name="pref_enable_flare_solverr">Enable FlareSolverr</string>
   <string name="pref_enable_flare_solverr_summary">Use FlareSolverr to bypass Cloudflare\'s anti-bot protection</string>
   <string name="pref_flare_solverr_url">FlareSolverr URL</string>

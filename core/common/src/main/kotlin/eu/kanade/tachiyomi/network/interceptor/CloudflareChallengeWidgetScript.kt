@@ -6,7 +6,9 @@ package eu.kanade.tachiyomi.network.interceptor
  *
  * The rest of the page is hidden with `display: none`, never removed, so challenge scripts keep
  * working. If no widget can be found, nothing is hidden or reported by this script; the popup keeps
- * the unresolved page invisible unless the user explicitly expands it.
+ * the unresolved page invisible unless the user explicitly expands it. A page that is itself a
+ * Cloudflare challenge is reported separately, so it can be shown even when its widget could not be
+ * located: a Turnstile in a frame this script cannot reach still has to be visible to the user.
  *
  * Ported from xkana-shii/komikku `ChallengeWidgetScript`, original author kana-shii
  * (deiimos.mars@gmail.com), Apache-2.0. Future commit trailer:
@@ -20,6 +22,13 @@ object CloudflareChallengeWidgetScript {
                 '.cf-turnstile', '#cf-turnstile', '[id^="cf-chl-widget"]', '#turnstile-wrapper',
             ]
             const containerSignals = ['input[name="cf-turnstile-response"]', '[data-sitekey]']
+            const challengeSignals = [
+                'script[src*="/cdn-cgi/challenge-platform/"]',
+                '#challenge-form',
+                '#challenge-running',
+                '#cf-challenge-running',
+            ]
+            const challengeTitles = ['just a moment', 'attention required', 'checking your browser']
             const MIN = 20
 
             const deepQuery = (root, selector) => {
@@ -56,6 +65,20 @@ object CloudflareChallengeWidgetScript {
 
             const parentOf = (n) => n.parentElement || (n.getRootNode && n.getRootNode().host) || null
             const hide = (el) => el.style.setProperty('display', 'none', 'important')
+
+            // A challenge page that cannot be sized still has to reach the user: the widget can sit
+            // in a frame this script cannot reach, and hiding the page would leave nobody able to
+            // verify (issue #185). An image or an ordinary page is not a challenge.
+            const isChallengePage = () => {
+                const title = (document.title || '').toLowerCase()
+                for (const signal of challengeTitles) {
+                    if (title.includes(signal)) return true
+                }
+                for (const selector of challengeSignals) {
+                    if (deepQuery(document, selector)) return true
+                }
+                return false
+            }
             const flatten = (el) => {
                 for (const p of ['margin', 'padding', 'border']) el.style.setProperty(p, '0', 'important')
                 for (const p of ['min-height', 'height', 'max-width']) {
@@ -87,6 +110,7 @@ object CloudflareChallengeWidgetScript {
             }
 
             let last = ''
+            let lastChallenge = false
             let timer = 0
             const run = () => {
                 timer = 0
@@ -102,6 +126,11 @@ object CloudflareChallengeWidgetScript {
                             last = text
                             mihon?.postMessage(text)
                         }
+                    }
+                    const challenge = isChallengePage()
+                    if (challenge !== lastChallenge) {
+                        lastChallenge = challenge
+                        if (challenge) mihon?.postMessage('challenge:1')
                     }
                 } finally {
                     observer.observe(document, { subtree: true, childList: true, attributes: true })

@@ -166,6 +166,17 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
     if [ "$NAME" = "CloudflareChallengePopupPolicyHarness" ]; then
         SOURCES=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/ui/webview/CloudflareChallengePopupPolicy.kt")
     fi
+    # Issue #185: the policy that decides when a challenge opens a popup, when a host that was
+    # just challenged is left alone, and when the challenge page solves itself. The registry is
+    # pure apart from OkHttp's URL parser, so the real code runs here.
+    if [ "$NAME" = "CloudflareChallengeHarness" ]; then
+        SOURCES=(
+            "$REPO_ROOT/core/common/src/main/kotlin/eu/kanade/tachiyomi/network/interceptor/CloudflareChallenge.kt"
+            "$REPO_ROOT/core/common/src/main/kotlin/eu/kanade/tachiyomi/network/interceptor/CloudflareChallengeThrottle.kt"
+            "$REPO_ROOT/core/common/src/main/kotlin/eu/kanade/tachiyomi/network/interceptor/CloudflareChallengePageSignal.kt"
+            "$REPO_ROOT/core/common/src/main/kotlin/eu/kanade/tachiyomi/network/interceptor/CloudflareWidgetBounds.kt"
+        )
+    fi
     # E-Hentai profile recreation removes both current and legacy app-owned names.
     if [ "$NAME" = "EHProfileNameHarness" ]; then
         SOURCES=("$REPO_ROOT/app/src/main/java/exh/uconfig/EHProfileName.kt")
@@ -582,6 +593,11 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
         SOURCES+=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/data/track/mangabaka/MangaBakaSearchRequest.kt")
         FEATURE_CP=":$(find_jar com.squareup.okhttp3 okhttp-jvm):$(find_jar com.squareup.okio okio-jvm)"
     fi
+    # Issue #185: the Cloudflare challenge registry parses the challenged URL with OkHttp and
+    # parks requests on a coroutine deferred, so it needs both on the compile classpath.
+    if [ "$NAME" = "CloudflareChallengeHarness" ]; then
+        FEATURE_CP=":$COROUTINES:$(find_jar com.squareup.okhttp3 okhttp-jvm):$(find_jar com.squareup.okio okio-jvm)"
+    fi
     if [ "$NAME" = "LogFilePolicyHarness" ]; then
         SOURCES+=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/crash/CrashLogFilePolicy.kt")
     fi
@@ -723,8 +739,10 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
     echo "== $NAME =="
     # A hard compile error must fail the run, not fall through to "class not found".
     # Annotations on the compile classpath: kotlinc 2.4 codegen emits nullability annotations.
+    # -jvm-target 17 is the project's target; the cached jars are built for JVM 11+ and the
+    # compiler's default (1.8) refuses to inline them.
     if ! java -cp "$COMPILER_CP" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
-            -no-stdlib -nowarn "${PLUGIN_ARGS[@]}" -cp "$STDLIB:$ANNOTATIONS$KXML_CP$MTL_CP$UPSCALE_CP$BLACKLIST_CP$RELEASE_CP$FEATURE_CP$SERIALIZATION_CP$UPSCALE_MODEL_CP" -d "$OUT/classes" "${SOURCES[@]}" "${OPF_SOURCES[@]}" "$MAIN" 2>&1 \
+            -no-stdlib -nowarn -jvm-target 17 "${PLUGIN_ARGS[@]}" -cp "$STDLIB:$ANNOTATIONS$KXML_CP$MTL_CP$UPSCALE_CP$BLACKLIST_CP$RELEASE_CP$FEATURE_CP$SERIALIZATION_CP$UPSCALE_MODEL_CP" -d "$OUT/classes" "${SOURCES[@]}" "${OPF_SOURCES[@]}" "$MAIN" 2>&1 \
             | grep -E 'error:' | grep -vE 'unresolved reference'; then
         :
     else

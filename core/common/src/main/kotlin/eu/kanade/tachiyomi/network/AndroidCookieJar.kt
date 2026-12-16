@@ -42,9 +42,18 @@ class AndroidCookieJar : CookieJar {
         }
 
         return cookies.split(";")
-            .map { it.substringBefore("=") }
+            // The jar hands back "name=value; name=value", so the name carries the separator's
+            // whitespace. Left in, it names a cookie that does not exist and the real one stays.
+            .map { it.substringBefore("=").trim() }
             .filterNames()
-            .onEach { manager.setCookie(urlString, "$it=;Max-Age=$maxAge") }
+            .onEach {
+                // Both scopes: the browser scopes a deletion without a Path to the requested
+                // directory, so a site-wide cookie such as cf_clearance survived the challenge
+                // that was supposed to clear it, while a path-scoped cookie needs the directory
+                // scope to go.
+                manager.setCookie(urlString, "$it=;Max-Age=$maxAge")
+                manager.setCookie(urlString, "$it=;Max-Age=$maxAge;Path=/")
+            }
             .count()
     }
 

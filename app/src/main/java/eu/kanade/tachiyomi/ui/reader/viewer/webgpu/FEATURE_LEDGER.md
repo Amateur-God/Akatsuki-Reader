@@ -57,7 +57,7 @@ as policy evidence were not run by that script.
 
 | Mihon/v60 capability | Live layer / status |
 |---|---|
-| Decode-while-downloading, partial previews, cancellation and whole-file fallback | `upstream/WebGpuViewer.kt`, `DownloadStream`, `HttpPageLoader`; **upstream / wired**, with byte transforms deliberately choosing the complete-file path |
+| Decode-while-downloading, partial previews, cancellation and whole-file fallback | `upstream/WebGpuViewer.kt`, `DownloadStream`, `HttpPageLoader`; **upstream / wired**, with byte transforms deliberately choosing the complete-file path. The fork owns page ownership between the two: `HyoukanWebGpuStreamOwnership.kt` lets a progressing stream keep the page and hands a stalled one to the whole-file decode (`StreamOwnershipHarness`) |
 | Compose progress, error and chapter-transition pages | `upstream/ReaderChromePages.kt` plus canonical `eu/kanade/presentation/reader/ReaderError.kt` in manifest support files; **upstream**, with the reviewed custom-loading/stage overlay above |
 | Animated pages and separate animation dispatcher | `upstream/WebGpuViewer.kt`; **upstream** |
 | HDR and gain-map input | v60 `Image`, `Hdr`, upstream decode; **upstream / wired** |

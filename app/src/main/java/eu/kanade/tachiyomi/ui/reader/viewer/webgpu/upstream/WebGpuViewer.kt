@@ -626,6 +626,11 @@ open class WebGpuViewer(
             clearFeaturePageLoad(page)
             loadJobs.remove(pageKey(page))?.cancel()
             watchJobs.remove(pageKey(page))?.cancel()
+            // KMK --> A stream that is still running owns the page, so it goes with the recovery:
+            // a page owned by a stream nobody waits for is a page nobody decodes.
+            page.streamJob?.cancel()
+            page.streaming = false
+            // KMK <--
             if (rebuild) {
                 pageCache.remove(pageKey(page))
                 decodeQueue.remove(page)
@@ -781,6 +786,17 @@ open class WebGpuViewer(
 
         /** A streaming decode owns the page. Under [lock]. */
         internal var streaming = false
+
+        // KMK --> A stream that made no progress can hand the page to the whole-file decode.
+        /** The streaming decode's job; the whole-file decode cancels it when it takes the page. Under [lock]. */
+        internal var streamJob: Job? = null
+
+        /** The streaming decode's trace, so the page can be handed over without orphaning it. Under [lock]. */
+        internal var streamTrace: DecodeTrace? = null
+
+        /** When the streaming decode last made progress, in uptime millis. Under [lock]. */
+        internal var streamProgressAt = 0L
+        // KMK <--
 
         /** Not counted by [isDecoded], and nor is the reader's chrome, which is always "decoded". */
         @Volatile
@@ -1603,6 +1619,48 @@ open class WebGpuViewer(
             return
         }
 
+        // KMK --> Who owns the page? A healthy streaming decode keeps it, a stalled one hands it
+        // over: the whole file is already complete, and waiting for a stream that will never
+        // finish leaves the reader on a strip of the page. The check comes before the trace is
+        // begun, because a second trace for the same page would hide the stream's own trace from
+        // the watchdog - and the watchdog is what recovers a stream that stops making progress.
+        val ownership = synchronized(lock) {
+            val resolved = resolveDecodeOwnership(
+                pageCached = pageInCache(page),
+                decoded = page.isDecoded,
+                streaming = page.streaming,
+                nowMs = SystemClock.uptimeMillis(),
+                lastProgressAtMs = page.streamProgressAt,
+                sourceReady = page.page.status == Page.State.Ready,
+            )
+            when (resolved) {
+                DecodeOwnership.WholeFile -> {
+                    if (page.streaming) {
+                        // The stream stopped making progress: take the page and let the stream die.
+                        // Its trace is finished first, so the watchdog watches the decode that is
+                        // actually running and not the one that was abandoned.
+                        val streamTrace = page.streamTrace
+                        if (streamTrace != null) {
+                            finishFeatureDecode(page, streamTrace, "handed-over")
+                        }
+                        page.streamJob?.cancel()
+                        page.streaming = false
+                    }
+                    resolved
+                }
+                DecodeOwnership.StreamOwns -> {
+                    // The stream owns the page and is alive: leave it, and its trace, alone.
+                    page.state = PageState.IDLE
+                    resolved
+                }
+                DecodeOwnership.Gone -> {
+                    if (pageInCache(page)) page.state = PageState.IDLE
+                    resolved
+                }
+            }
+        }
+        if (ownership != DecodeOwnership.WholeFile) return
+
         // KMK --> One trace spans every early return, transform failure and native decode failure.
         val trace = beginFeatureDecode(page)
         try {
@@ -1633,8 +1691,9 @@ open class WebGpuViewer(
             }
 
             stream.use { input ->
+                // KMK --> The page may have been evicted while its stream was being opened.
                 synchronized(lock) {
-                    if (!pageInCache(page) || page.isDecoded || page.streaming) {
+                    if (!pageInCache(page) || page.isDecoded) {
                         finishFeatureDecode(page, trace, "cancelled")
                         if (pageInCache(page)) page.state = PageState.IDLE
                         return
@@ -1719,9 +1778,17 @@ open class WebGpuViewer(
             page.streamedFrom = WeakReference(live)
         }
         scope.launch(streamDispatcher) {
+            val self = coroutineContext[Job]
             val claimed = synchronized(lock) {
                 val ok = pageInCache(page) && !page.isDecoded && page.page.status == Page.State.DownloadImage
-                if (ok) page.streaming = true
+                if (ok) {
+                    page.streaming = true
+                    // KMK --> The stream's job and its progress, so the whole-file decode can take
+                    // the page over from a stream that stopped making progress.
+                    page.streamJob = self
+                    page.streamProgressAt = SystemClock.uptimeMillis()
+                    // KMK <--
+                }
                 ok
             }
             if (!claimed) return@launch
@@ -1731,10 +1798,16 @@ open class WebGpuViewer(
             val trace = beginFeatureDecode(page)
             enterPipelineStage(page, trace, PageStage.VALIDATE)
             // KMK <--
+            synchronized(lock) { page.streamTrace = trace }
             try {
                 live.reader().use { reader ->
                     // KMK --> Sniff without consuming the stream, then retain upstream's partial decode.
                     reader.await(64, STREAM_WAIT_MS)
+                    // KMK --> The header arrived: that is progress the deadline can measure.
+                    if (reader.available() > 0) {
+                        synchronized(lock) { page.streamProgressAt = SystemClock.uptimeMillis() }
+                    }
+                    // KMK <--
                     val verdict = PageBytesValidator.inspect(live.peek(64 * 1024))
                     if (!verdict.isAcceptable) {
                         throw IOException(verdict.detail ?: "Invalid streaming image bytes")
@@ -1748,8 +1821,10 @@ open class WebGpuViewer(
                         override fun available() = 0
                     }
                     logcat(LogPriority.INFO) { "Decoding while downloading ${pageName(page)}" }
-                    // KMK --> Reviewed Hyoukan compatibility hook; see FEATURE_LEDGER.md.
-                    enterPipelineStage(page, trace, PageStage.DECODE)
+                    // KMK --> The stream traces under its own stage: the watchdog has to see it,
+                    // because a stream that stops making progress is recovered by handing the page
+                    // to the whole-file decode - which the watchdog's ladder does.
+                    enterPipelineStage(page, trace, PageStage.STREAM)
                     // KMK <--
                     val chunk = ByteArray(STREAM_CHUNK)
                     ImageDecoder.open(headerOnly, complete = false).let { dec ->
@@ -1762,11 +1837,28 @@ open class WebGpuViewer(
                             if (fed) return@buildPage false
                             while (reader.available() == 0 && !reader.ended) {
                                 if (!synchronized(lock) { pageInCache(page) }) return@buildPage false
+                                // KMK --> No bytes for the deadline: the download stalled, so the
+                                // stream hands the page back to the whole-file decode, which
+                                // already holds the finished file.
+                                if (synchronized(lock) {
+                                        streamProgressStalled(SystemClock.uptimeMillis(), page.streamProgressAt)
+                                    }
+                                ) {
+                                    throw IOException("Streaming decode made no progress")
+                                }
+                                // KMK <--
                                 reader.await(1, STREAM_WAIT_MS)
                             }
                             val gap = fedAt + STREAM_BATCH_MS - SystemClock.uptimeMillis()
                             if (gap > 0) reader.await(Int.MAX_VALUE, gap)
-                            while (reader.available() > 0) dec.pushData(chunk, 0, reader.read(chunk))
+                            while (reader.available() > 0) {
+                                val read = reader.read(chunk)
+                                if (read <= 0) break
+                                dec.pushData(chunk, 0, read)
+                                // KMK --> Bytes arriving are the progress the deadline measures.
+                                synchronized(lock) { page.streamProgressAt = SystemClock.uptimeMillis() }
+                                // KMK <--
+                            }
                             fedAt = SystemClock.uptimeMillis()
                             if (reader.ended) {
                                 dec.markComplete()
@@ -1805,6 +1897,12 @@ open class WebGpuViewer(
                 // KMK <--
                 synchronized(lock) {
                     page.streaming = false
+                    // KMK --> The stream's job goes with it, and the page goes back on the queue
+                    // when nothing else owns it: the whole-file decode is the path to the image.
+                    if (page.streamJob === self) page.streamJob = null
+                    if (page.streamTrace === trace) page.streamTrace = null
+                    page.streamProgressAt = 0L
+                    // KMK <--
                     // Failed download: the error, with Retry.
                     val preview = page.preview
                     val status = page.page.status
@@ -1814,8 +1912,12 @@ open class WebGpuViewer(
                         cleanupImage(preview)
                         viewerState.invalidate()
                     }
-                    if (pageInCache(page) && !page.isDecoded && page.state == PageState.IDLE &&
-                        page.page.status == Page.State.Ready
+                    if (rearmAfterStream(
+                            pageCached = pageInCache(page),
+                            decoded = page.isDecoded,
+                            sourceReady = page.page.status == Page.State.Ready,
+                            ownerIdle = page.state == PageState.IDLE,
+                        )
                     ) {
                         queueForDecode(page, prioritize = currentPage?.let { pageKey(it) == pageKey(page) } ?: false)
                     }

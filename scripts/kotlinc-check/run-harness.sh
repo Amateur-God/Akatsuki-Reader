@@ -410,6 +410,11 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
             SOURCES+=("$WEBGPU_DIR/WebGpuPageSwapPolicy.kt") ;;
         StuckLadderHarness)
             SOURCES+=("$WEBGPU_DIR/WebGpuStuckLadder.kt") ;;
+        StreamOwnershipHarness)
+            # Who owns a page while it is decoded: the streaming decode keeps it while it makes
+            # progress, and hands it to the whole-file decode when it stops. Pure, so the real
+            # rule runs here rather than a copy of it.
+            SOURCES+=("$WEBGPU_DIR/HyoukanWebGpuStreamOwnership.kt") ;;
         PageLivenessHarness)
             SOURCES+=("$WEBGPU_DIR/WebGpuStuckLadder.kt" "$WEBGPU_DIR/RecoveredPageAction.kt") ;;
         SpreadMathHarness)

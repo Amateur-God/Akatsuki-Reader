@@ -69,13 +69,26 @@ closing a reader drops that buffer, not the HTTP download.
    active extensions in order, short-circuiting on the first whole-file requirement. Inactive
    upscaling therefore retains streaming; active upscaling uses complete source bytes.
    `WebGpuExtensionsTest` pins the default, context, ordering, short-circuit, and switched-off cases.
-5. Still images arrive with EXIF already applied by decoder v18. Dual-page rotate-to-fit uses
+5. A page has exactly one decode owner. `HyoukanWebGpuStreamOwnership.kt` owns the decision, and it
+   is a pure function so `StreamOwnershipHarness` and `WebGpuStreamOwnershipTest` can assert it:
+   a streaming decode that is still making progress keeps the page; a stream that has made no
+   progress for `STREAM_PROGRESS_DEADLINE_MS` (10s) hands it to the whole-file decode, which
+   already holds the complete file. The handover finishes the stream's trace before cancelling its
+   job, so the watchdog watches the decode that is actually running. The ownership check happens
+   *before* `beginFeatureDecode`: a second trace for the same page used to replace the stream's
+   trace in the observability map, which hid it from the watchdog and left `page.streaming` set, so
+   no whole-file decode could ever run and the reader stayed on a strip of the page (issue #180).
+   `beginFeatureDecode` now finishes the trace it supersedes, and `finishFeatureDecode` no longer
+   unmaps a page that a newer trace has taken over. A stream that ends re-arms the page
+   (`rearmAfterStream`) when nothing else owns it, and watchdog recovery cancels the stream job
+   with the loader and watch jobs.
+6. Still images arrive with EXIF already applied by decoder v18. Dual-page rotate-to-fit uses
    `ImageUtil.rotateQuarter`; `downsampleTargetForDisplay` uses `WebGpuMemoryBudget.maxDecodedPixels`.
    `ImageUtil.resize`/`resizeF16` is the only resize path.
-6. PowerVR upload pacing is sampled before upload. Device generation is sampled before and after;
+7. PowerVR upload pacing is sampled before upload. Device generation is sampled before and after;
    `uploadIsOnCurrentDevice` rejects a rebuild-straddling result. A rejected result is cleaned and
    requeued, never adopted or shown as an error page.
-7. The upstream cache adopts the page and `runPageDecodedExtensions` fires. Translation receives the
+8. The upstream cache adopts the page and `runPageDecodedExtensions` fires. Translation receives the
    original bytes, not the display-transformed bytes. Translation/compare and height-match output are
    selected at composition time and never replace the cache's original behind its back.
 
@@ -454,7 +467,7 @@ python3 -m py_compile scripts/webgpu-upstream/sync.py
 
 Relevant harnesses include `DecodePriority`, `DecodeQueue`, `DecodeBytePolicy`, `SourceRequery`,
 `LoadingPolicy`, `HoldUntilFinal`, `ContinuousChapterProgress`, `ContinuousPageFetch`, `ContinuousPageWalk`, `ContinuousPageSeam`, `ContinuousAnchor`, `ContinuousScale`, `ContinuousRenderPass`, `WebGpuTapNavigation`, `WebGpuRestore`, `RenderDemand`, `Residency`, `PageLiveness`, `PageSwap`, `StuckLadder`, `SpreadMath`, `MemoryBudget`, `DeviceMemory`, `ImageValidation`, `ImageMipPolicy`,
-`ColumnWidth`, `SessionHealth`, `WebGpuHealth`, `WebGpuOffer`,
+`ColumnWidth`, `SessionHealth`, `WebGpuHealth`, `WebGpuOffer`, `StreamOwnership`,
 `UploadGeneration`, `UploadPace`, `DeviceLossSignal`, `GenerationCache`,
 `RenderProbePolicy`, `SwapchainRecovery`, `TileCachePolicy`, `ArtCnnPolicy` and
 `Diagnostics`. Master reconciliation also adds `LibraryUpdate`, `CustomShortcutIconSource` and
@@ -507,6 +520,7 @@ nested class through a type alias - so `PageKey.Reader` does not compile.
 | Tile/jigsaw/assembler/masonry entry styles render nothing (the page just appears) | `PageEntryChunksHarness`: a chunk's source rect is in page pixels, so it must map through `PageEntryPlacement`/`pageEntryPieceX`/`pageEntryPieceY` into the settled rect. Mapping page pixels as fractions puts every piece thousands of pixels off its slot |
 | PowerVR screentone moiré | `ImageMipPolicyHarness` and the real `ImageMipSelectionHarness`; nearest mip selection and the tile-cache preference, not decoder downsampling |
 | Loader never reaches native decode | `PageLivenessHarness`; load/watch timestamps and the 30-second recovery deadline |
+| The reader freezes on a strip of the page and only recovers after the chapter is reopened | `StreamOwnershipHarness`: the streaming decode owned the page and never ended, and the whole-file decode refused to start while it did. The stream must hand the page over after `STREAM_PROGRESS_DEADLINE_MS` of no progress, and a superseded trace must be finished, not replaced |
 | A decoded page flashes through a background frame | `PageSwapHarness`; Compose loader replacements must not start a background veil |
 | Decode stops after a rebuild | Upload generation triple and whether the old shell was retired; never reuse a retired adapter. Recheck the generation under the adoption lock too: acceptance before that lock still left a rebuild window that could strand a retired texture on the page |
 | Black screen with `frames=0` | Surface acquisition/detach, swapchain ladder, `GpuTrace`, not image quality settings |

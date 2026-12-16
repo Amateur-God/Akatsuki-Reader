@@ -58,6 +58,7 @@ internal enum class PageStage(
     ENHANCE("Enhancing", "upscale"),
     METADATA("Reading details", "metadata"),
     DECODE("Decoding", "decoderInit"),
+    STREAM("Streaming", "streamDecode"),
     PREPARE("Preparing", "prepare"),
     UPLOAD("Uploading", "gpuUpload"),
     ADOPT("Finalizing", "adopt"),

@@ -20,3 +20,4 @@ files moved. See .github/scripts/release_notes.py.
 - A Cloudflare challenge page that cannot be located inside the popup is now shown anyway, so a verification widget in an unreachable frame can still be ticked.
 - Automatic downloaded-chapter upscaling no longer stops at reader-cache hits or gets cancelled with reader work. Every page now runs independently, and the reader cache is left untouched.
 - Google Drive sign-in now asks for the redirect the shipped OAuth client actually registered, instead of a hardcoded one that Google rejected with "redirect_uri_mismatch". Every build variant - preview, no-MTL, FOSS - answers the callback as well, so the sign-in works in all of them.
+- The WebGPU reader no longer freezes on a narrow strip of the first page of a chapter until you close and reopen it. A page whose download stalls is now decoded from the finished file instead of waiting forever for a streaming decode that never completes.

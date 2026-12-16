@@ -40,8 +40,17 @@ internal fun WebGpuViewer.beginFeatureDecode(page: ViewerReaderPage): DecodeTrac
         pageIndex = page.page.index,
         startedAtMs = System.currentTimeMillis(),
     )
-    decodeObservabilityState(this).active[decodeKey(page)] = trace
-    decodeObservabilityState(this).activePages[decodeKey(page)] = page
+    val state = decodeObservabilityState(this)
+    val key = decodeKey(page)
+    // A second trace for the same page replaces the first one. The replaced trace is finished
+    // rather than dropped: an active trace nobody owns any more is a trace the watchdog watches
+    // forever, and a page it recovers is a page recovered for the wrong reason.
+    val previous = state.active[key]
+    if (previous != null && previous !== trace) {
+        finishFeatureDecode(page, previous, "superseded")
+    }
+    state.active[key] = trace
+    state.activePages[key] = page
     return trace
 }
 
@@ -53,14 +62,21 @@ internal fun WebGpuViewer.finishFeatureDecode(
 ) {
     if (trace.finished) return
     trace.complete(outcome)
-    decodeObservabilityState(this).active.remove(decodeKey(page), trace)
-    decodeObservabilityState(this).activePages.remove(decodeKey(page), page)
+    val state = decodeObservabilityState(this)
+    val key = decodeKey(page)
+    state.active.remove(key, trace)
+    // The page mapping belongs to the trace that is active now: a trace that was handed over
+    // finishes late, and must not unmap the trace that took the page from it.
+    val active = state.active[key]
+    if (active == null || active === trace) {
+        state.activePages.remove(key, page)
+    }
     resetFeatureStallAttemptsForCachedSuccess(page)
     recordFeatureDecodeOutcome(page, outcome)
     WebGpuDiagnostics.recordDecode(
         outcome,
         (System.currentTimeMillis() - trace.startedAtMs).coerceAtLeast(0L),
-        decodeKey(page),
+        key,
         downsampled,
     )
 }

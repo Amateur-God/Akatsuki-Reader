@@ -397,13 +397,13 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
 
-                <data
-                    android:scheme="eu.kanade.google.oauth" />
                 <!-- KMK: the redirect Google Drive returns to is a build setting
-                     (GoogleDriveService.REDIRECT_URI, gradle -PgoogleDriveRedirect). This filter is
-                     what lets a client registered for the app's own reverse-DNS scheme work; the
-                     legacy scheme above stays so a secrets file registered against it keeps
-                     working. -->
+                     (GoogleDriveService.REDIRECT_URI). The build reads it out of the
+                     client_secrets.json it ships, or takes it from the gradle property
+                     -PgoogleDriveRedirect, so this filter answers on the scheme the build
+                     actually asks for. The app's own reverse-DNS scheme stays declared too,
+                     for a client registered under the application id. -->
+                <data android:scheme="${googleDriveRedirectScheme}" />
                 <data android:scheme="${applicationId}" />
             </intent-filter>
         </activity>

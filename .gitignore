@@ -22,6 +22,8 @@ gradle/gradle-daemon-jvm.properties
 .DS_Store
 
 /app/client_secrets.json
+# The OAuth client the build ships and CI injects (issue #73)
+app/src/main/assets/client_secrets.json
 /app/google-services.json
 *.jks
 app/standard/preview/*

@@ -259,14 +259,13 @@ class GoogleDriveService(
          * Where Google returns the authorisation code.
          *
          * Google matches this against the OAuth client in `client_secrets.json` exactly, so it
-         * belongs to the build rather than to the code: a fork registers its own client for its own
-         * application id and passes `-PgoogleDriveRedirect=app.<id>:/oauth2redirect`. The default
-         * is the reverse-DNS name the inherited client was registered with, which the manifest
-         * still declares - an existing secrets file therefore keeps working, and the per-application
-         * scheme is declared too for a build that switches over (issue #73).
+         * belongs to the build rather than to the code: the build reads the redirect out of the
+         * client it ships, and a client registered under another name is passed with
+         * `-PgoogleDriveRedirect=<scheme>:/oauth2redirect`. The manifest answers on the same
+         * scheme. Without a client file the build keeps the reverse-DNS name the inherited client
+         * was registered with, so an existing local setup keeps working (issue #73).
          */
         val REDIRECT_URI: String get() = eu.kanade.tachiyomi.BuildConfig.GOOGLE_DRIVE_REDIRECT
-
         private const val CLIENT_SECRETS_FILE = "client_secrets.json"
     }
 

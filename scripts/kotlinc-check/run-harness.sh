@@ -177,6 +177,13 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
             "$REPO_ROOT/core/common/src/main/kotlin/eu/kanade/tachiyomi/network/interceptor/CloudflareWidgetBounds.kt"
         )
     fi
+    # Issue #73: the Google Drive OAuth redirect a build asks for, and the scheme the manifest
+    # answers on. The build logic is plain Kotlin with no Gradle types, so the real file runs here.
+    if [ "$NAME" = "GoogleDriveOAuthHarness" ]; then
+        SOURCES=(
+            "$REPO_ROOT/buildSrc/src/main/kotlin/mihon/buildlogic/GoogleDriveOAuth.kt"
+        )
+    fi
     # E-Hentai profile recreation removes both current and legacy app-owned names.
     if [ "$NAME" = "EHProfileNameHarness" ]; then
         SOURCES=("$REPO_ROOT/app/src/main/java/exh/uconfig/EHProfileName.kt")

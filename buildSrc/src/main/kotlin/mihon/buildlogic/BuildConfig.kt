@@ -8,7 +8,7 @@ interface BuildConfig {
     val enableCodeShrink: Boolean
     val includeDependencyInfo: Boolean
     val malClientId: String
-    val googleDriveRedirect: String
+    val googleDriveRedirect: String?
 }
 
 val Project.Config: BuildConfig get() = object : BuildConfig {
@@ -22,11 +22,11 @@ val Project.Config: BuildConfig get() = object : BuildConfig {
     override val malClientId: String = (project.findProperty("malClientId") as String?)
         ?.takeIf { it.isNotBlank() }
         ?: "2be14959235191ece14eebdc2eea0466"
-    // A fork whose own Google OAuth client is registered for its application id passes the matching
-    // redirect; the default is the one the inherited client (and the manifest's legacy scheme)
-    // already uses, so an existing secrets file keeps working unchanged (issue #73).
-    override val googleDriveRedirect: String = (project.findProperty("googleDriveRedirect") as String?)
+    // KMK --> A fork whose own Google OAuth client is registered for its application id passes the matching
+    // redirect. Without the property the redirect is read out of the client_secrets.json the build ships
+    // (see GoogleDriveOAuth), because Google only accepts a redirect that its client registered - the
+    // inherited client answers anything else with redirect_uri_mismatch (issue #73).
+    override val googleDriveRedirect: String? = (project.findProperty("googleDriveRedirect") as String?)
         ?.takeIf { it.isNotBlank() }
-        ?: "eu.kanade.google.oauth:/oauth2redirect"
     // KMK <--
 }

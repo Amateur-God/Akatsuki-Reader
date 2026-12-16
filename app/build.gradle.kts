@@ -1,4 +1,5 @@
 import mihon.buildlogic.Config
+import mihon.buildlogic.GoogleDriveOAuth
 import mihon.buildlogic.getBuildTime
 import mihon.buildlogic.getCommitCount
 import mihon.buildlogic.getGitSha
@@ -31,11 +32,27 @@ if (Config.includeTelemetry) {
     }
 }
 
+// KMK --> The Google Drive OAuth client that ships with the build knows the redirect Google has
+// registered for it. Reading that redirect out of the client_secrets.json is what keeps the sign-in
+// working when the client is replaced: the app asks Google for exactly what it accepts, and the
+// manifest answers on the scheme it asked for. A build without a secrets file keeps the inherited
+// redirect, and -PgoogleDriveRedirect overrides both (issue #73).
+val googleDriveClientSecrets = file("src/main/assets/client_secrets.json")
+val googleDriveRedirect = GoogleDriveOAuth.resolveRedirect(
+    explicit = Config.googleDriveRedirect,
+    clientSecrets = googleDriveClientSecrets.takeIf { it.isFile }?.readText(),
+)
+// KMK <--
+
 android {
     namespace = "eu.kanade.tachiyomi"
 
     defaultConfig {
         applicationId = "app.houri"
+
+        // KMK --> The OAuth callback comes back on the scheme the build asks Google for.
+        manifestPlaceholders["googleDriveRedirectScheme"] = GoogleDriveOAuth.schemeOf(googleDriveRedirect)
+        // KMK <--
 
         // These need to be updated for every new release that should be automatically pushed
         versionCode = 227
@@ -50,7 +67,10 @@ android {
         // KMK --> Overridable with -PmalClientId=..., so a fork can authenticate with its own
         // MyAnimeList application instead of the bundled one (issue #72).
         buildConfigField("String", "MAL_CLIENT_ID", "\"${Config.malClientId}\"")
-        buildConfigField("String", "GOOGLE_DRIVE_REDIRECT", "\"${Config.googleDriveRedirect}\"")
+        // KMK --> The Google Drive redirect is the one the shipped OAuth client registered. Google
+        // compares it exactly, and answers anything else with redirect_uri_mismatch, so the build
+        // reads it out of the client_secrets.json it ships (issue #73).
+        buildConfigField("String", "GOOGLE_DRIVE_REDIRECT", "\"$googleDriveRedirect\"")
         // KMK <--
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

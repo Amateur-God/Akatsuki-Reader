@@ -5,6 +5,7 @@ import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
@@ -13,6 +14,10 @@ import androidx.navigation3.runtime.NavKey
 import com.materialkolor.PaletteStyle
 import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.domain.ui.model.AppTheme
+import eu.kanade.domain.ui.model.NavBarStyle
+import eu.kanade.domain.ui.model.NavLabelMode
+import eu.kanade.domain.ui.model.NavTabId
+import eu.kanade.domain.ui.model.NavTabPolicy
 import eu.kanade.domain.ui.model.NavigationRailAlignment
 import eu.kanade.domain.ui.model.StatsCoverStyle
 import eu.kanade.domain.ui.model.TabletUiMode
@@ -23,6 +28,7 @@ import eu.kanade.presentation.more.settings.PreferenceDependency
 import eu.kanade.presentation.more.settings.screen.appearance.AppCustomThemeColorPickerRoute
 import eu.kanade.presentation.more.settings.screen.appearance.AppCustomThemeColorPickerScreen
 import eu.kanade.presentation.more.settings.screen.appearance.AppLanguageScreen
+import eu.kanade.presentation.more.settings.screen.appearance.SettingsNavbarTabsRoute
 import eu.kanade.presentation.more.settings.widget.AppThemeModePreferenceWidget
 import eu.kanade.presentation.more.settings.widget.AppThemePreferenceWidget
 import kotlinx.collections.immutable.persistentListOf
@@ -365,20 +371,55 @@ data object SettingsAppearanceRoute : NavKey, SearchableRoute {
 
     @Composable
     fun getNavbarGroup(uiPreferences: UiPreferences): Preference.PreferenceGroup {
+        val backStack = LocalBackStack.current
+        remember(uiPreferences) {
+            uiPreferences.ensureNavBarMigrated()
+        }
+        val orderedTabs by uiPreferences.navTabOrderFlow().collectAsState(initial = uiPreferences.getOrderedNavTabs())
+        val hiddenTabs by uiPreferences.hiddenNavTabsFlow().collectAsState(initial = uiPreferences.getHiddenNavTabs())
+        val visibleTabs = remember(orderedTabs, hiddenTabs) {
+            NavTabPolicy.visibleTabs(orderedTabs, hiddenTabs)
+        }
+        val tabsSummary = visibleTabs
+            .map { stringResource(it.titleRes) }
+            .joinToString(" · ")
+
         return Preference.PreferenceGroup(
             stringResource(SYMR.strings.pref_category_navbar),
             preferenceItems = persistentListOf(
-                Preference.PreferenceItem.SwitchPreference(
-                    preference = uiPreferences.showNavUpdates(),
-                    title = stringResource(SYMR.strings.pref_hide_updates_button),
+                Preference.PreferenceItem.ListPreference(
+                    preference = uiPreferences.navBarStyle(),
+                    entries = NavBarStyle.entries
+                        .associateWith { stringResource(it.titleRes) }
+                        .toImmutableMap(),
+                    title = stringResource(KMR.strings.pref_navbar_style),
                 ),
-                Preference.PreferenceItem.SwitchPreference(
-                    preference = uiPreferences.showNavHistory(),
-                    title = stringResource(SYMR.strings.pref_hide_history_button),
+                Preference.PreferenceItem.ListPreference(
+                    preference = uiPreferences.navBarLabelMode(),
+                    entries = NavLabelMode.entries
+                        .associateWith { stringResource(it.titleRes) }
+                        .toImmutableMap(),
+                    title = stringResource(KMR.strings.pref_navbar_labels),
+                    onValueChanged = { mode ->
+                        uiPreferences.bottomBarLabels().set(mode == NavLabelMode.ALWAYS)
+                        true
+                    },
                 ),
-                Preference.PreferenceItem.SwitchPreference(
-                    preference = uiPreferences.bottomBarLabels(),
-                    title = stringResource(SYMR.strings.pref_show_bottom_bar_labels),
+                Preference.PreferenceItem.ListPreference(
+                    preference = uiPreferences.navBarStartTab(),
+                    entries = visibleTabs
+                        .ifEmpty { NavTabId.defaultOrder }
+                        .associateWith { stringResource(it.titleRes) }
+                        .toImmutableMap(),
+                    title = stringResource(KMR.strings.pref_navbar_start_tab),
+                    subtitleProvider = { value, entries ->
+                        entries[value] ?: stringResource(NavTabPolicy.resolveStartTab(value, visibleTabs).titleRes)
+                    },
+                ),
+                Preference.PreferenceItem.TextPreference(
+                    title = stringResource(KMR.strings.pref_navbar_customize_tabs),
+                    subtitle = tabsSummary,
+                    onClick = { backStack.add(SettingsNavbarTabsRoute) },
                 ),
             ),
         )

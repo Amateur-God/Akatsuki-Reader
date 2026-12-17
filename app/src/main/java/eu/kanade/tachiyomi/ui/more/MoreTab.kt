@@ -18,18 +18,21 @@ import dev.zacsweers.metrox.viewmodel.metroViewModel
 import eu.kanade.core.preference.asState
 import eu.kanade.domain.base.BasePreferences
 import eu.kanade.domain.ui.UiPreferences
+import eu.kanade.domain.ui.model.NavTabId
 import eu.kanade.presentation.more.MoreScreen
 import eu.kanade.tachiyomi.data.connections.discord.DiscordRPCService
 import eu.kanade.tachiyomi.data.connections.discord.DiscordScreen
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.ui.home.TabReselectEventKey
-import eu.kanade.tachiyomi.ui.home.TopLevelRoute
+import eu.kanade.tachiyomi.ui.home.toTopLevelRoute
 import eu.kanade.tachiyomi.ui.setting.addSettingsRoute
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import mihon.core.navigation.BatchAddRoute
 import mihon.core.navigation.CategoryRoute
 import mihon.core.navigation.DownloadQueueRoute
@@ -51,16 +54,14 @@ fun MoreTab() {
     val isTabletUi = isTabletUi()
     val viewModel = metroViewModel<MoreViewModel>()
     val downloadQueueState by viewModel.downloadQueueState.collectAsState()
+    val hiddenNavTabs by viewModel.hiddenNavTabs.collectAsState()
     MoreScreen(
         downloadQueueStateProvider = { downloadQueueState },
         downloadedOnly = viewModel.downloadedOnly,
         onDownloadedOnlyChange = { viewModel.downloadedOnly = it },
         incognitoMode = viewModel.incognitoMode,
         onIncognitoModeChange = { viewModel.incognitoMode = it },
-        // SY -->
-        showNavUpdates = viewModel.showNavUpdates,
-        showNavHistory = viewModel.showNavHistory,
-        // SY <--
+        hiddenNavTabs = hiddenNavTabs,
         onClickDownloadQueue = { backStack.add(DownloadQueueRoute) },
         onClickCategories = { backStack.add(CategoryRoute) },
         onClickStats = { backStack.add(StatsRoute) },
@@ -71,12 +72,7 @@ fun MoreTab() {
         onClickAbout = { backStack.addSettingsRoute(SettingsRoute(SettingsDestination.About), isTabletUi) },
         // SY -->
         onClickBatchAdd = { backStack.add(BatchAddRoute) },
-        // KMK --> Switch tabs the way the tab bar does (direct setTopLevel) instead of a
-        // TabEvent round-trip through the result bus: users reported these fallback rows
-        // doing nothing when the navbar button was hidden.
-        onClickUpdates = { topLevelBackStack.setTopLevel(TopLevelRoute.Updates) },
-        onClickHistory = { topLevelBackStack.setTopLevel(TopLevelRoute.History) },
-        // KMK <--
+        onClickNavTab = { tab -> topLevelBackStack.setTopLevel(tab.toTopLevelRoute()) },
         // SY <--
         // KMK -->
         onClickLibraryUpdateErrors = { backStack.add(LibraryUpdateErrorRoute) },
@@ -110,10 +106,17 @@ class MoreViewModel(
     var downloadedOnly by preferences.downloadedOnly().asState(viewModelScope)
     var incognitoMode by preferences.incognitoMode().asState(viewModelScope)
 
-    // SY -->
-    val showNavUpdates by uiPreferences.showNavUpdates().asState(viewModelScope)
-    val showNavHistory by uiPreferences.showNavHistory().asState(viewModelScope)
-    // SY <--
+    val hiddenNavTabs: StateFlow<List<NavTabId>> = combine(
+        uiPreferences.navTabOrderFlow(),
+        uiPreferences.hiddenNavTabsFlow(),
+    ) { order, hidden ->
+        order.filter { it in hidden && !it.lockedVisible }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = uiPreferences.getOrderedNavTabs()
+            .filter { it in uiPreferences.getHiddenNavTabs() && !it.lockedVisible },
+    )
 
     private var _downloadQueueState: MutableStateFlow<DownloadQueueState> = MutableStateFlow(DownloadQueueState.Stopped)
     val downloadQueueState: StateFlow<DownloadQueueState> = _downloadQueueState.asStateFlow()

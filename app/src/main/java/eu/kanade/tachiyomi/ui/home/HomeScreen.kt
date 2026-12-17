@@ -3,14 +3,21 @@ package eu.kanade.tachiyomi.ui.home
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.graphics.res.animatedVectorResource
 import androidx.compose.animation.graphics.res.rememberAnimatedVectorPainter
 import androidx.compose.animation.graphics.vector.AnimatedImageVector
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -23,7 +30,11 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -31,17 +42,29 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.util.fastFilter
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastForEach
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.result.LocalResultEventBus
 import androidx.navigation3.runtime.result.ResultEffect
+import androidx.navigation3.runtime.result.ResultEventBus
 import androidx.navigation3.ui.NavDisplay
 import eu.kanade.core.preference.asState
+import eu.kanade.domain.ui.model.NavBarStyle
+import eu.kanade.domain.ui.model.NavLabelMode
+import eu.kanade.domain.ui.model.NavTabId
+import eu.kanade.domain.ui.model.NavTabPolicy
 import eu.kanade.domain.ui.model.NavigationRailAlignment
 import eu.kanade.presentation.util.UiMotion
 import eu.kanade.tachiyomi.R
@@ -62,29 +85,33 @@ import mihon.core.navigation.MangaRoute
 import mihon.core.navigation.util.LocalBackStack
 import mihon.core.navigation.util.LocalTopLevelBackStack
 import mihon.core.navigation.util.TabOptions
+import mihon.core.navigation.util.TopLevelBackStack
 import mihon.presentation.core.util.isTabletUi
 import soup.compose.material.motion.animation.materialFadeThroughIn
 import soup.compose.material.motion.animation.materialFadeThroughOut
 import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.components.material.FloatingNavigationBar
+import tachiyomi.presentation.core.components.material.FloatingNavigationBarItem
+import tachiyomi.presentation.core.components.material.LocalFloatingNavBottomPadding
 import tachiyomi.presentation.core.components.material.NavigationBar
 import tachiyomi.presentation.core.components.material.NavigationRail
 import tachiyomi.presentation.core.components.material.Scaffold
+import tachiyomi.presentation.core.components.material.rememberPinnedTopBarScrollBehavior
 import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
 
 @Serializable
 sealed interface TopLevelRoute : NavKey {
 
+    val tabId: NavTabId
+
     @Composable
     fun options(isSelected: Boolean): TabOptions
 
-    // SY -->
-    @Composable
-    fun isEnabled(): Boolean = true
-    // SY <--
-
     @Serializable
     data object Library : TopLevelRoute {
+        override val tabId: NavTabId get() = NavTabId.LIBRARY
+
         @Composable
         override fun options(isSelected: Boolean): TabOptions {
             val image = AnimatedImageVector.animatedVectorResource(R.drawable.anim_library_enter)
@@ -97,6 +124,8 @@ sealed interface TopLevelRoute : NavKey {
 
     @Serializable
     data object Updates : TopLevelRoute {
+        override val tabId: NavTabId get() = NavTabId.UPDATES
+
         @Composable
         override fun options(isSelected: Boolean): TabOptions {
             val image = AnimatedImageVector.animatedVectorResource(R.drawable.anim_updates_enter)
@@ -105,20 +134,12 @@ sealed interface TopLevelRoute : NavKey {
                 icon = rememberAnimatedVectorPainter(image, isSelected),
             )
         }
-
-        // SY -->
-        @Composable
-        override fun isEnabled(): Boolean {
-            val scope = rememberCoroutineScope()
-            return remember {
-                globalAppGraph.uiPreferences.showNavUpdates().asState(scope)
-            }.value
-        }
-        // SY <--
     }
 
     @Serializable
     data object History : TopLevelRoute {
+        override val tabId: NavTabId get() = NavTabId.HISTORY
+
         @Composable
         override fun options(isSelected: Boolean): TabOptions {
             val image = AnimatedImageVector.animatedVectorResource(R.drawable.anim_history_enter)
@@ -127,20 +148,12 @@ sealed interface TopLevelRoute : NavKey {
                 icon = rememberAnimatedVectorPainter(image, isSelected),
             )
         }
-
-        // SY -->
-        @Composable
-        override fun isEnabled(): Boolean {
-            val scope = rememberCoroutineScope()
-            return remember {
-                globalAppGraph.uiPreferences.showNavHistory().asState(scope)
-            }.value
-        }
-        // SY <--
     }
 
     @Serializable
     data object Browse : TopLevelRoute {
+        override val tabId: NavTabId get() = NavTabId.BROWSE
+
         @Composable
         override fun options(isSelected: Boolean): TabOptions {
             val image = AnimatedImageVector.animatedVectorResource(R.drawable.anim_browse_enter)
@@ -153,6 +166,8 @@ sealed interface TopLevelRoute : NavKey {
 
     @Serializable
     data object More : TopLevelRoute {
+        override val tabId: NavTabId get() = NavTabId.MORE
+
         @Composable
         override fun options(isSelected: Boolean): TabOptions {
             val image = AnimatedImageVector.animatedVectorResource(R.drawable.anim_more_enter)
@@ -164,22 +179,38 @@ sealed interface TopLevelRoute : NavKey {
     }
 }
 
+fun NavTabId.toTopLevelRoute(): TopLevelRoute = when (this) {
+    NavTabId.LIBRARY -> TopLevelRoute.Library
+    NavTabId.UPDATES -> TopLevelRoute.Updates
+    NavTabId.HISTORY -> TopLevelRoute.History
+    NavTabId.BROWSE -> TopLevelRoute.Browse
+    NavTabId.MORE -> TopLevelRoute.More
+}
+
 @Composable
 fun HomeScreen() {
     val topLevelBackStack = LocalTopLevelBackStack.current
     val backStack = LocalBackStack.current
     val resultEventBus = LocalResultEventBus.current
     val tabletUi = isTabletUi()
+    val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
 
-    // SY -->
+    val uiPreferences = remember { globalAppGraph.uiPreferences }
     val scope = rememberCoroutineScope()
-    val alwaysShowLabel by remember {
-        globalAppGraph.uiPreferences.bottomBarLabels().asState(scope)
+    val navBarStyle by remember {
+        uiPreferences.navBarStyle().asState(scope)
     }
-    // SY <--
-    // KMK -->
+    val labelMode by remember {
+        uiPreferences.navBarLabelMode().asState(scope)
+    }
+    val orderedTabs by uiPreferences.navTabOrderFlow().collectAsState(initial = uiPreferences.getOrderedNavTabs())
+    val hiddenTabs by uiPreferences.hiddenNavTabsFlow().collectAsState(initial = uiPreferences.getHiddenNavTabs())
+    val visibleTabs = remember(orderedTabs, hiddenTabs) {
+        NavTabPolicy.visibleTabs(orderedTabs, hiddenTabs).map { it.toTopLevelRoute() }
+    }
     val railAlignment by remember {
-        globalAppGraph.uiPreferences.railButtonAlignment().asState(scope)
+        uiPreferences.railButtonAlignment().asState(scope)
     }
 
     // Replaces the Voyager-era showBottomNavEvent channel.
@@ -187,102 +218,135 @@ fun HomeScreen() {
     ResultEffect<ShowBottomNavEvent> {
         bottomNavVisible = it.visible
     }
-    // KMK <--
+
+    val isFloatingPhoneNav = navBarStyle == NavBarStyle.FLOATING && !tabletUi
+
+    // Keep resting floating bar clearance steady while visible in-session so hiding on scroll does
+    // not shrink scroll contentPadding mid-gesture and cause list jumps.
+    var floatingBarHeightPx by remember { mutableIntStateOf(0) }
+    val floatingBottomInset = if (isFloatingPhoneNav && bottomNavVisible) {
+        with(density) { floatingBarHeightPx.toDp() }
+    } else {
+        0.dp
+    }
 
     Scaffold(
+        topBarScrollBehavior = rememberPinnedTopBarScrollBehavior(),
         startBar = {
             if (tabletUi) {
-                // KMK -->
                 val alignment = when (railAlignment) {
                     NavigationRailAlignment.TOP -> Alignment.Top
                     NavigationRailAlignment.BOTTOM -> Alignment.Bottom
                     NavigationRailAlignment.CENTER -> Alignment.CenterVertically
                 }
-                // KMK <--
                 NavigationRail(alignment = alignment) {
-                    TABS
-                        // SY -->
-                        .fastFilter { it.isEnabled() }
-                        // SY <--
-                        .fastForEach {
-                            HomeNavigationRailItem(it/* SY --> */, alwaysShowLabel/* SY <-- */)
-                        }
+                    visibleTabs.fastForEach {
+                        HomeNavigationRailItem(it, labelMode)
+                    }
                 }
             }
         },
         bottomBar = {
             if (!tabletUi) {
-                AnimatedVisibility(
-                    visible = bottomNavVisible,
-                    // KMK -->
-                    enter = expandVertically(tween(UiMotion.NAV_BAR_DURATION, easing = UiMotion.EMPHASIZED)),
-                    exit = shrinkVertically(tween(UiMotion.NAV_BAR_DURATION, easing = UiMotion.EMPHASIZED)),
-                    // KMK <--
-                ) {
-                    NavigationBar {
-                        TABS
-                            // SY -->
-                            .fastFilter { it.isEnabled() }
-                            // SY <--
-                            .fastForEach {
-                                HomeNavigationBarItem(it/* SY --> */, alwaysShowLabel/* SY <-- */)
+                if (isFloatingPhoneNav) {
+                    AnimatedVisibility(
+                        visible = bottomNavVisible,
+                        enter = slideInVertically(tween(UiMotion.NAV_BAR_DURATION, easing = UiMotion.EMPHASIZED)) { it } +
+                            fadeIn(tween(UiMotion.NAV_BAR_DURATION)),
+                        exit = slideOutVertically(tween(UiMotion.NAV_BAR_DURATION, easing = UiMotion.EMPHASIZED)) { it } +
+                            fadeOut(tween(UiMotion.NAV_BAR_DURATION)),
+                    ) {
+                        FloatingNavigationBar(
+                            outerModifier = Modifier.onSizeChanged {
+                                if (it.height > 0) floatingBarHeightPx = it.height
+                            },
+                            hasLabels = labelMode != NavLabelMode.NEVER,
+                        ) {
+                            visibleTabs.fastForEach {
+                                HomeFloatingNavigationBarItem(it, labelMode)
                             }
+                        }
+                    }
+                } else {
+                    AnimatedVisibility(
+                        visible = bottomNavVisible,
+                        enter = expandVertically(tween(UiMotion.NAV_BAR_DURATION, easing = UiMotion.EMPHASIZED)),
+                        exit = shrinkVertically(tween(UiMotion.NAV_BAR_DURATION, easing = UiMotion.EMPHASIZED)),
+                    ) {
+                        NavigationBar {
+                            visibleTabs.fastForEach {
+                                HomeNavigationBarItem(it, labelMode)
+                            }
+                        }
                     }
                 }
             }
         },
         contentWindowInsets = WindowInsets(0),
     ) { contentPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(contentPadding)
-                .consumeWindowInsets(contentPadding),
-        ) {
-            NavDisplay(
-                backStack = topLevelBackStack.backStack,
-                onBack = {
-                    // KMK --> While a pushed route's transition still composes both displays,
-                    // this inner handler outranks the outer one - a back press then belongs to
-                    // the pushed route, not to the tab stack, mirroring the guard the Voyager
-                    // TabNavigator had (`!navigator.canPop`).
-                    if (backStack.size > 1) {
-                        backStack.removeLastOrNull()
-                    } else if (topLevelBackStack.backStack.size > 1) {
-                        // Same stale-enabled race MainActivity's outer handler guards against:
-                        // this handler's own tab stack can already have been popped to its last
-                        // tab by the previous press, and TopLevelBackStack's start key is the
-                        // floor here. removeLast() re-checks the size itself.
-                        topLevelBackStack.removeLast()
-                    }
-                    // KMK <--
-                },
-                transitionSpec = { tabContentSpec },
-                popTransitionSpec = { tabContentSpec },
-                predictivePopTransitionSpec = { tabContentSpec },
-                entryProvider = entryProvider {
-                    entry<TopLevelRoute.Library> {
-                        LibraryTab()
-                    }
-
-                    entry<TopLevelRoute.Updates> {
-                        UpdatesTab()
-                    }
-
-                    entry<TopLevelRoute.History> {
-                        HistoryTab()
-                    }
-
-                    entry<TopLevelRoute.Browse> {
-                        BrowseTab()
-                    }
-
-                    entry<TopLevelRoute.More> {
-                        MoreTab()
-                    }
-                },
-                modifier = Modifier.fillMaxSize(),
+        val boxPadding = if (isFloatingPhoneNav) {
+            PaddingValues(
+                start = contentPadding.calculateStartPadding(layoutDirection),
+                top = contentPadding.calculateTopPadding(),
+                end = contentPadding.calculateEndPadding(layoutDirection),
             )
+        } else {
+            contentPadding
+        }
+        CompositionLocalProvider(
+            LocalFloatingNavBottomPadding provides floatingBottomInset,
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(boxPadding)
+                    .consumeWindowInsets(boxPadding),
+            ) {
+                NavDisplay(
+                    backStack = topLevelBackStack.backStack,
+                    onBack = {
+                        // KMK --> While a pushed route's transition still composes both displays,
+                        // this inner handler outranks the outer one - a back press then belongs to
+                        // the pushed route, not to the tab stack, mirroring the guard the Voyager
+                        // TabNavigator had (`!navigator.canPop`).
+                        if (backStack.size > 1) {
+                            backStack.removeLastOrNull()
+                        } else if (topLevelBackStack.backStack.size > 1) {
+                            // Same stale-enabled race MainActivity's outer handler guards against:
+                            // this handler's own tab stack can already have been popped to its last
+                            // tab by the previous press, and TopLevelBackStack's start key is the
+                            // floor here. removeLast() re-checks the size itself.
+                            topLevelBackStack.removeLast()
+                        }
+                        // KMK <--
+                    },
+                    transitionSpec = { tabContentSpec },
+                    popTransitionSpec = { tabContentSpec },
+                    predictivePopTransitionSpec = { tabContentSpec },
+                    entryProvider = entryProvider {
+                        entry<TopLevelRoute.Library> {
+                            LibraryTab()
+                        }
+
+                        entry<TopLevelRoute.Updates> {
+                            UpdatesTab()
+                        }
+
+                        entry<TopLevelRoute.History> {
+                            HistoryTab()
+                        }
+
+                        entry<TopLevelRoute.Browse> {
+                            BrowseTab()
+                        }
+
+                        entry<TopLevelRoute.More> {
+                            MoreTab()
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
     }
 
@@ -327,12 +391,65 @@ fun HomeScreen() {
     }
 }
 
+private fun handleNavTabClick(
+    tab: TopLevelRoute,
+    selected: Boolean,
+    topLevelBackStack: TopLevelBackStack,
+    resultEventBus: ResultEventBus,
+    lastClick: LongArray,
+) {
+    val now = System.currentTimeMillis()
+    if (now - lastClick[0] < 160) return
+    lastClick[0] = now
+    if (!selected) {
+        topLevelBackStack.setTopLevel(tab)
+    } else {
+        resultEventBus.sendResult(
+            resultKey = TabReselectEventKey,
+            result = Unit,
+        )
+    }
+}
+
+@Composable
+private fun RowScope.HomeFloatingNavigationBarItem(
+    tab: TopLevelRoute,
+    labelMode: NavLabelMode,
+) {
+    val topLevelBackStack = LocalTopLevelBackStack.current
+    val resultEventBus = LocalResultEventBus.current
+    val selected = topLevelBackStack.topLevelKey == tab
+    val lastClick = remember { longArrayOf(0L) }
+    val showLabel = when (labelMode) {
+        NavLabelMode.ALWAYS -> true
+        NavLabelMode.SELECTED_ONLY -> selected
+        NavLabelMode.NEVER -> false
+    }
+    FloatingNavigationBarItem(
+        selected = selected,
+        onClick = { handleNavTabClick(tab, selected, topLevelBackStack, resultEventBus, lastClick) },
+        icon = { NavigationIconItem(tab, selected) },
+        label = if (labelMode == NavLabelMode.NEVER) {
+            null
+        } else {
+            {
+                Text(
+                    text = tab.options(selected).title,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        },
+        showLabel = showLabel,
+    )
+}
+
 @Composable
 private fun RowScope.HomeNavigationBarItem(
     tab: TopLevelRoute,
-    // SY -->
-    alwaysShowLabel: Boolean,
-    // SY <--
+    labelMode: NavLabelMode,
 ) {
     val topLevelBackStack = LocalTopLevelBackStack.current
     val resultEventBus = LocalResultEventBus.current
@@ -340,38 +457,28 @@ private fun RowScope.HomeNavigationBarItem(
     val lastClick = remember { longArrayOf(0L) }
     NavigationBarItem(
         selected = selected,
-        onClick = {
-            val now = System.currentTimeMillis()
-            if (now - lastClick[0] < 160) return@NavigationBarItem
-            lastClick[0] = now
-            if (!selected) {
-                topLevelBackStack.setTopLevel(tab)
-            } else {
-                resultEventBus.sendResult(
-                    resultKey = TabReselectEventKey,
-                    result = Unit,
+        onClick = { handleNavTabClick(tab, selected, topLevelBackStack, resultEventBus, lastClick) },
+        icon = { NavigationIconItem(tab, selected) },
+        label = if (labelMode == NavLabelMode.NEVER) {
+            null
+        } else {
+            {
+                Text(
+                    text = tab.options(selected).title,
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         },
-        icon = { NavigationIconItem(tab, selected) },
-        label = {
-            Text(
-                text = tab.options(selected).title,
-                style = MaterialTheme.typography.labelLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        },
-        alwaysShowLabel = /* SY --> */alwaysShowLabel, /* SY <-- */
+        alwaysShowLabel = labelMode == NavLabelMode.ALWAYS,
     )
 }
 
 @Composable
 private fun HomeNavigationRailItem(
     tab: TopLevelRoute,
-    // SY -->
-    alwaysShowLabel: Boolean,
-    // SY <--
+    labelMode: NavLabelMode,
 ) {
     val topLevelBackStack = LocalTopLevelBackStack.current
     val resultEventBus = LocalResultEventBus.current
@@ -379,29 +486,21 @@ private fun HomeNavigationRailItem(
     val lastClick = remember { longArrayOf(0L) }
     NavigationRailItem(
         selected = selected,
-        onClick = {
-            val now = System.currentTimeMillis()
-            if (now - lastClick[0] < 160) return@NavigationRailItem
-            lastClick[0] = now
-            if (!selected) {
-                topLevelBackStack.setTopLevel(tab)
-            } else {
-                resultEventBus.sendResult(
-                    resultKey = TabReselectEventKey,
-                    result = Unit,
+        onClick = { handleNavTabClick(tab, selected, topLevelBackStack, resultEventBus, lastClick) },
+        icon = { NavigationIconItem(tab, selected) },
+        label = if (labelMode == NavLabelMode.NEVER) {
+            null
+        } else {
+            {
+                Text(
+                    text = tab.options(selected).title,
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         },
-        icon = { NavigationIconItem(tab, selected) },
-        label = {
-            Text(
-                text = tab.options(selected).title,
-                style = MaterialTheme.typography.labelLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        },
-        alwaysShowLabel = /* SY --> */alwaysShowLabel, /* SY <-- */
+        alwaysShowLabel = labelMode == NavLabelMode.ALWAYS,
     )
 }
 
@@ -493,12 +592,3 @@ private val tabContentSpec = materialFadeThroughIn(
     durationMillis = UiMotion.TAB_DURATION,
 ) togetherWith materialFadeThroughOut(durationMillis = UiMotion.TAB_DURATION)
 // KMK <--
-
-// Home screen
-private val TABS: List<TopLevelRoute> = listOf(
-    TopLevelRoute.Library,
-    TopLevelRoute.Updates,
-    TopLevelRoute.History,
-    TopLevelRoute.Browse,
-    TopLevelRoute.More,
-)

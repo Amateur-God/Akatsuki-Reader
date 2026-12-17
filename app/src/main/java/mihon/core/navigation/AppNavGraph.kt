@@ -495,6 +495,9 @@ fun EntryProviderScope<NavKey>.appEntries() {
     entry<SettingsAppearanceRoute> {
         SettingsAppearanceRoute.Content()
     }
+    entry<eu.kanade.presentation.more.settings.screen.appearance.SettingsNavbarTabsRoute> {
+        eu.kanade.presentation.more.settings.screen.appearance.SettingsNavbarTabsScreen()
+    }
     // KMK --> Launcher icon and custom name
     entry<eu.kanade.presentation.more.settings.screen.SettingsAppIdentityRoute> {
         eu.kanade.presentation.more.settings.screen.SettingsAppIdentityRoute.Content()

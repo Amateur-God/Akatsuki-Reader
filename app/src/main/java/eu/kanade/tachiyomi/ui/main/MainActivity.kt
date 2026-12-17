@@ -95,7 +95,7 @@ import eu.kanade.tachiyomi.extension.copyExtensionErrorToClipboard
 import eu.kanade.tachiyomi.network.NetworkPreferences
 import eu.kanade.tachiyomi.network.interceptor.CloudflareBypassStatus
 import eu.kanade.tachiyomi.ui.base.activity.BaseActivity
-import eu.kanade.tachiyomi.ui.home.TopLevelRoute
+import eu.kanade.tachiyomi.ui.home.toTopLevelRoute
 import eu.kanade.tachiyomi.util.system.dpToPx
 import eu.kanade.tachiyomi.util.system.isDebugBuildType
 import eu.kanade.tachiyomi.util.system.isNavigationBarNeedsScrim
@@ -307,7 +307,10 @@ class MainActivity : BaseActivity() {
             }
 
             val backStack = rememberNavBackStack(HomeRoute)
-            val topLevelBackStack = rememberTopLevelBackStack(TopLevelRoute.Library)
+            val initialTab = remember {
+                globalAppGraph.uiPreferences.resolveStartNavTab().toTopLevelRoute()
+            }
+            val topLevelBackStack = rememberTopLevelBackStack(initialTab)
             val twoPaneStrategy = rememberTwoPaneSettingsSceneStrategy<NavKey>()
             val overlaySheetSceneStrategy = rememberOverlaySheetSceneStrategy<NavKey>()
             val resultEventBus = rememberResultEventBus()

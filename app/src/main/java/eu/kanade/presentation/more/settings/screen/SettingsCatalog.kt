@@ -1,8 +1,5 @@
 package eu.kanade.presentation.more.settings.screen
 
-// KMK -->
-import eu.kanade.tachiyomi.BuildConfig
-
 /**
  * Single source of truth for the list of searchable settings screens.
  *
@@ -19,27 +16,7 @@ import eu.kanade.tachiyomi.BuildConfig
  */
 object SettingsCatalog {
 
-    /**
-     * AI feature screens, dropped from the no-MTL build.
-     *
-     * Filtered out of [searchableScreens] rather than branched around, so search cannot reach a
-     * screen the settings hub hides on that flavor.
-     *
-     * [SettingsUpscalerRoute] is deliberately *not* in this set: upscaling is decoupled from
-     * translation (the spine has no MTL gate), so native mode works on the no-MTL flavor too.
-     * Hiding it there would strand the per-manga Upscale toggle, which MangaScreen offers on
-     * every flavor.
-     */
-    private val aiScreens: Set<SearchableSettings> = setOf(
-        SettingsYakuyomiRoute,
-        SettingsYakuyomiProviderRoute,
-        SettingsYakuyomiModelsRoute,
-        SettingsYakuyomiBehaviorRoute,
-        SettingsYakuyomiPromptRoute,
-        SettingsYakuyomiEngineAdvancedRoute,
-    )
-
-    val searchableScreens: List<SearchableRoute> = listOfNotNull(
+    val searchableScreens: List<SearchableRoute> = listOf(
         SettingsAppearanceRoute,
         // KMK -->
         SettingsAppIdentityRoute,
@@ -65,19 +42,11 @@ object SettingsCatalog {
         SettingsEhRoute,
         // SY <--
         // KMK -->
-        SettingsYakuyomiRoute,
-        SettingsYakuyomiProviderRoute,
-        SettingsYakuyomiModelsRoute,
-        SettingsYakuyomiBehaviorRoute,
-        SettingsYakuyomiPromptRoute,
-        SettingsYakuyomiEngineAdvancedRoute,
-        SettingsUpscalerRoute,
         SettingsAchievementsRoute,
-        // KMK -->
         SettingsSourceHealthRoute,
         SettingsNovelPluginsRoute,
         // KMK <--
         SettingsAdvancedRoute,
-    ).filterNot { BuildConfig.IS_NOMTL && it in aiScreens }
+    )
 }
 // KMK <--

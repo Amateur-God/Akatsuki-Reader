@@ -19,7 +19,6 @@ import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.GetApp
-import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.QueryStats
@@ -38,6 +37,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
+import eu.kanade.domain.ui.model.NavTabId
+import eu.kanade.presentation.components.icon
 import eu.kanade.presentation.more.settings.widget.SwitchPreferenceWidget
 import eu.kanade.presentation.more.settings.widget.TextPreferenceWidget
 import eu.kanade.presentation.theme.TachiyomiPreviewTheme
@@ -65,10 +66,7 @@ fun MoreScreen(
     onDownloadedOnlyChange: (Boolean) -> Unit,
     incognitoMode: Boolean,
     onIncognitoModeChange: (Boolean) -> Unit,
-    // SY -->
-    showNavUpdates: Boolean,
-    showNavHistory: Boolean,
-    // SY <--
+    hiddenNavTabs: List<NavTabId>,
     onClickDownloadQueue: () -> Unit,
     onClickCategories: () -> Unit,
     onClickStats: () -> Unit,
@@ -76,8 +74,7 @@ fun MoreScreen(
     onClickSettings: () -> Unit,
     onClickAbout: () -> Unit,
     onClickBatchAdd: () -> Unit,
-    onClickUpdates: () -> Unit,
-    onClickHistory: () -> Unit,
+    onClickNavTab: (NavTabId) -> Unit,
     // KMK -->
     onClickLibraryUpdateErrors: () -> Unit,
     // KMK <--
@@ -122,26 +119,15 @@ fun MoreScreen(
 
             item { HorizontalDivider() }
 
-            // SY -->
-            if (!showNavUpdates) {
-                item {
+            hiddenNavTabs.forEach { tab ->
+                item(key = "hidden-tab-${tab.storageKey}") {
                     TextPreferenceWidget(
-                        title = stringResource(MR.strings.label_recent_updates),
-                        icon = Icons.Outlined.NewReleases,
-                        onPreferenceClick = onClickUpdates,
+                        title = stringResource(tab.titleRes),
+                        icon = tab.icon(),
+                        onPreferenceClick = { onClickNavTab(tab) },
                     )
                 }
             }
-            if (!showNavHistory) {
-                item {
-                    TextPreferenceWidget(
-                        title = stringResource(MR.strings.label_recent_manga),
-                        icon = Icons.Outlined.History,
-                        onPreferenceClick = onClickHistory,
-                    )
-                }
-            }
-            // SY <--
 
             item {
                 val downloadQueueState = downloadQueueStateProvider()

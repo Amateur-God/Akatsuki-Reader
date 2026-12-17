@@ -3,11 +3,15 @@ package eu.kanade.presentation.browse
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Tab
@@ -17,6 +21,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.zIndex
 import eu.kanade.presentation.browse.components.FeedListShimmer
 import eu.kanade.tachiyomi.source.Source
@@ -61,7 +66,16 @@ fun AnizenMultiFeedScreen(
         else -> {
             val items = state.tabs
             val scope = rememberCoroutineScope()
-            Column(modifier = Modifier.fillMaxSize()) {
+            val layoutDirection = LocalLayoutDirection.current
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(
+                        top = contentPadding.calculateTopPadding(),
+                        start = contentPadding.calculateStartPadding(layoutDirection),
+                        end = contentPadding.calculateEndPadding(layoutDirection),
+                    ),
+            ) {
                 PrimaryTabRow(
                     selectedTabIndex = pagerState.currentPage.coerceIn(0, items.size - 1),
                     modifier = Modifier.zIndex(1f),
@@ -81,7 +95,12 @@ fun AnizenMultiFeedScreen(
                     verticalAlignment = Alignment.Top,
                 ) { page ->
                     val item = items[page]
-                    Column(modifier = Modifier.fillMaxSize()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(bottom = contentPadding.calculateBottomPadding()),
+                    ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()

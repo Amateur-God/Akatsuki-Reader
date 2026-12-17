@@ -1273,6 +1273,25 @@
   <string name="pref_page_entry_animation_none">None</string>
   <string name="pref_page_entry_duration">Page entry animation duration</string>
   <string name="pref_page_entry_duration_value">%1$d%%</string>
+  <!-- Floating navbar & navigation customization -->
+  <string name="pref_navbar_style">Navigation bar style</string>
+  <string name="pref_navbar_style_docked">Docked (default)</string>
+  <string name="pref_navbar_style_floating">Floating</string>
+  <string name="pref_navbar_labels">Navigation bar labels</string>
+  <string name="pref_navbar_labels_always">Always show</string>
+  <string name="pref_navbar_labels_selected">Selected tab only</string>
+  <string name="pref_navbar_labels_never">Icons only</string>
+  <string name="pref_navbar_start_tab">Default startup tab</string>
+  <string name="pref_navbar_customize_tabs">Customize navigation tabs</string>
+  <string name="pref_navbar_customize_tabs_hint">Drag handles to reorder tabs, and switch tabs off to hide them. Hidden tabs stay accessible from More.</string>
+  <string name="pref_navbar_preview">Preview</string>
+  <string name="pref_navbar_tab_required">Always shown so Settings stays reachable</string>
+  <string name="pref_navbar_tab_min_required">At least %1$d tabs must stay visible</string>
+  <string name="pref_navbar_tab_startup_badge">Startup tab</string>
+  <string name="pref_navbar_tab_move_up">Move up</string>
+  <string name="pref_navbar_tab_move_down">Move down</string>
+  <string name="pref_navbar_reset_tabs">Reset tabs to default</string>
+  <string name="pref_navbar_reset_done">Navigation bar tabs reset</string>
   <!-- Custom series folders -->
   <string name="series_folders">Series folders</string>
   <string name="action_group_into_series">Group into series</string>

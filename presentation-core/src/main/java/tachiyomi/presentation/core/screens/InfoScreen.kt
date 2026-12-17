@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.components.material.padding
+import tachiyomi.presentation.core.components.material.rememberPinnedTopBarScrollBehavior
 import tachiyomi.presentation.core.util.secondaryItemAlpha
 
 @Composable
@@ -45,6 +46,7 @@ fun InfoScreen(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Scaffold(
+        topBarScrollBehavior = rememberPinnedTopBarScrollBehavior(),
         bottomBar = {
             val strokeWidth = Dp.Hairline
             val borderColor = MaterialTheme.colorScheme.outline

@@ -3,6 +3,7 @@ package eu.kanade.presentation.browse
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -27,6 +28,7 @@ import tachiyomi.presentation.core.util.plus
 @Composable
 fun FeedOrderScreen(
     state: FeedScreenState,
+    contentPadding: PaddingValues,
     onClickDelete: (FeedSavedSearch) -> Unit,
     onChangeOrder: (FeedSavedSearch, Int) -> Unit,
 ) {
@@ -36,11 +38,13 @@ fun FeedOrderScreen(
         // LazyColumn below, so the rows do not shift sideways when the feed arrives.
         // KMK <--
         state.isLoading -> FeedOrderListShimmer(
-            contentPadding = topSmallPaddingValues +
+            contentPadding = contentPadding +
+                topSmallPaddingValues +
                 PaddingValues(horizontal = MaterialTheme.padding.medium),
         )
         state.isEmpty || state.items.isNullOrEmpty() -> EmptyScreen(
             stringRes = MR.strings.empty_screen,
+            modifier = Modifier.padding(contentPadding),
         )
 
         else -> {
@@ -64,7 +68,8 @@ fun FeedOrderScreen(
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 state = lazyListState,
-                contentPadding = topSmallPaddingValues +
+                contentPadding = contentPadding +
+                    topSmallPaddingValues +
                     PaddingValues(horizontal = MaterialTheme.padding.medium),
                 verticalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
             ) {

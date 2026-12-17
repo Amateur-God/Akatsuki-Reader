@@ -195,6 +195,7 @@ fun feedTab(
                         if (showingFeedOrderScreen) {
                             FeedOrderScreen(
                                 state = state,
+                                contentPadding = contentPadding,
                                 onClickDelete = screenModel::openDeleteDialog,
                                 onChangeOrder = screenModel::changeOrder,
                             )

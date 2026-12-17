@@ -99,6 +99,7 @@ import tachiyomi.domain.manga.model.Manga
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
 import tachiyomi.i18n.sy.SYMR
+import tachiyomi.presentation.core.components.material.LocalAutoHideTopBarOnScroll
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.EmptyScreen
@@ -187,6 +188,20 @@ fun LibraryTab() {
 
     Scaffold(
         topBar = { scrollBehavior ->
+            val autoHideHeader = LocalAutoHideTopBarOnScroll.current
+            LaunchedEffect(
+                autoHideHeader,
+                state.coercedActiveCategoryIndex,
+                state.activeSubCategoryId,
+                state.selectionMode,
+            ) {
+                if (autoHideHeader) {
+                    scrollBehavior.state.heightOffset = 0f
+                    if (state.selectionMode) {
+                        scrollBehavior.state.heightOffsetLimit = 0f
+                    }
+                }
+            }
             val activeSeriesFolder = state.activeSeriesFolder
             if (activeSeriesFolder != null) {
                 SeriesFolderToolbar(
@@ -213,7 +228,7 @@ fun LibraryTab() {
                     },
                     onDownloadUnread = { screenModel.downloadSeriesUnread(activeSeriesFolder.seriesId) },
                     onDisband = { screenModel.openDisbandSeriesConfirm(activeSeriesFolder.seriesId) },
-                    scrollBehavior = scrollBehavior.takeIf { !state.showCategoryTabs },
+                    scrollBehavior = scrollBehavior.takeIf { autoHideHeader || !state.showCategoryTabs },
                 )
             } else {
                 val title = state.getToolbarTitle(
@@ -266,7 +281,7 @@ fun LibraryTab() {
                     },
                     // KMK <--
                     // For scroll overlay when no tab
-                    scrollBehavior = scrollBehavior.takeIf { !state.showCategoryTabs },
+                    scrollBehavior = scrollBehavior.takeIf { autoHideHeader || !state.showCategoryTabs },
                 )
             }
         },

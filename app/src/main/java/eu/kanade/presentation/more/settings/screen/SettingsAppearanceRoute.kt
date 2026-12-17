@@ -275,6 +275,11 @@ data object SettingsAppearanceRoute : NavKey, SearchableRoute {
                     title = stringResource(KMR.strings.pref_rail_button_alignment),
                 ),
                 // KMK <--
+                Preference.PreferenceItem.SwitchPreference(
+                    preference = uiPreferences.headerAutoHideOnScroll(),
+                    title = stringResource(KMR.strings.pref_header_auto_hide_scroll),
+                    subtitle = stringResource(KMR.strings.pref_header_auto_hide_scroll_summary),
+                ),
                 Preference.PreferenceItem.ListPreference(
                     preference = uiPreferences.dateFormat(),
                     entries = DateFormats
@@ -420,6 +425,11 @@ data object SettingsAppearanceRoute : NavKey, SearchableRoute {
                     title = stringResource(KMR.strings.pref_navbar_customize_tabs),
                     subtitle = tabsSummary,
                     onClick = { backStack.add(SettingsNavbarTabsRoute) },
+                ),
+                Preference.PreferenceItem.SwitchPreference(
+                    preference = uiPreferences.navBarAutoHideOnScroll(),
+                    title = stringResource(KMR.strings.pref_navbar_auto_hide_scroll),
+                    subtitle = stringResource(KMR.strings.pref_navbar_auto_hide_scroll_summary),
                 ),
             ),
         )

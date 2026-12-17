@@ -43,7 +43,7 @@ fun ExtensionsScreen(searchSource: String?) {
     val snackbarHostState = remember { SnackbarHostState() }
 
     Scaffold(
-        topBar = {
+        topBar = { scrollBehavior ->
             val searchEnabled = extensionsTab.searchEnabled
             SearchToolbar(
                 navigateUp = { backStack.removeLastOrNull() },
@@ -52,6 +52,7 @@ fun ExtensionsScreen(searchSource: String?) {
                 searchQuery = if (searchEnabled) searchQuery else null,
                 onChangeSearchQuery = onChangeSearchQuery,
                 actions = { AppBarActions(extensionsTab.actions) },
+                scrollBehavior = scrollBehavior,
             )
         },
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },

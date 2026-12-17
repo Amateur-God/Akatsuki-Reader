@@ -40,14 +40,23 @@ import androidx.compose.material3.contentColorFor
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.offset
@@ -105,6 +114,31 @@ import kotlin.math.max
  */
 @ExperimentalMaterial3Api
 @Composable
+fun rememberDefaultTopBarScrollBehavior(
+    state: TopAppBarState = rememberTopAppBarState(),
+    canScroll: () -> Boolean = { true },
+): TopAppBarScrollBehavior {
+    val autoHide = LocalAutoHideTopBarOnScroll.current
+    LaunchedEffect(autoHide, state) {
+        if (!autoHide) {
+            state.heightOffset = 0f
+        }
+    }
+    return if (autoHide) {
+        TopAppBarDefaults.enterAlwaysScrollBehavior(
+            state = state,
+            canScroll = canScroll,
+        )
+    } else {
+        TopAppBarDefaults.pinnedScrollBehavior(
+            state = state,
+            canScroll = canScroll,
+        )
+    }
+}
+
+@ExperimentalMaterial3Api
+@Composable
 fun rememberPinnedTopBarScrollBehavior(
     state: TopAppBarState = rememberTopAppBarState(),
 ): TopAppBarScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(state = state)
@@ -113,9 +147,7 @@ fun rememberPinnedTopBarScrollBehavior(
 @Composable
 fun Scaffold(
     modifier: Modifier = Modifier,
-    topBarScrollBehavior: TopAppBarScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(
-        rememberTopAppBarState(),
-    ),
+    topBarScrollBehavior: TopAppBarScrollBehavior = rememberDefaultTopBarScrollBehavior(),
     topBar: @Composable (TopAppBarScrollBehavior) -> Unit = {},
     bottomBar: @Composable () -> Unit = {},
     startBar: @Composable () -> Unit = {},
@@ -129,9 +161,43 @@ fun Scaffold(
 ) {
     // Tachiyomi: Handle consumed window insets
     val remainingWindowInsets = remember { MutableWindowInsets() }
+    // INKUMI: Guard against bar-less or unmeasured TopAppBarState (heightOffsetLimit == -Float.MAX_VALUE),
+    // which otherwise causes Material3 enterAlwaysScrollBehavior to consume 100% of scroll events forever.
+    val safeNestedScrollConnection = remember(topBarScrollBehavior) {
+        object : NestedScrollConnection {
+            private fun isScrollBehaviorActive(): Boolean {
+                return topBarScrollBehavior.isPinned ||
+                    topBarScrollBehavior.state.heightOffsetLimit > -1_000_000f
+            }
+
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (!isScrollBehaviorActive()) return Offset.Zero
+                return topBarScrollBehavior.nestedScrollConnection.onPreScroll(available, source)
+            }
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource,
+            ): Offset {
+                if (!isScrollBehaviorActive()) return Offset.Zero
+                return topBarScrollBehavior.nestedScrollConnection.onPostScroll(consumed, available, source)
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (!isScrollBehaviorActive()) return Velocity.Zero
+                return topBarScrollBehavior.nestedScrollConnection.onPreFling(available)
+            }
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                if (!isScrollBehaviorActive()) return Velocity.Zero
+                return topBarScrollBehavior.nestedScrollConnection.onPostFling(consumed, available)
+            }
+        }
+    }
     androidx.compose.material3.Surface(
         modifier = Modifier
-            .nestedScroll(topBarScrollBehavior.nestedScrollConnection)
+            .nestedScroll(safeNestedScrollConnection)
             .onConsumedWindowInsetsChanged {
                 remainingWindowInsets.insets = contentWindowInsets.exclude(
                     it,
@@ -178,6 +244,27 @@ private fun ScaffoldLayout(
     bottomBar: @Composable () -> Unit,
 ) {
     val floatingBottomPadding = LocalFloatingNavBottomPadding.current
+    val contentPadding = remember {
+        object : PaddingValues {
+            var paddingHolder by mutableStateOf(PaddingValues(0.dp))
+
+            override fun calculateLeftPadding(layoutDirection: LayoutDirection): Dp =
+                paddingHolder.calculateLeftPadding(layoutDirection)
+
+            override fun calculateTopPadding(): Dp = paddingHolder.calculateTopPadding()
+
+            override fun calculateRightPadding(layoutDirection: LayoutDirection): Dp =
+                paddingHolder.calculateRightPadding(layoutDirection)
+
+            override fun calculateBottomPadding(): Dp = paddingHolder.calculateBottomPadding()
+        }
+    }
+    val topBarContent: @Composable () -> Unit = remember(topBar) { { topBar() } }
+    val startBarContent: @Composable () -> Unit = remember(startBar) { { startBar() } }
+    val snackbarContent: @Composable () -> Unit = remember(snackbar) { { snackbar() } }
+    val fabContent: @Composable () -> Unit = remember(fab) { { fab() } }
+    val bottomBarContent: @Composable () -> Unit = remember(bottomBar) { { bottomBar() } }
+    val bodyContent: @Composable () -> Unit = remember(content, contentPadding) { { content(contentPadding) } }
 
     SubcomposeLayout { constraints ->
         val layoutWidth = constraints.maxWidth
@@ -185,10 +272,8 @@ private fun ScaffoldLayout(
 
         val looseConstraints = constraints.copy(minWidth = 0, minHeight = 0)
 
-        /**
-         * Tachiyomi: Remove height constraint for expanded app bar
-         */
-        val topBarConstraints = looseConstraints.copy(maxHeight = Constraints.Infinity)
+        // Material3 1.4+ TopAppBarMeasurePolicy disables collapsing when maxHeight == Constraints.Infinity.
+        val topBarConstraints = looseConstraints
 
         layout(layoutWidth, layoutHeight) {
             val leftInset = contentWindowInsets.getLeft(this@SubcomposeLayout, layoutDirection)
@@ -198,7 +283,7 @@ private fun ScaffoldLayout(
             val effectiveBottomInset = max(bottomInset, floatingBottomPaddingPx)
 
             // Tachiyomi: Add startBar slot for Navigation Rail
-            val startBarPlaceables = subcompose(ScaffoldLayoutContent.StartBar, startBar).fastMap {
+            val startBarPlaceables = subcompose(ScaffoldLayoutContent.StartBar, startBarContent).fastMap {
                 it.measure(looseConstraints)
             }
             val startBarWidth = startBarPlaceables.fastMaxBy { it.width }?.width ?: 0
@@ -206,13 +291,13 @@ private fun ScaffoldLayout(
             // Tachiyomi: layoutWidth after horizontal insets
             val insetLayoutWidth = layoutWidth - leftInset - rightInset - startBarWidth
 
-            val topBarPlaceables = subcompose(ScaffoldLayoutContent.TopBar, topBar).fastMap {
+            val topBarPlaceables = subcompose(ScaffoldLayoutContent.TopBar, topBarContent).fastMap {
                 it.measure(topBarConstraints)
             }
 
             val topBarHeight = topBarPlaceables.fastMaxBy { it.height }?.height ?: 0
 
-            val snackbarPlaceables = subcompose(ScaffoldLayoutContent.Snackbar, snackbar).fastMap {
+            val snackbarPlaceables = subcompose(ScaffoldLayoutContent.Snackbar, snackbarContent).fastMap {
                 it.measure(looseConstraints)
             }
 
@@ -227,7 +312,7 @@ private fun ScaffoldLayout(
             }
 
             val fabPlaceables =
-                subcompose(ScaffoldLayoutContent.Fab, fab).fastMapNotNull { measurable ->
+                subcompose(ScaffoldLayoutContent.Fab, fabContent).fastMapNotNull { measurable ->
                     measurable
                         // KMK -->
                         .measure(looseConstraints.offset(-leftInset - rightInset, -bottomInset))
@@ -274,9 +359,8 @@ private fun ScaffoldLayout(
                 null
             }
 
-            val bottomBarPlaceables = subcompose(ScaffoldLayoutContent.BottomBar) {
-                bottomBar()
-            }.fastMap { it.measure(looseConstraints) }
+            val bottomBarPlaceables = subcompose(ScaffoldLayoutContent.BottomBar, bottomBarContent)
+                .fastMap { it.measure(looseConstraints) }
 
             val bottomBarHeight = bottomBarPlaceables
                 .fastMaxBy { it.height }
@@ -292,30 +376,33 @@ private fun ScaffoldLayout(
                 0
             }
 
-            val bodyContentPlaceables = subcompose(ScaffoldLayoutContent.MainContent) {
-                val insets = contentWindowInsets.asPaddingValues(this@SubcomposeLayout)
-                val fabOffsetDp = fabOffsetFromBottom?.toDp() ?: 0.dp
-                val bottomBarHeightPx = bottomBarHeight ?: 0
-                val innerPadding = PaddingValues(
-                    top = if (topBarPlaceables.isEmpty()) {
-                        insets.calculateTopPadding()
-                    } else {
-                        topBarHeight.toDp()
-                    },
-                    // Tachiyomi: Also take account of fab height when providing inner padding
-                    bottom = if (bottomBarPlaceables.isEmpty() || bottomBarHeightPx == 0) {
-                        max(effectiveBottomInset.toDp(), fabOffsetDp)
-                    } else {
-                        max(bottomBarHeightPx.toDp(), fabOffsetDp)
-                    },
-                    start = max(
-                        insets.calculateStartPadding((this@SubcomposeLayout).layoutDirection),
-                        startBarWidth.toDp(),
-                    ),
-                    end = insets.calculateEndPadding((this@SubcomposeLayout).layoutDirection),
-                )
-                content(innerPadding)
-            }.fastMap { it.measure(looseConstraints) }
+            val insets = contentWindowInsets.asPaddingValues(this@SubcomposeLayout)
+            val fabOffsetDp = fabOffsetFromBottom?.toDp() ?: 0.dp
+            val bottomBarHeightPx = bottomBarHeight ?: 0
+            val newPadding = PaddingValues(
+                top = if (topBarPlaceables.isEmpty()) {
+                    insets.calculateTopPadding()
+                } else {
+                    topBarHeight.toDp()
+                },
+                // Tachiyomi: Also take account of fab height when providing inner padding
+                bottom = if (bottomBarPlaceables.isEmpty() || bottomBarHeightPx == 0) {
+                    max(effectiveBottomInset.toDp(), fabOffsetDp)
+                } else {
+                    max(bottomBarHeightPx.toDp(), fabOffsetDp)
+                },
+                start = max(
+                    insets.calculateStartPadding((this@SubcomposeLayout).layoutDirection),
+                    startBarWidth.toDp(),
+                ),
+                end = insets.calculateEndPadding((this@SubcomposeLayout).layoutDirection),
+            )
+            if (contentPadding.paddingHolder != newPadding) {
+                contentPadding.paddingHolder = newPadding
+            }
+
+            val bodyContentPlaceables = subcompose(ScaffoldLayoutContent.MainContent, bodyContent)
+                .fastMap { it.measure(looseConstraints) }
 
             // Placing to control drawing order to match default elevation of each placeable
 
@@ -364,6 +451,7 @@ internal class FabPlacement(
 // FAB spacing above the bottom bar / bottom of the Scaffold
 private val FabSpacing = 16.dp
 
+val LocalAutoHideTopBarOnScroll = compositionLocalOf { false }
 val LocalFloatingNavBottomPadding = compositionLocalOf { 0.dp }
 
 private enum class ScaffoldLayoutContent { TopBar, MainContent, Snackbar, Fab, BottomBar, StartBar }

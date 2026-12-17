@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -150,6 +152,7 @@ import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.release.interactor.GetApplicationRelease
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
+import tachiyomi.presentation.core.components.material.LocalAutoHideTopBarOnScroll
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.util.collectAsState
 import java.util.LinkedList
@@ -277,6 +280,7 @@ class MainActivity : BaseActivity() {
             // KMK <--
 
             val isTabletUi = isTabletUi()
+            val autoHideHeaderOnScroll by globalAppGraph.uiPreferences.headerAutoHideOnScroll().collectAsState()
             val isSystemInDarkTheme = isSystemInDarkTheme()
             val statusBarBackgroundColor = when {
                 // KMK -->
@@ -323,6 +327,7 @@ class MainActivity : BaseActivity() {
                 LocalBackStack provides backStack,
                 LocalTopLevelBackStack provides topLevelBackStack,
                 LocalAssistContentManager provides assistContentManager,
+                LocalAutoHideTopBarOnScroll provides autoHideHeaderOnScroll,
             ) {
                 LaunchedEffect(backStack) {
                     this@MainActivity.backStack = backStack
@@ -364,6 +369,7 @@ class MainActivity : BaseActivity() {
 
                 val scaffoldInsets = WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal)
                 Scaffold(
+                    topBarScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState()),
                     topBar = {
                         AppStateBanners(
                             downloadedOnlyMode = downloadOnly,

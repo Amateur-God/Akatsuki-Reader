@@ -15,6 +15,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Tab
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -22,6 +23,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import dev.icerock.moko.resources.StringResource
 import eu.kanade.tachiyomi.ui.browse.BulkFavoriteViewModel
@@ -54,7 +56,13 @@ fun TabbedScreen(
     // KMK <--
 
     Scaffold(
-        topBar = {
+        topBar = { scrollBehavior ->
+            LaunchedEffect(state.currentPage, bulkFavoriteState.selectionMode) {
+                scrollBehavior.state.heightOffset = 0f
+                if (bulkFavoriteState.selectionMode) {
+                    scrollBehavior.state.heightOffsetLimit = 0f
+                }
+            }
             val tab = tabs[state.currentPage]
             val searchEnabled = tab.searchEnabled
             // KMK -->
@@ -87,17 +95,38 @@ fun TabbedScreen(
                     searchQuery = if (searchEnabled) searchQuery else null,
                     onChangeSearchQuery = onChangeSearchQuery,
                     actions = { AppBarActions(tab.actions) },
+                    scrollBehavior = scrollBehavior,
                 )
             }
         },
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
     ) { contentPadding ->
+        val topStartEndPadding = remember(contentPadding) {
+            object : PaddingValues {
+                override fun calculateLeftPadding(layoutDirection: androidx.compose.ui.unit.LayoutDirection) =
+                    contentPadding.calculateLeftPadding(layoutDirection)
+
+                override fun calculateTopPadding() = contentPadding.calculateTopPadding()
+
+                override fun calculateRightPadding(layoutDirection: androidx.compose.ui.unit.LayoutDirection) =
+                    contentPadding.calculateRightPadding(layoutDirection)
+
+                override fun calculateBottomPadding() = 0.dp
+            }
+        }
+        val bottomOnlyPadding = remember(contentPadding) {
+            object : PaddingValues {
+                override fun calculateLeftPadding(layoutDirection: androidx.compose.ui.unit.LayoutDirection) = 0.dp
+
+                override fun calculateTopPadding() = 0.dp
+
+                override fun calculateRightPadding(layoutDirection: androidx.compose.ui.unit.LayoutDirection) = 0.dp
+
+                override fun calculateBottomPadding() = contentPadding.calculateBottomPadding()
+            }
+        }
         Column(
-            modifier = Modifier.padding(
-                top = contentPadding.calculateTopPadding(),
-                start = contentPadding.calculateStartPadding(LocalLayoutDirection.current),
-                end = contentPadding.calculateEndPadding(LocalLayoutDirection.current),
-            ),
+            modifier = Modifier.padding(topStartEndPadding),
         ) {
             PrimaryTabRow(
                 selectedTabIndex = state.currentPage,
@@ -119,7 +148,7 @@ fun TabbedScreen(
                 verticalAlignment = Alignment.Top,
             ) { page ->
                 tabs[page].content(
-                    PaddingValues(bottom = contentPadding.calculateBottomPadding()),
+                    bottomOnlyPadding,
                     snackbarHostState,
                 )
             }

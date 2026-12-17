@@ -16,6 +16,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.PreviewLightDark
@@ -67,6 +68,13 @@ fun HistoryScreen(
 
     Scaffold(
         topBar = { scrollBehavior ->
+            // INKUMI --> Keep top bar revealed and prevent scroll freeze while selecting/searching.
+            LaunchedEffect(state.selectionMode, scrollBehavior) {
+                if (state.selectionMode) {
+                    scrollBehavior.state.heightOffset = 0f
+                    scrollBehavior.state.heightOffsetLimit = 0f
+                }
+            }
             // KMK -->
             when {
                 state.selectionMode -> HistorySelectionToolbar(

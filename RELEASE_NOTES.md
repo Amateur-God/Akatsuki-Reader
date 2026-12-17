@@ -9,6 +9,7 @@ files moved. See .github/scripts/release_notes.py.
 -->
 
 ### New
+- Added **Auto-hide header on scroll** (Settings → Appearance → Display) and **Auto-hide navigation bar on scroll** (Settings → Appearance → Navbar) to collapse the top app bar and hide the bottom navigation bar while scrolling down and bring them back when scrolling up, with smooth zero-recomposition-lag Scaffold padding updates
 - Added a **Floating Navigation Bar** option and **Navigation Bar Customization** (Settings → Appearance → Navbar): switch between docked and floating pill styles, customize tab order and visibility (with live preview and More shortcuts for hidden tabs), choose label visibility (`Always show`, `Selected tab only`, `Icons only`), and pick the default startup tab
 - Added **Custom Series Folders (Franchise Grouping)** in Library: multi-select related titles (e.g. sequels and spin-offs) to group them into named folder cards with auto 2×2 collage, member cover, gallery image, or image URL options (respecting NSFW cover blur), custom drag-and-drop reading order, in-folder `+ Add titles`, folder unread/download/count badges, quick resume, `series:` search filtering, scoped `"Updating series…"` progress, and `.tachibk` backup/restore support
 - Added multi-account support for **AniList** (Settings → Tracking → AniList): sign into multiple AniList accounts, set a default account, sync profiles, and bind/sync a series to multiple AniList accounts at once

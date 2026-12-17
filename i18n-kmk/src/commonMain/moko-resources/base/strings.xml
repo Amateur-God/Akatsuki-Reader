@@ -1273,6 +1273,11 @@
   <string name="pref_page_entry_animation_none">None</string>
   <string name="pref_page_entry_duration">Page entry animation duration</string>
   <string name="pref_page_entry_duration_value">%1$d%%</string>
+  <!-- Auto-hide header & navigation bar on scroll -->
+  <string name="pref_navbar_auto_hide_scroll">Auto-hide navigation bar on scroll</string>
+  <string name="pref_navbar_auto_hide_scroll_summary">Hide the bottom navigation bar while scrolling down and show it again when scrolling up</string>
+  <string name="pref_header_auto_hide_scroll">Auto-hide header on scroll</string>
+  <string name="pref_header_auto_hide_scroll_summary">Hide the top app bar while scrolling down and show it again when scrolling up</string>
   <!-- Floating navbar & navigation customization -->
   <string name="pref_navbar_style">Navigation bar style</string>
   <string name="pref_navbar_style_docked">Docked (default)</string>

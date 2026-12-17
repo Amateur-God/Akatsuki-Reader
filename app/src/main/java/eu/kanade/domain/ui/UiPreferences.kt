@@ -231,4 +231,8 @@ class UiPreferences(
             else -> DateTimeFormatter.ofPattern(format, Locale.getDefault())
         }
     }
+
+    fun navBarAutoHideOnScroll() = preferenceStore.getBoolean("pref_navbar_auto_hide_scroll", false)
+
+    fun headerAutoHideOnScroll() = preferenceStore.getBoolean("pref_header_auto_hide_scroll", false)
 }

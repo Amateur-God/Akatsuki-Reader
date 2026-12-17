@@ -209,6 +209,11 @@ fun HomeScreen() {
     val visibleTabs = remember(orderedTabs, hiddenTabs) {
         NavTabPolicy.visibleTabs(orderedTabs, hiddenTabs).map { it.toTopLevelRoute() }
     }
+    val autoHideOnScroll by remember {
+        globalAppGraph.uiPreferences.navBarAutoHideOnScroll().asState(scope)
+    }
+    // SY <--
+    // KMK -->
     val railAlignment by remember {
         uiPreferences.railButtonAlignment().asState(scope)
     }
@@ -218,6 +223,47 @@ fun HomeScreen() {
     ResultEffect<ShowBottomNavEvent> {
         bottomNavVisible = it.visible
     }
+
+    var hiddenByScroll by remember { mutableStateOf(false) }
+    LaunchedEffect(topLevelBackStack.topLevelKey, autoHideOnScroll, bottomNavVisible) {
+        hiddenByScroll = false
+    }
+    val effectiveBottomNavVisible = bottomNavVisible && !(!tabletUi && autoHideOnScroll && hiddenByScroll)
+
+    val autoHideConnection = remember(tabletUi, autoHideOnScroll) {
+        object : NestedScrollConnection {
+            private var accumulatedDy = 0f
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource,
+            ): Offset {
+                if (tabletUi || !autoHideOnScroll) return Offset.Zero
+                val dy = consumed.y
+                if (dy == 0f) {
+                    if (available.y > 16f) {
+                        accumulatedDy = 0f
+                        hiddenByScroll = false
+                    }
+                    return Offset.Zero
+                }
+                if ((accumulatedDy > 0f && dy < 0f) || (accumulatedDy < 0f && dy > 0f)) {
+                    accumulatedDy = 0f
+                }
+                accumulatedDy += dy
+                if (accumulatedDy < -36f) {
+                    hiddenByScroll = true
+                    accumulatedDy = 0f
+                } else if (accumulatedDy > 24f) {
+                    hiddenByScroll = false
+                    accumulatedDy = 0f
+                }
+                return Offset.Zero
+            }
+        }
+    }
+    // KMK <--
 
     val isFloatingPhoneNav = navBarStyle == NavBarStyle.FLOATING && !tabletUi
 
@@ -250,7 +296,7 @@ fun HomeScreen() {
             if (!tabletUi) {
                 if (isFloatingPhoneNav) {
                     AnimatedVisibility(
-                        visible = bottomNavVisible,
+                        visible = effectiveBottomNavVisible,
                         enter = slideInVertically(tween(UiMotion.NAV_BAR_DURATION, easing = UiMotion.EMPHASIZED)) { it } +
                             fadeIn(tween(UiMotion.NAV_BAR_DURATION)),
                         exit = slideOutVertically(tween(UiMotion.NAV_BAR_DURATION, easing = UiMotion.EMPHASIZED)) { it } +
@@ -269,7 +315,7 @@ fun HomeScreen() {
                     }
                 } else {
                     AnimatedVisibility(
-                        visible = bottomNavVisible,
+                        visible = effectiveBottomNavVisible,
                         enter = expandVertically(tween(UiMotion.NAV_BAR_DURATION, easing = UiMotion.EMPHASIZED)),
                         exit = shrinkVertically(tween(UiMotion.NAV_BAR_DURATION, easing = UiMotion.EMPHASIZED)),
                     ) {
@@ -300,7 +346,8 @@ fun HomeScreen() {
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(boxPadding)
-                    .consumeWindowInsets(boxPadding),
+                    .consumeWindowInsets(boxPadding)
+                    .nestedScroll(autoHideConnection),
             ) {
                 NavDisplay(
                     backStack = topLevelBackStack.backStack,

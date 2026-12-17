@@ -177,7 +177,12 @@ fun BrowseSourceScreen(
     // KMK <--
 
     Scaffold(
-        topBar = {
+        topBar = { scrollBehavior ->
+            LaunchedEffect(bulkFavoriteState.selectionMode) {
+                if (bulkFavoriteState.selectionMode) {
+                    scrollBehavior.state.heightOffset = 0f
+                }
+            }
             Column(
                 modifier = Modifier
                     .background(MaterialTheme.colorScheme.surface)
@@ -233,6 +238,7 @@ fun BrowseSourceScreen(
                             .takeIf { viewModel.source.isLocal() },
                         // KMK <--
                         onSearch = viewModel::search,
+                        scrollBehavior = scrollBehavior,
                         // KMK -->
                         toggleSelectionMode = { bulkFavoriteViewModel.toggleSelectionMode() },
                         isRunning = bulkFavoriteState.isRunning,

@@ -71,17 +71,3 @@ class CloudflareChallengeDetectionTest {
         challengeResponse(code = 503, body = "<html><body>Temporarily unavailable</body></html>") shouldBe false
     }
 }
-
-@Execution(ExecutionMode.CONCURRENT)
-class CloudflareClearanceTest {
-
-    @Test
-    fun `clearance must be non-empty and changed`() {
-        CloudflareChallenge.isClearanceUpdated(currentValue = null, previousValue = null) shouldBe false
-        CloudflareChallenge.isClearanceUpdated(currentValue = "", previousValue = null) shouldBe false
-        CloudflareChallenge.isClearanceUpdated(currentValue = "new", previousValue = null) shouldBe true
-        CloudflareChallenge.isClearanceUpdated(currentValue = "same", previousValue = "same") shouldBe false
-        CloudflareChallenge.isClearanceUpdated(currentValue = "new", previousValue = "old") shouldBe true
-        CloudflareChallenge.isClearanceUpdated(currentValue = "new", previousValue = "") shouldBe true
-    }
-}

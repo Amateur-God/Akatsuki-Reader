@@ -449,6 +449,13 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
             updateLibraryEntries(
                 sourceGroups = groups,
                 parallelism = 5,
+                // KMK --> Two entries of one source at a time, still five entries overall. A
+                // library mostly on a single source used to update strictly one entry at a time,
+                // which is what made a big update take hours (issue #181). The clearance race that
+                // forced that serialization (#121) is handled by the interceptor reusing a
+                // clearance the request did not send instead of deleting it.
+                perSourceParallelism = 2,
+                // KMK <--
             ) { libraryManga ->
                 val manga = libraryManga.manga
                 ensureActive()

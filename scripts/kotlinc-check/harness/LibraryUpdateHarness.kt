@@ -46,6 +46,38 @@ fun main() = runBlocking {
     }
     check("source parallelism is bounded", boundedMax, 3)
 
+    // issue #181: a permit covers one entry, not a whole source chain.
+    var perSourceActive = 0
+    var perSourceMax = 0
+    updateLibraryEntries(listOf(listOf(1, 2, 3, 4)), parallelism = 5, perSourceParallelism = 2) {
+        perSourceActive++
+        perSourceMax = maxOf(perSourceMax, perSourceActive)
+        delay(20)
+        perSourceActive--
+    }
+    check("one source overlaps up to its own allowance", perSourceMax, 2)
+
+    var globalActive = 0
+    var globalMax = 0
+    updateLibraryEntries(
+        (1..4).map { listOf("$it-a", "$it-b") },
+        parallelism = 3,
+        perSourceParallelism = 2,
+    ) {
+        globalActive++
+        globalMax = maxOf(globalMax, globalActive)
+        delay(20)
+        globalActive--
+    }
+    check("global bound holds with per-source overlap", globalMax, 3)
+
+    val order = mutableListOf<String>()
+    updateLibraryEntries(listOf(listOf("A1", "A2", "A3"), listOf("B1")), parallelism = 1) { entry ->
+        delay(20)
+        order += entry
+    }
+    check("a small source does not wait for a large one's chain", order, listOf("A1", "B1", "A2", "A3"))
+
     println(if (failures == 0) "\nALL PASS" else "\n$failures FAILURES")
     if (failures > 0) kotlin.system.exitProcess(1)
 }

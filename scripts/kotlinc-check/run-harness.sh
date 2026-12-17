@@ -177,6 +177,17 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
             "$REPO_ROOT/core/common/src/main/kotlin/eu/kanade/tachiyomi/network/interceptor/CloudflareWidgetBounds.kt"
         )
     fi
+    # Issues #121/#181: a challenged request reuses a clearance another request stored instead of
+    # deleting it and opening a second challenge for the same site. Pure string and policy code.
+    if [ "$NAME" = "CloudflareClearanceHarness" ]; then
+        SOURCES=(
+            "$REPO_ROOT/core/common/src/main/kotlin/eu/kanade/tachiyomi/network/interceptor/CloudflareClearance.kt"
+            "$REPO_ROOT/core/common/src/main/kotlin/eu/kanade/tachiyomi/network/interceptor/CloudflareChallenge.kt"
+            "$REPO_ROOT/core/common/src/main/kotlin/eu/kanade/tachiyomi/network/interceptor/CloudflareChallengeThrottle.kt"
+            "$REPO_ROOT/core/common/src/main/kotlin/eu/kanade/tachiyomi/network/interceptor/CloudflareChallengePageSignal.kt"
+            "$REPO_ROOT/core/common/src/main/kotlin/eu/kanade/tachiyomi/network/interceptor/CloudflareWidgetBounds.kt"
+        )
+    fi
     # Issue #73: the Google Drive OAuth redirect a build asks for, and the scheme the manifest
     # answers on. The build logic is plain Kotlin with no Gradle types, so the real file runs here.
     if [ "$NAME" = "GoogleDriveOAuthHarness" ]; then
@@ -607,7 +618,7 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
     fi
     # Issue #185: the Cloudflare challenge registry parses the challenged URL with OkHttp and
     # parks requests on a coroutine deferred, so it needs both on the compile classpath.
-    if [ "$NAME" = "CloudflareChallengeHarness" ]; then
+    if [ "$NAME" = "CloudflareChallengeHarness" ] || [ "$NAME" = "CloudflareClearanceHarness" ]; then
         FEATURE_CP=":$COROUTINES:$(find_jar com.squareup.okhttp3 okhttp-jvm):$(find_jar com.squareup.okio okio-jvm)"
     fi
     if [ "$NAME" = "LogFilePolicyHarness" ]; then

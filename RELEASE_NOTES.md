@@ -12,10 +12,13 @@ files moved. See .github/scripts/release_notes.py.
 
 ### Improve
 
+- Library updates are much faster when most of your library sits on one or two sources. Up to two entries of the same source now update at once, five entries overall, and one large source no longer makes every other source wait for its whole list to finish.
+
 ### Fix
 
 - EH favorites sync now leaves custom subcategories and their contents intact. Remote favorite slots map only to top-level categories instead of renaming or reassigning nested categories by position.
 - The Cloudflare popup now shows only the verification captcha once it appears, rather than displaying a manga page, cover, or other website content while verification is still loading. Expanding the popup remains available as an explicit full-page fallback.
+- Cloudflare verification no longer restarts when several requests to the same site are challenged at the same time. A request now reuses the clearance another request just earned instead of deleting it and opening a second verification, which also keeps parallel library updates from tripping over each other.
 - Cloudflare verification no longer repeats itself page after page. Pages of the same site now share one verification popup, a popup that was replaced by a newer one no longer cancels the challenge you are looking at, and a site that keeps challenging every page fails with a clear message instead of opening a popup for every image.
 - A Cloudflare challenge page that cannot be located inside the popup is now shown anyway, so a verification widget in an unreachable frame can still be ticked.
 - Automatic downloaded-chapter upscaling no longer stops at reader-cache hits or gets cancelled with reader work. Every page now runs independently, and the reader cache is left untouched.

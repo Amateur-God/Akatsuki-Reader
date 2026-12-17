@@ -9,76 +9,57 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 
 /**
- * Local-copy implementation of PreferenceStore mostly for test and preview purposes
+ * Local-copy implementation of PreferenceStore mostly for test and preview purposes.
+ *
+ * Accessors are cached per key: the same [Preference] instance comes back for every `get*` of a
+ * key, so a value written through one accessor is read back through the next call. Recreating
+ * the accessor per call (the old behavior) dropped every write that was not held on to by the
+ * caller, which silently made `pref.set(x); otherCode { pref.get() }` read the default.
  */
 class InMemoryPreferenceStore(
     initialPreferences: Sequence<InMemoryPreference<*>> = sequenceOf(),
 ) : PreferenceStore {
 
-    private val preferences: Map<String, Preference<*>> =
-        initialPreferences.toList().associateBy { it.key() }
-
-    override fun getString(key: String, defaultValue: String): Preference<String> {
-        val default = InMemoryPreference(key, null, defaultValue)
-        val data: String? = preferences[key]?.get() as? String
-        return if (data == null) default else InMemoryPreference(key, data, defaultValue)
-    }
-
-    override fun getLong(key: String, defaultValue: Long): Preference<Long> {
-        val default = InMemoryPreference(key, null, defaultValue)
-        val data: Long? = preferences[key]?.get() as? Long
-        return if (data == null) default else InMemoryPreference(key, data, defaultValue)
-    }
-
-    override fun getInt(key: String, defaultValue: Int): Preference<Int> {
-        val default = InMemoryPreference(key, null, defaultValue)
-        val data: Int? = preferences[key]?.get() as? Int
-        return if (data == null) default else InMemoryPreference(key, data, defaultValue)
-    }
-
-    override fun getFloat(key: String, defaultValue: Float): Preference<Float> {
-        val default = InMemoryPreference(key, null, defaultValue)
-        val data: Float? = preferences[key]?.get() as? Float
-        return if (data == null) default else InMemoryPreference(key, data, defaultValue)
-    }
-
-    override fun getBoolean(key: String, defaultValue: Boolean): Preference<Boolean> {
-        val default = InMemoryPreference(key, null, defaultValue)
-        val data: Boolean? = preferences[key]?.get() as? Boolean
-        return if (data == null) default else InMemoryPreference(key, data, defaultValue)
-    }
-
-    override fun getStringSet(key: String, defaultValue: Set<String>): Preference<Set<String>> {
-        val default = InMemoryPreference(key, null, defaultValue)
-
-        @Suppress("UNCHECKED_CAST")
-        val data: Set<String>? = preferences[key]?.get() as? Set<String>
-        return if (data == null) default else InMemoryPreference(key, data, defaultValue)
-    }
+    private val preferences: MutableMap<String, InMemoryPreference<*>> =
+        initialPreferences.toList().associateByTo(mutableMapOf()) { it.key() }
 
     @Suppress("UNCHECKED_CAST")
+    private fun <T> accessor(key: String, defaultValue: T): InMemoryPreference<T> {
+        (preferences[key] as? InMemoryPreference<T>)?.let { return it }
+        return InMemoryPreference(key, null, defaultValue).also { preferences[key] = it }
+    }
+
+    override fun getString(key: String, defaultValue: String): Preference<String> =
+        accessor(key, defaultValue)
+
+    override fun getLong(key: String, defaultValue: Long): Preference<Long> =
+        accessor(key, defaultValue)
+
+    override fun getInt(key: String, defaultValue: Int): Preference<Int> =
+        accessor(key, defaultValue)
+
+    override fun getFloat(key: String, defaultValue: Float): Preference<Float> =
+        accessor(key, defaultValue)
+
+    override fun getBoolean(key: String, defaultValue: Boolean): Preference<Boolean> =
+        accessor(key, defaultValue)
+
+    override fun getStringSet(key: String, defaultValue: Set<String>): Preference<Set<String>> =
+        accessor(key, defaultValue)
+
     override fun <T> getObjectFromString(
         key: String,
         defaultValue: T,
         serializer: (T) -> String,
         deserializer: (String) -> T,
-    ): Preference<T> {
-        val default = InMemoryPreference(key, null, defaultValue)
-        val data: T? = preferences[key]?.get() as? T
-        return if (data == null) default else InMemoryPreference(key, data, defaultValue)
-    }
+    ): Preference<T> = accessor(key, defaultValue)
 
-    @Suppress("UNCHECKED_CAST")
     override fun <T> getObjectFromInt(
         key: String,
         defaultValue: T,
         serializer: (T) -> Int,
         deserializer: (Int) -> T,
-    ): Preference<T> {
-        val default = InMemoryPreference(key, null, defaultValue)
-        val data: T? = preferences[key]?.get() as? T
-        return if (data == null) default else InMemoryPreference(key, data, defaultValue)
-    }
+    ): Preference<T> = accessor(key, defaultValue)
 
     override fun getAll(): Map<String, *> {
         return preferences

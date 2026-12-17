@@ -21,6 +21,7 @@ import mihon.core.archive.archiveReader
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.ImageUtil
 import upscale.UpscaleController
+import upscale.app.ReaderUpscaleGate
 import upscale.core.ReaderKind
 import upscale.status.UpscaleStatusHub
 import kotlin.coroutines.coroutineContext
@@ -61,6 +62,11 @@ class DownloadUpscaleWork(
             WorkManager.getInstance(context).cancelUniqueWork(uniqueName(mangaId, chapterId))
         }
 
+        /** Drops every queued or running download upscale, for when the feature is turned off. */
+        fun cancelAll(context: Context) {
+            WorkManager.getInstance(context).cancelAllWorkByTag(TAG)
+        }
+
         private fun uniqueName(mangaId: Long, chapterId: Long) = "$TAG-$mangaId-$chapterId"
     }
 
@@ -94,18 +100,28 @@ class DownloadUpscaleWork(
             ) ?: return Result.success()
             if (!chapterDir.exists()) return Result.success()
 
-            val committed = withIOContext {
+            val upscaledPages = withIOContext {
+                // Reading outranks this rewrite: it shares the same inference budget and this
+                // work replaces the chapter's files. Waits here for the first page, and again
+                // between pages and before the swap.
+                ReaderUpscaleGate.awaitNoReaders()
                 if (chapterDir.isDirectory) {
                     upscaleDirectory(mangaId, chapterId, chapterDir, controller, status)
                 } else if (chapterDir.isFile) {
                     upscaleArchive(mangaId, chapterId, chapterDir, controller, status)
                 } else {
-                    false
+                    -1
                 }
             }
-            if (committed) {
+            if (upscaledPages > 0) {
                 preferences.markDownloadUpscaled(chapterId)
-                xLogD("DownloadUpscaleWork: done manga=$mangaId chapter=$chapterId")
+                xLogD("DownloadUpscaleWork: done manga=$mangaId chapter=$chapterId pages=$upscaledPages")
+            } else {
+                // Nothing was actually upscaled (every page fell back or the swap did not
+                // happen), so the chapter must not be marked: the marker is what stops the
+                // reader from upscaling it at display time, and it would otherwise stay
+                // un-upscaled forever.
+                xLogD("DownloadUpscaleWork: nothing upscaled manga=$mangaId chapter=$chapterId")
             }
             return Result.success()
         } catch (error: Exception) {
@@ -132,14 +148,15 @@ class DownloadUpscaleWork(
         chapterDir: UniFile,
         controller: UpscaleController,
         status: UpscaleStatusHub,
-    ): Boolean {
-        val parent = chapterDir.parentFile ?: return false
+    ): Int {
+        val parent = chapterDir.parentFile ?: return -1
         val dirName = chapterDir.name.orEmpty()
-        if (dirName.isEmpty()) return false
+        if (dirName.isEmpty()) return -1
         // A run killed before its finally can leave the scratch directory behind.
         parent.findFile("${dirName}_upscale_tmp")?.delete()
-        val tmp = parent.createDirectory("${dirName}_upscale_tmp") ?: return false
+        val tmp = parent.createDirectory("${dirName}_upscale_tmp") ?: return -1
         var committed = false
+        var upscaledPages = 0
         try {
             val files = chapterDir.listFiles().orEmpty()
                 .filter { !it.isDirectory }
@@ -155,6 +172,7 @@ class DownloadUpscaleWork(
             var pageIndex = 0
             for (file in files) {
                 coroutineContext.ensureActive()
+                ReaderUpscaleGate.awaitNoReaders()
                 val name = file.name.orEmpty()
                 if (name.isEmpty()) continue
                 val bytes = file.openInputStream().use { it.readBytes() }
@@ -165,15 +183,17 @@ class DownloadUpscaleWork(
                         pageIndex++,
                         bytes,
                         ReaderKind.DOWNLOAD,
-                    ) ?: bytes
+                    )?.also { upscaledPages += 1 } ?: bytes
                 } else {
                     bytes
                 }
-                val target = tmp.createFile(name) ?: return false
+                val target = tmp.createFile(name) ?: return -1
                 target.openOutputStream().use { it.write(output) }
             }
+            if (upscaledPages == 0) return -1
+            ReaderUpscaleGate.awaitNoReaders()
             committed = swapIntoPlace(parent, chapterDir, tmp)
-            return committed
+            return if (committed) upscaledPages else -1
         } finally {
             // Never delete after a successful swap: the replacement object may now name the
             // committed chapter.
@@ -184,7 +204,7 @@ class DownloadUpscaleWork(
     /**
      * Upscales every image entry of a CBZ chapter into a sibling archive and swaps it in when
      * complete. Entry names and order are preserved, and the archive keeps the download's
-     * encryption setting. Returns whether it was committed.
+     * encryption setting. Returns the number of upscaled pages when committed, -1 otherwise.
      */
     private suspend fun upscaleArchive(
         mangaId: Long,
@@ -192,16 +212,17 @@ class DownloadUpscaleWork(
         chapterDir: UniFile,
         controller: UpscaleController,
         status: UpscaleStatusHub,
-    ): Boolean {
-        val parent = chapterDir.parentFile ?: return false
+    ): Int {
+        val parent = chapterDir.parentFile ?: return -1
         val fileName = chapterDir.name.orEmpty()
-        if (fileName.isEmpty()) return false
+        if (fileName.isEmpty()) return -1
         // A run killed before its finally can leave the scratch archive behind.
         parent.findFile("${fileName}_upscale_tmp")?.delete()
-        val tmp = parent.createFile("${fileName}_upscale_tmp") ?: return false
+        val tmp = parent.createFile("${fileName}_upscale_tmp") ?: return -1
         var committed = false
+        var upscaledPages = 0
         try {
-            val archive = chapterDir.archiveReader(applicationContext) ?: return false
+            val archive = chapterDir.archiveReader(applicationContext) ?: return -1
             archive.use { reader ->
                 val entries = reader.useEntries { list -> list.toList() }
                 val imageNames = entries
@@ -218,6 +239,7 @@ class DownloadUpscaleWork(
                     var pageIndex = 0
                     for (entry in entries) {
                         coroutineContext.ensureActive()
+                        ReaderUpscaleGate.awaitNoReaders()
                         if (!entry.isFile) continue
                         val bytes = reader.getInputStream(entry.name)?.use { stream ->
                             stream.readBytes()
@@ -229,7 +251,7 @@ class DownloadUpscaleWork(
                                 pageIndex++,
                                 bytes,
                                 ReaderKind.DOWNLOAD,
-                            ) ?: bytes
+                            )?.also { upscaledPages += 1 } ?: bytes
                         } else {
                             bytes
                         }
@@ -237,8 +259,10 @@ class DownloadUpscaleWork(
                     }
                 }
             }
+            if (upscaledPages == 0) return -1
+            ReaderUpscaleGate.awaitNoReaders()
             committed = swapIntoPlace(parent, chapterDir, tmp)
-            return committed
+            return if (committed) upscaledPages else -1
         } finally {
             // Never delete after a successful swap: the replacement object may now name the
             // committed chapter.

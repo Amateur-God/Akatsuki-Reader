@@ -62,7 +62,6 @@ import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.dropWhile
-import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -714,16 +713,19 @@ class LibraryViewModel(
             getLibraryItemPreferencesFlow(),
             downloadCache.changes,
             // The library emits straight from the database, well before ExtensionManager has
-            // finished scanning the installed APKs, so every source below resolved to a StubSource
-            // and the badge read "not installed" until the next restart. A StateFlow never
-            // re-emits true, so this holds the first emission once and nothing after it.
-            sourceManager.isInitialized.filter { it },
+            // finished scanning the installed APKs. Waiting for that scan held the whole library
+            // behind the skeleton for as long as every installed extension takes to load, so the
+            // value is passed through instead: the first emission is immediate, badges that need
+            // a source stay empty, and the scan finishing re-emits the list with them filled. The
+            // re-emission is what the old "not installed until the next restart" badge needed; it
+            // does not require the first emission to be delayed.
+            sourceManager.isInitialized,
             // getNextUnreadChapter reads the merge flag with .get(), so without this nothing
             // re-emitted the library when it was toggled and the continue-reading button kept
             // picking from the old merge. unreadCount itself needs no nudge; the chapter list
             // behind the button does.
             libraryPreferences.smartScanlatorMerge().changes(),
-        ) { libraryManga, preferences, _, _, _ ->
+        ) { libraryManga, preferences, _, sourcesInitialized, _ ->
             // Pre-fetch merged manga data in one batch rather than a lookup per entry (#97).
             val mergedMangaCache = getMergedMangaById.awaitAll(
                 libraryManga.filter { isMergedSourceId(it.manga.source) }.map { it.manga.id },
@@ -735,7 +737,17 @@ class LibraryViewModel(
                 // One source lookup per entry, and none at all when no badge consumes it.
                 // Resolved unconditionally before, the stub lookup (and `lang` read) ran twice
                 // per entry per emission on a 10k-entry library.
-                val source = if (preferences.sourceBadge || preferences.languageBadge) {
+                // Before the extension scan finishes every lookup is a stub, and a stub badge
+                // reads as "not installed" - worse than no badge for the seconds the scan takes.
+                // So nothing is resolved until it is done; the scan's completion re-emits this
+                // flow, which is what fills the badges in.
+                val source = if (
+                    canResolveLibraryBadgeSource(
+                        sourcesInitialized = sourcesInitialized,
+                        sourceBadge = preferences.sourceBadge,
+                        languageBadge = preferences.languageBadge,
+                    )
+                ) {
                     sourceManager.getOrStub(manga.manga.source)
                 } else {
                     null
@@ -775,14 +787,16 @@ class LibraryViewModel(
                     // KMK -->
                     useLangIcon = preferences.useLangIcon,
                     source = if (preferences.sourceBadge) {
-                        DomainSource(
-                            // KMK --> source is non-null whenever the badge asks for it
-                            source!!.id,
-                            source.lang,
-                            source.name,
-                            supportsLatest = false,
-                            isStub = source is StubSource,
-                        )
+                        // KMK --> null until the extension scan has resolved real sources
+                        source?.let {
+                            DomainSource(
+                                it.id,
+                                it.lang,
+                                it.name,
+                                supportsLatest = false,
+                                isStub = it is StubSource,
+                            )
+                        }
                     } else {
                         null
                     },

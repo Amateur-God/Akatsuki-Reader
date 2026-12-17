@@ -4,8 +4,6 @@ import android.graphics.Bitmap
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
 import upscale.core.BackendPref
@@ -79,7 +77,7 @@ internal object BackendOps {
  */
 abstract class InferenceBackend(
     protected val modelManager: UpscaleModelManager,
-    private val inference: Semaphore,
+    private val inference: InferenceGate,
 ) : UpscalerBackend {
     final override val kind: UpscalerKind = UpscalerKind.BYTE
     final override val capabilities: UpscalerCapabilities = UpscalerCapabilities(kind = UpscalerKind.BYTE)
@@ -94,7 +92,8 @@ abstract class InferenceBackend(
             ?: throw UpscaleException.ModelMissing(listOf(target.modelId))
         val sessionKey = "$sessionCacheKeyPrefix:${resolved.id}:${resolved.nativeScale}"
         val start = System.currentTimeMillis()
-        val output = inference.withPermit {
+        val priority = if (request.background) InferencePriority.BACKGROUND else InferencePriority.READER
+        val output = inference.withPermit(priority) {
             runInference(resolved, sessionKey, request)
         }
         val elapsed = System.currentTimeMillis() - start
@@ -152,7 +151,7 @@ abstract class InferenceBackend(
  */
 class NcnnUpscalerBackend(
     modelManager: UpscaleModelManager,
-    inference: Semaphore,
+    inference: InferenceGate,
 ) : InferenceBackend(modelManager, inference) {
 
     private val sessions = mutableMapOf<String, NcnnSession>()
@@ -219,7 +218,7 @@ class NcnnUpscalerBackend(
 /** ONNX Runtime inference (NNAPI or CPU). */
 class OrtUpscalerBackend(
     modelManager: UpscaleModelManager,
-    inference: Semaphore,
+    inference: InferenceGate,
     private val probe: DeviceProbe,
 ) : InferenceBackend(modelManager, inference) {
 
@@ -283,7 +282,7 @@ class OrtUpscalerBackend(
 
 /** Simple bitmap resample: no models, no inference, always ready. */
 class SimpleUpscalerBackend(
-    private val inference: Semaphore,
+    private val inference: InferenceGate,
 ) : UpscalerBackend {
     override val id: String = "simple"
     override val kind: UpscalerKind = UpscalerKind.BYTE
@@ -301,7 +300,8 @@ class SimpleUpscalerBackend(
             return UpscaleOutcome.Passed("near-identity scale")
         }
         val start = System.currentTimeMillis()
-        val output = inference.withPermit {
+        val priority = if (request.background) InferencePriority.BACKGROUND else InferencePriority.READER
+        val output = inference.withPermit(priority) {
             val bitmap = PageBitmap.decodeBitmap(request.sourceBytes)
                 ?: return@withPermit null
             var scaled: Bitmap? = null

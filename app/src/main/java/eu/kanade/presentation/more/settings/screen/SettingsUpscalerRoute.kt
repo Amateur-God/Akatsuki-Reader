@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavKey
 import eu.kanade.presentation.more.settings.Preference
 import eu.kanade.presentation.more.settings.widget.PrefsHorizontalPadding
+import eu.kanade.tachiyomi.data.download.DownloadUpscaleWork
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.collections.immutable.toImmutableList
@@ -158,6 +159,14 @@ data object SettingsUpscalerRoute : NavKey, SearchableRoute {
                             title = stringResource(KMR.strings.pref_upscale_downloads),
                             subtitle = stringResource(KMR.strings.pref_upscale_downloads_summary),
                             enabled = enabled,
+                            // Turning it off also drops what is already queued or running;
+                            // each worker would only re-read the switch and no-op anyway, but
+                            // they would keep a WorkManager slot and inference budget until
+                            // they got there.
+                            onValueChanged = { value ->
+                                if (!value) DownloadUpscaleWork.cancelAll(context)
+                                true
+                            },
                         ),
                     ),
                 ),

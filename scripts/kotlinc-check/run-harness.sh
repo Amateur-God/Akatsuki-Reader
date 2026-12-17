@@ -109,6 +109,12 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
     if [ "$NAME" = "LibraryUpdateHarness" ]; then
         SOURCES=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/data/library/LibraryUpdateScheduler.kt")
     fi
+    # Issue #174: the rule that decides whether a library badge may resolve a source yet. It is
+    # the only thing left waiting for the extension scan, so it is pinned here: resolving early
+    # draws the "not installed" warning, and waiting held the whole library behind the skeleton.
+    if [ "$NAME" = "LibraryBadgeSourceHarness" ]; then
+        SOURCES=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/ui/library/LibraryBadgeSourcePolicy.kt")
+    fi
     # Custom shortcut artwork precedence is pure policy, so its real source runs without Android too.
     if [ "$NAME" = "CustomShortcutIconSourceHarness" ]; then
         SOURCES=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/data/personalization/CustomShortcutIconSource.kt")
@@ -401,6 +407,17 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
         )
         UPSCALE_CP=":$COROUTINES"
     fi
+    # Issue #183: native inference is exclusive, a reader never waits behind queued download
+    # pages, and download rewriting yields entirely while a reader is open. Both gates are pure
+    # coroutine code, so their ordering is asserted here.
+    case "$NAME" in
+        InferencePriorityHarness)
+            SOURCES=("$REPO_ROOT/upscale/src/main/kotlin/upscale/native/InferenceGate.kt")
+            UPSCALE_CP=":$COROUTINES" ;;
+        ReaderUpscaleGateHarness)
+            SOURCES=("$REPO_ROOT/app/src/main/java/upscale/app/ReaderUpscaleGate.kt")
+            UPSCALE_CP=":$COROUTINES" ;;
+    esac
 
     # The WebGPU reader's pure policy. Each of these files carries no Android import precisely so it
     # can be compiled here directly rather than stubbed: a stub would be a *copy*, and a test that
@@ -747,14 +764,17 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
     if [ "$NAME" = "ReleaseVersionHarness" ]; then
         SOURCES+=("$REPO_ROOT/domain/src/main/java/tachiyomi/domain/release/interactor/GetApplicationRelease.kt")
         SOURCES+=("$REPO_ROOT/domain/src/main/java/tachiyomi/domain/release/model/Release.kt")
+        SOURCES+=("$REPO_ROOT/domain/src/main/java/tachiyomi/domain/release/service/ReleaseService.kt")
+        # @Inject lives in metro-runtime, not metro-common.
+        RELEASE_CP=":$COROUTINES:$(find_jar dev.zacsweers.metro runtime-jvm)"
     fi
 
     if [ "$NAME" = "SeriesFolderPolicyHarness" ]; then
         SOURCES+=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/ui/library/SeriesFolderPolicy.kt")
-    fi
-        SOURCES+=("$REPO_ROOT/domain/src/main/java/tachiyomi/domain/release/service/ReleaseService.kt")
-        # @Inject lives in metro-runtime, not metro-common.
-        RELEASE_CP=":$COROUTINES:$(find_jar dev.zacsweers.metro runtime-jvm)"
+        # The policy speaks the domain's series models; the harness compiles the real ones.
+        SOURCES+=("$REPO_ROOT/domain/src/main/java/tachiyomi/domain/series/model/SeriesGroup.kt")
+        SOURCES+=("$REPO_ROOT/domain/src/main/java/tachiyomi/domain/series/model/SeriesGroupMember.kt")
+        SOURCES+=("$REPO_ROOT/domain/src/main/java/tachiyomi/domain/series/model/SeriesGroupWithMembers.kt")
     fi
 
     OUT=$(mktemp -d)

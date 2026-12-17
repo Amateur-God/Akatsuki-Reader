@@ -177,6 +177,7 @@ import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
 import tachiyomi.i18n.sy.SYMR
 import tachiyomi.presentation.core.util.collectAsState
+import upscale.app.ReaderUpscaleGate
 import java.io.ByteArrayOutputStream
 import kotlin.time.Duration.Companion.seconds
 import androidx.compose.ui.graphics.Color as ComposeColor
@@ -855,6 +856,22 @@ class ReaderActivity : BaseActivity() {
         config = null
         menuToggleToast?.cancel()
         readingModeToast?.cancel()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // KMK --> Background download upscaling pauses while a reader is on screen: it shares
+        // the inference budget and could rewrite the chapter being read. Tied to visibility
+        // (start/stop), not existence, so leaving the reader in the background resumes it.
+        ReaderUpscaleGate.readerOpened()
+        // KMK <--
+    }
+
+    override fun onStop() {
+        // KMK --> Paired with onStart.
+        ReaderUpscaleGate.readerClosed()
+        // KMK <--
+        super.onStop()
     }
 
     override fun onPause() {

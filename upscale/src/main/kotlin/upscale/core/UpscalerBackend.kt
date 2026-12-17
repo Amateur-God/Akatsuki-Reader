@@ -43,6 +43,12 @@ class UpscaleRequest(
     val sourceBytes: ByteArray,
     val reason: UpscaleReason,
     val target: UpscaleTarget,
+    /**
+     * Queued behind reader work: this request rewrites a downloaded chapter in the background.
+     * The native gate serves interactive requests first so a chapter's worth of download pages
+     * cannot delay the page someone is looking at.
+     */
+    val background: Boolean = false,
 )
 
 /**

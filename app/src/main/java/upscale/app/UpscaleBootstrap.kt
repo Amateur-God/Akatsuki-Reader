@@ -9,13 +9,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
-import kotlinx.coroutines.sync.Semaphore
 import okhttp3.OkHttpClient
 import upscale.UpscaleController
 import upscale.native.DeviceProbe
 import upscale.native.NcnnUpscalerBackend
 import upscale.native.OrtUpscaleSession
 import upscale.native.OrtUpscalerBackend
+import upscale.native.PriorityInferenceGate
 import upscale.native.SimpleUpscalerBackend
 import upscale.status.UpscaleStatusHub
 import upscale.store.UpscalePageCache
@@ -72,9 +72,9 @@ class UpscaleBootstrap(
         probe = probe,
         status = status,
         byteBackends = listOf(
-            NcnnUpscalerBackend(modelManager, Semaphore(1)),
-            OrtUpscalerBackend(modelManager, Semaphore(1), probe),
-            SimpleUpscalerBackend(Semaphore(1)),
+            NcnnUpscalerBackend(modelManager, PriorityInferenceGate()),
+            OrtUpscalerBackend(modelManager, PriorityInferenceGate(), probe),
+            SimpleUpscalerBackend(PriorityInferenceGate()),
         ),
         memoryGate = {
             val runtime = Runtime.getRuntime()

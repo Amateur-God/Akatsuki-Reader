@@ -150,6 +150,9 @@ class UpscaleController(
                     sourceBytes = bytes,
                     reason = UpscaleReason.DISPLAY,
                     target = step.toTarget(plan),
+                    // Download-time rewriting is durable background work; the reader's own
+                    // pages are interactive and must be served first.
+                    background = readerKind == ReaderKind.DOWNLOAD,
                 ),
             )
             val elapsed = System.currentTimeMillis() - start

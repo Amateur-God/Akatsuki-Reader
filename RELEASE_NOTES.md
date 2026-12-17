@@ -15,11 +15,14 @@ files moved. See .github/scripts/release_notes.py.
 - Added multi-account support for **AniList** (Settings → Tracking → AniList): sign into multiple AniList accounts, set a default account, sync profiles, and bind/sync a series to multiple AniList accounts at once
 
 ### Improve
+- Download-time upscaling now steps out of the reader's way: a reader page is served before any queued download page, and the background rewrite pauses entirely while the reader is open instead of competing for the same compute (and racing the files it would replace).
+- Turning off **Upscale downloads** now cancels the background upscales already queued or running, and a chapter is only remembered as upscaled when at least one of its pages actually was.
 - Added per-account controls inside the unified tracking card, readable AniList score scale labels, account summary in Tracking settings, and delete confirmation in AniList Accounts
 
 - Library updates are much faster when most of your library sits on one or two sources. Up to two entries of the same source now update at once, five entries overall, and one large source no longer makes every other source wait for its whole list to finish.
 
 ### Fix
+- The library no longer waits for installed extensions to finish loading before it is shown. The loading skeleton now disappears as soon as the library is read, and the source and language badges fill in when the extension scan completes.
 - Scoped tracking refresh errors, mismatch badges, and expired-session handling per AniList account instead of logging out or badging all AniList accounts together
 - **SyncYomi v2 no longer fails sync when the server returns a preference without a value (key-only / empty proto3 records are skipped instead of aborting the restore)**
 

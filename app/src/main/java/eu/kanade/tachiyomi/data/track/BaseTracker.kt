@@ -169,7 +169,8 @@ abstract class BaseTracker(
     }
 
     override suspend fun setRemoteScore(track: Track, scoreString: String) {
-        val scores = getScoreList()
+        val domainTrack = track.toDomainTrack(idRequired = false)
+        val scores = if (domainTrack != null) getScoreList(domainTrack) else getScoreList()
         var index = scores.indexOf(scoreString)
         if (index < 0) {
             // KMK --> score wheel strings can drift from stored values (e.g. fractional
@@ -187,7 +188,7 @@ abstract class BaseTracker(
             } ?: return
             if (scores[index].toDoubleOrNull() == null) return
         }
-        track.score = indexToScore(index)
+        track.score = if (domainTrack != null) indexToScore(index, domainTrack) else indexToScore(index)
         // KMK --> After the score is resolved, so a string that failed to snap to a real
         // entry does not count as scoring.
         runCatching {

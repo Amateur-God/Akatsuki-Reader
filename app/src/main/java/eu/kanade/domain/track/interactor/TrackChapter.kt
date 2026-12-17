@@ -36,6 +36,7 @@ class TrackChapter(
      */
     suspend fun await(context: Context, mangaId: Long, chapterNumber: Double, setupJobOnFailure: Boolean = true) {
         withNonCancellableContext {
+            trackerManager.aniList.adoptLegacyTracksIfNeeded()
             val tracks = getTracks.await(mangaId)
             if (tracks.isEmpty()) return@withNonCancellableContext
 
@@ -70,7 +71,7 @@ class TrackChapter(
                 val isRereadingTrack = track.status == service?.getRereadingStatus()
                 if (
                     service == null ||
-                    !service.isLoggedIn ||
+                    !service.isAccountLoggedIn(track.accountId) ||
                     (chapterNumber <= track.lastChapterRead && !isRereadingTrack)
                 ) {
                     return@mapNotNull null
@@ -81,8 +82,18 @@ class TrackChapter(
                         try {
                             val refreshed = service.refresh(track.toDbTrack()).toDomainTrack(idRequired = true)!!
                             val globalMax = TrackerProgressSync.maxProgress(tracks)
-                            val toUpdate = if (effectivePreferred != null && track.trackerId != effectivePreferred) {
-                                val prefTrack = tracks.find { it.trackerId == effectivePreferred }
+                            val defaultAniListId = if (effectivePreferred == eu.kanade.tachiyomi.data.track.core.TrackerId.ANILIST) {
+                                trackerManager.aniList.defaultAccountId()
+                            } else {
+                                ""
+                            }
+                            val isPreferredTrack = track.trackerId == effectivePreferred &&
+                                (defaultAniListId.isBlank() || track.accountId == defaultAniListId)
+                            val toUpdate = if (effectivePreferred != null && !isPreferredTrack) {
+                                val prefTrack = tracks.find {
+                                    it.trackerId == effectivePreferred &&
+                                        (defaultAniListId.isBlank() || it.accountId == defaultAniListId)
+                                } ?: tracks.find { it.trackerId == effectivePreferred }
                                 val prefChapter = prefTrack?.lastChapterRead ?: chapterNumber
                                 val syncChapter = maxOf(chapterNumber, prefChapter, globalMax)
                                 refreshed.copy(lastChapterRead = syncChapter)
@@ -137,7 +148,12 @@ class TrackChapter(
                                 }
                             }
                             // KMK <--
-                            insertTrack.await(withStartDate)
+                            val finalTrack = if (withStartDate.accountId.isBlank() && remoteUpdated.account_id.isNotBlank()) {
+                                withStartDate.copy(accountId = remoteUpdated.account_id)
+                            } else {
+                                withStartDate
+                            }
+                            insertTrack.await(finalTrack)
                             delayedTrackingStore.remove(track.id)
                         } catch (e: Exception) {
                             delayedTrackingStore.add(track.id, chapterNumber)

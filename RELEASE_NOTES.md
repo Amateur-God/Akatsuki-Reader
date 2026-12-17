@@ -9,12 +9,15 @@ files moved. See .github/scripts/release_notes.py.
 -->
 
 ### New
+- Added multi-account support for **AniList** (Settings → Tracking → AniList): sign into multiple AniList accounts, set a default account, sync profiles, and bind/sync a series to multiple AniList accounts at once
 
 ### Improve
+- Added per-account controls inside the unified tracking card, readable AniList score scale labels, account summary in Tracking settings, and delete confirmation in AniList Accounts
 
 - Library updates are much faster when most of your library sits on one or two sources. Up to two entries of the same source now update at once, five entries overall, and one large source no longer makes every other source wait for its whole list to finish.
 
 ### Fix
+- Scoped tracking refresh errors, mismatch badges, and expired-session handling per AniList account instead of logging out or badging all AniList accounts together
 - **SyncYomi v2 no longer fails sync when the server returns a preference without a value (key-only / empty proto3 records are skipped instead of aborting the restore)**
 
 - EH favorites sync now leaves custom subcategories and their contents intact. Remote favorite slots map only to top-level categories instead of renaming or reassigning nested categories by position.

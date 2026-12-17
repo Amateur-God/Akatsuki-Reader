@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.more.settings.LocalPreferenceEnabled
 import eu.kanade.presentation.more.settings.LocalPreferenceHighlighted
@@ -48,6 +50,7 @@ fun TrackingPreferenceWidget(
     modifier: Modifier = Modifier,
     tracker: Tracker,
     checked: Boolean,
+    subtitle: String? = null,
     onClick: (() -> Unit)? = null,
     // KMK -->
     isPriority: Boolean = false,
@@ -114,15 +117,28 @@ fun TrackingPreferenceWidget(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 TrackLogoIcon(tracker)
-                Text(
-                    text = tracker.name,
+                Column(
                     modifier = Modifier
                         .weight(1f)
                         .padding(horizontal = 16.dp),
-                    maxLines = 1,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontSize = TitleFontSize,
-                )
+                ) {
+                    Text(
+                        text = tracker.name,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontSize = TitleFontSize,
+                    )
+                    if (!subtitle.isNullOrBlank()) {
+                        Text(
+                            text = subtitle,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
                 // KMK -->
                 if (isPriority) {
                     Icon(

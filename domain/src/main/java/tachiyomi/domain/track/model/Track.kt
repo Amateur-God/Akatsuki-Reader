@@ -21,4 +21,7 @@ data class Track(
     // KMK -->
     val rereadCount: Int = 0,
     // KMK <--
+    // INKUMI -->
+    val accountId: String = "",
+    // INKUMI <--
 )

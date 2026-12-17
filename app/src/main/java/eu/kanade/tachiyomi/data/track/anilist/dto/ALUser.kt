@@ -17,7 +17,17 @@ data class ALUserViewer(
 @Serializable
 data class ALUserViewerData(
     val id: Int,
+    // INKUMI -->
+    val name: String = "",
+    val avatar: ALUserAvatar? = null,
+    // INKUMI <--
     val mediaListOptions: ALUserListOptions,
+)
+
+@Serializable
+data class ALUserAvatar(
+    val large: String? = null,
+    val medium: String? = null,
 )
 
 @Serializable

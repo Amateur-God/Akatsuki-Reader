@@ -62,11 +62,12 @@ class TrackRepositoryImpl(
     }
     // KMK <--
 
-    override suspend fun delete(mangaId: Long, trackerId: Long) {
+    override suspend fun delete(mangaId: Long, trackerId: Long, accountId: String) {
         handler.await {
             manga_trackQueries.delete(
                 mangaId = mangaId,
                 trackerId = trackerId,
+                accountId = accountId,
             )
         }
     }
@@ -78,6 +79,27 @@ class TrackRepositoryImpl(
         }
     }
     // KMK <--
+
+    // INKUMI -->
+    override suspend fun deleteAllByTrackerIdAndAccountId(trackerId: Long, accountId: String) {
+        handler.await {
+            manga_trackQueries.deleteByTrackerIdAndAccountId(
+                trackerId = trackerId,
+                accountId = accountId,
+            )
+        }
+    }
+
+    override suspend fun assignDefaultAccountForTracker(trackerId: Long, accountId: String) {
+        if (accountId.isBlank()) return
+        handler.await {
+            manga_trackQueries.assignAccountId(
+                accountId = accountId,
+                trackerId = trackerId,
+            )
+        }
+    }
+    // INKUMI <--
 
     override suspend fun insert(track: Track) {
         insertValues(track)
@@ -95,6 +117,7 @@ class TrackRepositoryImpl(
                 manga_trackQueries.upsert(
                     mangaId = mangaTrack.mangaId,
                     trackerId = mangaTrack.trackerId,
+                    accountId = mangaTrack.accountId,
                     remoteId = mangaTrack.remoteId,
                     remoteUrl = mangaTrack.remoteUrl,
                     libraryId = mangaTrack.libraryId,

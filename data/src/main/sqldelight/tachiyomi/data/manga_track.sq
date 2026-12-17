@@ -4,6 +4,9 @@ CREATE TABLE manga_track(
     id INTEGER NOT NULL PRIMARY KEY,
     manga_id INTEGER NOT NULL,
     tracker_id INTEGER NOT NULL,
+    -- INKUMI -->
+    account_id TEXT NOT NULL DEFAULT '',
+    -- INKUMI <--
     remote_id INTEGER NOT NULL,
     remote_url TEXT NOT NULL,
     library_id INTEGER,
@@ -18,18 +21,20 @@ CREATE TABLE manga_track(
     -- KMK -->
     reread_count INTEGER NOT NULL DEFAULT 0,
     -- KMK <--
-    UNIQUE (manga_id, tracker_id),
+    UNIQUE (manga_id, tracker_id, account_id),
     FOREIGN KEY(manga_id) REFERENCES manga (id)
     ON DELETE CASCADE
 );
 
 -- For manga.sq: getDuplicateLibraryManga's track_dupes
 CREATE INDEX manga_track_tracker_id_remote_id_index ON manga_track(tracker_id, remote_id);
+CREATE INDEX manga_track_tracker_id_account_id_index ON manga_track(tracker_id, account_id);
 
 delete:
 DELETE FROM manga_track
 WHERE manga_id = :mangaId
-AND tracker_id = :trackerId;
+AND tracker_id = :trackerId
+AND account_id = :accountId;
 
 -- KMK: logout drops a tracker's whole local record, not one entry's. Without this, logging out of
 -- e.g. MyAnimeList left every score and status it had written behind, and logging back in showed a
@@ -38,29 +43,43 @@ deleteByTrackerId:
 DELETE FROM manga_track
 WHERE tracker_id = :trackerId;
 
+-- INKUMI --> Per-account wipe on logout when multi-account is used.
+deleteByTrackerIdAndAccountId:
+DELETE FROM manga_track
+WHERE tracker_id = :trackerId
+AND account_id = :accountId;
+
+-- Adopt legacy single-account rows (account_id = '') onto the primary account once known.
+assignAccountId:
+UPDATE OR IGNORE manga_track
+SET account_id = :accountId
+WHERE tracker_id = :trackerId
+AND account_id = '';
+-- INKUMI <--
+
 getTracks:
 SELECT
-    id, manga_id, tracker_id, remote_id, remote_url, library_id, title, last_chapter_read,
+    id, manga_id, tracker_id, account_id, remote_id, remote_url, library_id, title, last_chapter_read,
     total_chapters, status, score, start_date, finish_date, private, reread_count
 FROM manga_track;
 
 getTrackById:
 SELECT
-    id, manga_id, tracker_id, remote_id, remote_url, library_id, title, last_chapter_read,
+    id, manga_id, tracker_id, account_id, remote_id, remote_url, library_id, title, last_chapter_read,
     total_chapters, status, score, start_date, finish_date, private, reread_count
 FROM manga_track
 WHERE id = :id;
 
 getTracksByMangaIds:
 SELECT
-    id, manga_id, tracker_id, remote_id, remote_url, library_id, title, last_chapter_read,
+    id, manga_id, tracker_id, account_id, remote_id, remote_url, library_id, title, last_chapter_read,
     total_chapters, status, score, start_date, finish_date, private, reread_count
 FROM manga_track
 WHERE manga_id IN :mangaIds;
 
 getTracksByMangaId:
 SELECT
-    id, manga_id, tracker_id, remote_id, remote_url, library_id, title, last_chapter_read,
+    id, manga_id, tracker_id, account_id, remote_id, remote_url, library_id, title, last_chapter_read,
     total_chapters, status, score, start_date, finish_date, private, reread_count
 FROM manga_track
 WHERE manga_id = :mangaId;
@@ -73,14 +92,14 @@ SELECT DISTINCT tracker_id FROM manga_track;
 
 upsert:
 INSERT INTO manga_track(
-    manga_id, tracker_id, remote_id, remote_url, library_id, title, last_chapter_read,
+    manga_id, tracker_id, account_id, remote_id, remote_url, library_id, title, last_chapter_read,
     total_chapters, status, score, start_date, finish_date, private, reread_count
 )
 VALUES (
-    :mangaId, :trackerId, :remoteId, :remoteUrl, :libraryId, :title, :lastChapterRead,
+    :mangaId, :trackerId, :accountId, :remoteId, :remoteUrl, :libraryId, :title, :lastChapterRead,
     :totalChapters, :status, :score, :startDate, :finishDate, :private, :rereadCount
 )
-ON CONFLICT(manga_id, tracker_id) DO UPDATE SET
+ON CONFLICT(manga_id, tracker_id, account_id) DO UPDATE SET
     remote_id = excluded.remote_id,
     remote_url = excluded.remote_url,
     library_id = excluded.library_id,
@@ -99,6 +118,7 @@ UPDATE manga_track
 SET
     manga_id = coalesce(:mangaId, manga_id),
     tracker_id = coalesce(:trackerId, tracker_id),
+    account_id = coalesce(:accountId, account_id),
     remote_id = coalesce(:remoteId, remote_id),
     remote_url = coalesce(:remoteUrl, remote_url),
     library_id = coalesce(:libraryId, library_id),

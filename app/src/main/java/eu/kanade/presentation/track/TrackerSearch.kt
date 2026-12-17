@@ -97,6 +97,7 @@ fun TrackerSearch(
     onConfirmSelection: (private: Boolean) -> Unit,
     onDismissRequest: () -> Unit,
     supportsPrivateTracking: Boolean,
+    accountSubtitle: String? = null,
 ) {
     val focusManager = LocalFocusManager.current
     val focusRequester = remember { FocusRequester() }
@@ -160,6 +161,18 @@ fun TrackerSearch(
                         }
                     },
                 )
+                if (!accountSubtitle.isNullOrBlank()) {
+                    Text(
+                        text = accountSubtitle,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                    )
+                }
                 HorizontalDivider()
             }
         },

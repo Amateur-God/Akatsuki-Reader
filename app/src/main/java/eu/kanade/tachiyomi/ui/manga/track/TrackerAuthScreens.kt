@@ -76,10 +76,11 @@ fun TrackerSearchScreen(
     initialQuery: String,
     currentUrl: String?,
     serviceId: Long,
+    accountId: String = "",
 ) {
     val backStack = LocalBackStack.current
     val screenModel = assistedMetroViewModel<TrackerSearchViewModel, TrackerSearchViewModel.Factory> {
-        create(mangaId = mangaId, currentUrl = currentUrl, initialQuery = initialQuery, serviceId = serviceId)
+        create(mangaId = mangaId, currentUrl = currentUrl, initialQuery = initialQuery, serviceId = serviceId, accountId = accountId)
     }
 
     val state by screenModel.state.collectAsState()
@@ -99,6 +100,7 @@ fun TrackerSearchScreen(
         },
         onDismissRequest = backStack::removeLastOrNull,
         supportsPrivateTracking = screenModel.supportsPrivateTracking,
+        accountSubtitle = screenModel.accountSubtitle,
     )
 }
 
@@ -108,6 +110,7 @@ class TrackerSearchViewModel(
     @Assisted private val currentUrl: String?,
     @Assisted initialQuery: String,
     @Assisted private val serviceId: Long,
+    @Assisted private val accountId: String = "",
     trackerManager: TrackerManager,
     private val context: Context,
 ) : StateViewModel<TrackerSearchViewModel.State>(State()) {
@@ -118,10 +121,17 @@ class TrackerSearchViewModel(
     @ManualViewModelAssistedFactoryKey
     @ContributesIntoMap(AppScope::class)
     interface Factory : ManualViewModelAssistedFactory {
-        fun create(mangaId: Long, currentUrl: String?, initialQuery: String, serviceId: Long): TrackerSearchViewModel
+        fun create(mangaId: Long, currentUrl: String?, initialQuery: String, serviceId: Long, accountId: String): TrackerSearchViewModel
     }
 
     val supportsPrivateTracking = tracker.supportsPrivateTracking
+
+    val accountSubtitle: String? = if (tracker is eu.kanade.tachiyomi.data.track.anilist.Anilist && accountId.isNotBlank()) {
+        val accountName = tracker.accountFor(accountId)?.displayName ?: accountId
+        "${tracker.name} ($accountName)"
+    } else {
+        null
+    }
 
     init {
         // Run search on first launch
@@ -137,7 +147,11 @@ class TrackerSearchViewModel(
 
             val result = withIOContext {
                 try {
-                    val results = tracker.search(query.sanitize())
+                    val results = if (tracker is eu.kanade.tachiyomi.data.track.anilist.Anilist && accountId.isNotBlank()) {
+                        tracker.search(query.sanitize(), accountId)
+                    } else {
+                        tracker.search(query.sanitize())
+                    }
                     Result.success(results)
                 } catch (e: Throwable) {
                     Result.failure(e)
@@ -158,6 +172,9 @@ class TrackerSearchViewModel(
             // entry) used to take down the app with a FATAL; surface it as a toast.
             // KMK <--
             try {
+                if (accountId.isNotBlank()) {
+                    item.account_id = accountId
+                }
                 tracker.register(item, mangaId)
             } catch (e: Exception) {
                 logcat(LogPriority.ERROR, e) { "Failed to register tracking on ${tracker.name}" }
@@ -275,7 +292,13 @@ class TrackerRemoveViewModel(
         fun create(mangaId: Long, track: Track, serviceId: Long): TrackerRemoveViewModel
     }
 
-    fun getName() = tracker.name
+    fun getName(): String {
+        if (tracker is eu.kanade.tachiyomi.data.track.anilist.Anilist && track.accountId.isNotBlank()) {
+            val accountName = tracker.accountFor(track.accountId)?.displayName ?: track.accountId
+            return "${tracker.name} ($accountName)"
+        }
+        return tracker.name
+    }
 
     fun isDeletable() = tracker is DeletableTracker
 
@@ -290,7 +313,7 @@ class TrackerRemoveViewModel(
     }
 
     fun unregisterTracking(serviceId: Long) {
-        viewModelScope.launchNonCancellable { deleteTrack.await(mangaId, serviceId) }
+        viewModelScope.launchNonCancellable { deleteTrack.await(mangaId, serviceId, track.accountId) }
     }
 }
 
@@ -307,10 +330,10 @@ fun TrackerBulkRemoveScreen(
     }
     val state by screenModel.state.collectAsState()
 
-    val allIds = remember(tracks) { tracks.map { it.trackerId }.toSet() }
+    val allKeys = remember(tracks) { tracks.map { it.trackerId to it.accountId }.toSet() }
     val triState = when {
-        state.selectedIds.containsAll(allIds) -> ToggleableState.On
-        state.selectedIds.isEmpty() -> ToggleableState.Off
+        state.selectedKeys.containsAll(allKeys) -> ToggleableState.On
+        state.selectedKeys.isEmpty() -> ToggleableState.Off
         else -> ToggleableState.Indeterminate
     }
     AlertDialogContent(
@@ -344,10 +367,11 @@ fun TrackerBulkRemoveScreen(
                 }
 
                 tracks.forEach { track ->
+                    val key = track.trackerId to track.accountId
                     LabeledCheckbox(
-                        label = screenModel.trackerName(track.trackerId),
-                        checked = track.trackerId in state.selectedIds,
-                        onCheckedChange = { screenModel.toggle(track.trackerId) },
+                        label = screenModel.trackerLabel(track),
+                        checked = key in state.selectedKeys,
+                        onCheckedChange = { screenModel.toggle(key) },
                     )
                 }
 
@@ -394,7 +418,9 @@ class TrackerBulkRemoveViewModel(
     @Assisted private val tracks: List<Track>,
     private val trackerManager: TrackerManager,
     private val deleteTrack: DeleteTrack,
-) : StateViewModel<TrackerBulkRemoveViewModel.State>(State(selectedIds = tracks.map { it.trackerId }.toSet())) {
+) : StateViewModel<TrackerBulkRemoveViewModel.State>(
+    State(selectedKeys = tracks.map { it.trackerId to it.accountId }.toSet()),
+) {
 
     @AssistedFactory
     @ManualViewModelAssistedFactoryKey
@@ -403,25 +429,31 @@ class TrackerBulkRemoveViewModel(
         fun create(mangaId: Long, tracks: List<Track>): TrackerBulkRemoveViewModel
     }
 
-    fun trackerName(trackerId: Long): String =
-        trackerManager.get(trackerId)?.name ?: trackerId.toString()
+    fun trackerLabel(track: Track): String {
+        val tracker = trackerManager.get(track.trackerId) ?: return track.trackerId.toString()
+        if (tracker is eu.kanade.tachiyomi.data.track.anilist.Anilist && track.accountId.isNotBlank()) {
+            val accountName = tracker.accountFor(track.accountId)?.displayName ?: track.accountId
+            return "${tracker.name} ($accountName)"
+        }
+        return tracker.name
+    }
 
     fun anyDeletableSelected(): Boolean =
-        state.value.selectedIds.any { trackerManager.get(it) is DeletableTracker }
+        state.value.selectedKeys.any { (trackerId, _) -> trackerManager.get(trackerId) is DeletableTracker }
 
-    fun toggle(trackerId: Long) {
+    fun toggle(key: Pair<Long, String>) {
         mutableState.update {
-            val selected = it.selectedIds.toMutableSet()
-            if (!selected.add(trackerId)) selected.remove(trackerId)
-            it.copy(selectedIds = selected)
+            val selected = it.selectedKeys.toMutableSet()
+            if (!selected.add(key)) selected.remove(key)
+            it.copy(selectedKeys = selected)
         }
     }
 
     fun setAll(select: Boolean) {
         mutableState.update {
             it.copy(
-                selectedIds = if (select) {
-                    tracks.map { track -> track.trackerId }.toSet()
+                selectedKeys = if (select) {
+                    tracks.map { track -> track.trackerId to track.accountId }.toSet()
                 } else {
                     emptySet()
                 },
@@ -434,11 +466,11 @@ class TrackerBulkRemoveViewModel(
     }
 
     fun confirm() {
-        val selected = state.value.selectedIds
+        val selected = state.value.selectedKeys
         val removeRemote = state.value.removeRemote
         viewModelScope.launchNonCancellable {
-            tracks.filter { it.trackerId in selected }.forEach { track ->
-                deleteTrack.await(mangaId, track.trackerId)
+            tracks.filter { (it.trackerId to it.accountId) in selected }.forEach { track ->
+                deleteTrack.await(mangaId, track.trackerId, track.accountId)
                 if (removeRemote) {
                     try {
                         (trackerManager.get(track.trackerId) as? DeletableTracker)?.delete(track)
@@ -452,7 +484,7 @@ class TrackerBulkRemoveViewModel(
 
     @Immutable
     data class State(
-        val selectedIds: Set<Long> = emptySet(),
+        val selectedKeys: Set<Pair<Long, String>> = emptySet(),
         val removeRemote: Boolean = false,
     )
 }

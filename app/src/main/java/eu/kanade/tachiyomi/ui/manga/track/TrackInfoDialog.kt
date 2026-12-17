@@ -100,7 +100,7 @@ fun TrackInfoDialog(
                     }
                     // KMK <--
                     entry<TrackerSearchRoute> { route ->
-                        TrackerSearchScreen(route.mangaId, route.initialQuery, route.currentUrl, route.serviceId)
+                        TrackerSearchScreen(route.mangaId, route.initialQuery, route.currentUrl, route.serviceId, route.accountId)
                     }
                 },
             )
@@ -173,5 +173,8 @@ data class TrackerSearchRoute(
     val initialQuery: String,
     val currentUrl: String?,
     val serviceId: Long,
+    // INKUMI -->
+    val accountId: String = "",
+    // INKUMI <--
 ) : NavKey
 // KMK <--

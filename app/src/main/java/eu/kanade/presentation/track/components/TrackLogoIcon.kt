@@ -10,6 +10,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.tooling.preview.PreviewParameter
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.theme.TachiyomiPreviewTheme
 import eu.kanade.tachiyomi.data.track.Tracker
@@ -19,6 +20,7 @@ fun TrackLogoIcon(
     tracker: Tracker,
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
+    size: Dp = 48.dp,
 ) {
     // KMK --> combinedClickable keeps tap-hold while restoring ripple/hover indication
     val modifier = if (onClick != null) {
@@ -32,7 +34,7 @@ fun TrackLogoIcon(
         painter = painterResource(tracker.getLogo()),
         contentDescription = tracker.name,
         modifier = modifier
-            .size(48.dp)
+            .size(size)
             .clip(MaterialTheme.shapes.medium),
     )
 }

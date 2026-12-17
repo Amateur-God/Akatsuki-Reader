@@ -10,9 +10,9 @@ class DeleteTrack(
     private val trackRepository: TrackRepository,
 ) {
 
-    suspend fun await(mangaId: Long, trackerId: Long) {
+    suspend fun await(mangaId: Long, trackerId: Long, accountId: String = "") {
         try {
-            trackRepository.delete(mangaId, trackerId)
+            trackRepository.delete(mangaId, trackerId, accountId)
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e)
         }

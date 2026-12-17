@@ -356,11 +356,21 @@ class AnilistApi(val client: OkHttpClient, interceptor: AnilistInterceptor) {
     }
 
     suspend fun getCurrentUser(): Pair<Int, String> {
+        val viewer = getCurrentUserViewer()
+        return Pair(viewer.id, viewer.mediaListOptions.scoreFormat)
+    }
+
+    // INKUMI --> Fetches user ID, display name, avatar, and score format for multi-account UI.
+    suspend fun getCurrentUserViewer(): eu.kanade.tachiyomi.data.track.anilist.dto.ALUserViewerData {
         return withIOContext {
             val query = """
             |query User {
                 |Viewer {
                     |id
+                    |name
+                    |avatar {
+                        |large
+                    |}
                     |mediaListOptions {
                         |scoreFormat
                     |}
@@ -382,13 +392,11 @@ class AnilistApi(val client: OkHttpClient, interceptor: AnilistInterceptor) {
                     .awaitALSuccess()
                     // KMK <--
                     .parseAs<ALCurrentUserResult>()
-                    .let {
-                        val viewer = it.data.viewer
-                        Pair(viewer.id, viewer.mediaListOptions.scoreFormat)
-                    }
+                    .data.viewer
             }
         }
     }
+    // INKUMI <--
 
     suspend fun getMangaMetadata(track: DomainTrack): TrackMangaMetadata {
         return withIOContext {

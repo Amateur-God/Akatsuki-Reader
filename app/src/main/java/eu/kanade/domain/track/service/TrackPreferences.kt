@@ -42,6 +42,10 @@ class TrackPreferences(
 
     fun anilistScoreType() = preferenceStore.getString("anilist_score_type", Anilist.POINT_10)
 
+    // INKUMI --> Multi-account AniList store (JSON array of AniListAccount).
+    fun anilistAccounts() = preferenceStore.getString(Preference.privateKey("pref_anilist_accounts"), "")
+    // INKUMI <--
+
     fun mangabakaScoreType() = preferenceStore.getString("mangabaka_score_type", "STEP_10")
 
     fun autoUpdateTrack() = preferenceStore.getBoolean("pref_auto_update_manga_sync_key", true)

@@ -40,6 +40,14 @@ interface Tracker {
 
     fun getScoreList(): ImmutableList<String>
 
+    // INKUMI --> Account-aware overloads for multi-account trackers (e.g. per-account AniList score format).
+    fun getScoreList(track: DomainTrack): ImmutableList<String> = getScoreList()
+
+    fun indexToScore(index: Int, track: DomainTrack): Double = indexToScore(index)
+
+    fun isAccountLoggedIn(accountId: String): Boolean = isLoggedIn
+    // INKUMI <--
+
     /**
      * Score normalized to a 0..10 scale, used for display and cross-tracker averages.
      * Services that store scores on another scale (e.g. 0..100) must override this to

@@ -1,10 +1,12 @@
 package eu.kanade.presentation.track
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -47,6 +50,7 @@ import eu.kanade.presentation.components.DropdownMenu
 import eu.kanade.presentation.track.components.TrackLogoIcon
 import eu.kanade.tachiyomi.data.track.EnhancedTracker
 import eu.kanade.tachiyomi.data.track.Tracker
+import eu.kanade.tachiyomi.data.track.core.TrackerId
 import eu.kanade.tachiyomi.ui.manga.track.TrackItem
 import eu.kanade.tachiyomi.util.lang.toLocalDate
 import mihon.app.di.globalAppGraph
@@ -61,6 +65,7 @@ import kotlin.math.abs
 internal fun TrackInfoItem(
     title: String,
     tracker: Tracker,
+    accountLabel: String? = null,
     status: StringResource?,
     onStatusClick: () -> Unit,
     chapters: String,
@@ -125,16 +130,28 @@ internal fun TrackInfoItem(
                     onClick = onOpenInBrowser,
                 )
             }
-            Text(
-                text = title,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
+            Column(
                 modifier = Modifier
                     .weight(1f)
                     .padding(start = 12.dp, end = 4.dp),
-            )
+            ) {
+                Text(
+                    text = title,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                if (!accountLabel.isNullOrBlank()) {
+                    Text(
+                        text = accountLabel,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
             VerticalDivider()
             TrackInfoItemMenu(
                 onOpenInBrowser = onOpenInBrowser,
@@ -324,11 +341,13 @@ internal fun UnifiedTrackerCard(
     onRemoved: (TrackItem) -> Unit,
     onOpenInBrowser: (TrackItem) -> Unit,
     onCopyLink: (TrackItem) -> Unit,
-    // KMK --> bulk removal goes through one confirmation; error ids badge failed refreshes
+    // KMK --> bulk removal goes through one confirmation; error keys badge failed refreshes
     onRemoveAll: (List<TrackItem>) -> Unit = {},
     onTogglePrivate: (TrackItem) -> Unit = {},
     onStepChapter: (Int) -> Unit = {},
-    errorTrackerIds: Set<Long> = emptySet(),
+    onManageServices: () -> Unit = {},
+    errorTrackKeys: Set<Pair<Long, String>> = emptySet(),
+    defaultAniListAccountId: String = "",
     // KMK <--
 ) {
     val domainTracksForSync = remember(trackItems) { trackItems.mapNotNull { it.track } }
@@ -341,20 +360,36 @@ internal fun UnifiedTrackerCard(
             null
         }
     }
-    val resolved = remember(domainTracksForSync, preferredId) {
-        TrackerProgressSync.resolvePreferredTrack(domainTracksForSync, preferredId)
+    val preferredAccountId = remember(preferredId, defaultAniListAccountId) {
+        if (preferredId == TrackerId.ANILIST) defaultAniListAccountId else null
     }
-    val primary = remember(trackItems, resolved) {
-        resolved?.let { r -> trackItems.find { it.track?.trackerId == r.trackerId } } ?: trackItems.firstOrNull { it.track != null } ?: trackItems.firstOrNull()
+    val resolved = remember(domainTracksForSync, preferredId, preferredAccountId) {
+        TrackerProgressSync.resolvePreferredTrack(domainTracksForSync, preferredId, preferredAccountId)
+    }
+    val defaultPrimary = remember(trackItems, resolved) {
+        resolved?.let { r ->
+            trackItems.find { it.track?.trackerId == r.trackerId && it.track.accountId == r.accountId }
+                ?: trackItems.find { it.track?.trackerId == r.trackerId }
+        } ?: trackItems.firstOrNull { it.track != null } ?: trackItems.firstOrNull()
     } ?: return
-    val displayTrack = primary.track
-    val displayTracker = primary.tracker
-    val isMismatched = remember(domainTracksForSync, preferredId) {
-        TrackerProgressSync.shouldHighlightMismatch(domainTracksForSync, preferredId)
+
+    var selectedKey by remember(defaultPrimary) {
+        mutableStateOf(defaultPrimary.tracker.id to defaultPrimary.accountId)
+    }
+    val activeItem = remember(trackItems, selectedKey, defaultPrimary) {
+        trackItems.find {
+            it.track != null && it.tracker.id == selectedKey.first && it.accountId == selectedKey.second
+        } ?: defaultPrimary
+    }
+    val displayTrack = activeItem.track
+    val displayTracker = activeItem.tracker
+    val isMismatched = remember(domainTracksForSync, preferredId, preferredAccountId) {
+        TrackerProgressSync.shouldHighlightMismatch(domainTracksForSync, preferredId, preferredAccountId)
     }
     val statusText = displayTrack?.let { displayTracker.getStatus(it.status)?.let { res -> stringResource(res) } }
         ?: stringResource(MR.strings.reading)
-    val supportsScore = displayTracker.getScoreList().isNotEmpty()
+    val supportsScore = displayTrack?.let { displayTracker.getScoreList(it).isNotEmpty() }
+        ?: displayTracker.getScoreList().isNotEmpty()
     val supportsReadingDates = displayTracker.supportsReadingDates
     val supportsPrivate = displayTracker.supportsPrivateTracking
     val scoreText = displayTrack
@@ -382,88 +417,168 @@ internal fun UnifiedTrackerCard(
             .padding(6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        if (seriesTitle.isNotBlank()) {
-            Text(
-                text = seriesTitle,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 2.dp),
-            )
+        if (seriesTitle.isNotBlank() || !activeItem.accountLabel.isNullOrBlank()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 6.dp, end = 6.dp, top = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = seriesTitle.ifBlank { activeItem.track?.title.orEmpty() },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                ) {
+                    val chipText = if (!activeItem.accountLabel.isNullOrBlank()) {
+                        stringResource(
+                            KMR.strings.track_unified_account_chip,
+                            activeItem.tracker.name,
+                            activeItem.accountLabel,
+                        )
+                    } else {
+                        activeItem.tracker.name
+                    }
+                    Text(
+                        text = chipText,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                }
+            }
         }
-        // KMK --> per-tracker unsynced dot (vs preferred) + untracked icons bind via onNewSearch
+        // KMK --> wrapping tiles (per-(trackerId, accountId) badges; tap bound tile to focus it)
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            trackItems.forEach { item ->
-                val itemTrack = item.track
-                val isUnsynced = itemTrack != null && resolved != null &&
-                    abs(itemTrack.lastChapterRead - resolved.lastChapterRead) > 0.01
-                // KMK --> refresh failure outranks the unsynced dot; legend explains both
-                val isErrored = item.tracker.id in errorTrackerIds
-                // KMK <--
-                BadgedBox(
-                    badge = {
-                        if (isErrored) {
-                            Badge(
-                                containerColor = MaterialTheme.colorScheme.error,
-                                contentColor = MaterialTheme.colorScheme.onError,
+            FlowRow(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                trackItems.forEach { item ->
+                    val itemTrack = item.track
+                    val itemKey = item.tracker.id to item.accountId
+                    val isFocused = itemTrack != null && itemKey == (activeItem.tracker.id to activeItem.accountId)
+                    val isUnsynced = itemTrack != null && resolved != null &&
+                        abs(itemTrack.lastChapterRead - resolved.lastChapterRead) > 0.01
+                    val isErrored = itemKey in errorTrackKeys
+                    BadgedBox(
+                        badge = {
+                            if (isErrored) {
+                                Badge(
+                                    containerColor = MaterialTheme.colorScheme.error,
+                                    contentColor = MaterialTheme.colorScheme.onError,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Warning,
+                                        contentDescription = stringResource(
+                                            KMR.strings.track_sync_error_a11y,
+                                            item.accountLabel ?: item.tracker.name,
+                                        ),
+                                        modifier = Modifier.size(12.dp),
+                                    )
+                                }
+                            } else if (isUnsynced) {
+                                Badge(
+                                    containerColor = MaterialTheme.colorScheme.error,
+                                    contentColor = MaterialTheme.colorScheme.onError,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Sync,
+                                        contentDescription = stringResource(
+                                            KMR.strings.track_unsynced_a11y,
+                                            item.accountLabel ?: item.tracker.name,
+                                        ),
+                                        modifier = Modifier.size(12.dp),
+                                    )
+                                }
+                            } else if (itemTrack?.private == true) {
+                                Badge(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.VisibilityOff,
+                                        contentDescription = stringResource(MR.strings.tracked_privately),
+                                        modifier = Modifier.size(12.dp),
+                                    )
+                                }
+                            }
+                        },
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.widthIn(max = 56.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .then(
+                                        if (isFocused) {
+                                            Modifier.border(
+                                                width = 2.dp,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                shape = RoundedCornerShape(12.dp),
+                                            )
+                                        } else {
+                                            Modifier
+                                        },
+                                    )
+                                    .background(MaterialTheme.colorScheme.surface)
+                                    .padding(4.dp),
+                                contentAlignment = Alignment.Center,
                             ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Warning,
-                                    contentDescription = stringResource(
-                                        KMR.strings.track_sync_error_a11y,
-                                        item.tracker.name,
-                                    ),
-                                    modifier = Modifier.size(12.dp),
+                                TrackLogoIcon(
+                                    tracker = item.tracker,
+                                    size = 40.dp,
+                                    onClick = {
+                                        if (itemTrack != null) {
+                                            selectedKey = itemKey
+                                        } else {
+                                            onNewSearch(item)
+                                        }
+                                    },
                                 )
                             }
-                        } else if (isUnsynced) {
-                            Badge(
-                                containerColor = MaterialTheme.colorScheme.error,
-                                contentColor = MaterialTheme.colorScheme.onError,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Sync,
-                                    contentDescription = stringResource(
-                                        KMR.strings.track_unsynced_a11y,
-                                        item.tracker.name,
-                                    ),
-                                    modifier = Modifier.size(12.dp),
+                            if (!item.accountLabel.isNullOrBlank()) {
+                                Text(
+                                    text = item.accountLabel,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isFocused) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
                                 )
                             }
                         }
-                    },
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(MaterialTheme.colorScheme.surface)
-                            .padding(4.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        TrackLogoIcon(
-                            tracker = item.tracker,
-                            onClick = { if (itemTrack != null) onOpenInBrowser(item) else onNewSearch(item) },
-                        )
                     }
                 }
             }
-            // KMK -->
-            Spacer(Modifier.weight(1f))
             TrackInfoItemMenu(
-                onOpenInBrowser = { onOpenInBrowser(primary) },
-                onRemoved = { onRemoved(primary) },
-                onCopyLink = { onCopyLink(primary) },
-                onChangeEntry = ({ onNewSearch(primary) }).takeIf { displayTracker !is EnhancedTracker },
+                onOpenInBrowser = { onOpenInBrowser(activeItem) },
+                onRemoved = { onRemoved(activeItem) },
+                onCopyLink = { onCopyLink(activeItem) },
+                onChangeEntry = ({ onNewSearch(activeItem) }).takeIf { displayTracker !is EnhancedTracker },
                 private = displayTrack?.private == true,
-                onTogglePrivate = { onTogglePrivate(primary) }
+                onTogglePrivate = { onTogglePrivate(activeItem) }
                     .takeIf { supportsPrivate },
             )
-            // KMK <--
         }
         // KMK <--
         Surface(
@@ -480,7 +595,7 @@ internal fun UnifiedTrackerCard(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .clickable { onStatusClick(primary) }
+                            .clickable { onStatusClick(activeItem) }
                             .padding(8.dp),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -491,7 +606,7 @@ internal fun UnifiedTrackerCard(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .clickable { onScoreClick(primary) }
+                                .clickable { onScoreClick(activeItem) }
                                 .padding(8.dp),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -536,7 +651,7 @@ internal fun UnifiedTrackerCard(
                     Box(
                         modifier = Modifier
                             .weight(0.7f)
-                            .clickable { onChapterClick(primary) }
+                            .clickable { onChapterClick(activeItem) }
                             .padding(8.dp),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -561,7 +676,7 @@ internal fun UnifiedTrackerCard(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .clickable { onStartDateEdit(primary) }
+                                .clickable { onStartDateEdit(activeItem) }
                                 .padding(8.dp),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -575,7 +690,7 @@ internal fun UnifiedTrackerCard(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .clickable { onEndDateEdit(primary) }
+                                .clickable { onEndDateEdit(activeItem) }
                                 .padding(8.dp),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -592,8 +707,12 @@ internal fun UnifiedTrackerCard(
         // KMK -->
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
+            TextButton(onClick = onManageServices) {
+                Text(text = stringResource(KMR.strings.track_accounts_button))
+            }
             TextButton(onClick = { onRemoveAll(trackItems.filter { it.track != null }) }) {
                 Text(
                     text = stringResource(KMR.strings.track_remove_all_trackers),

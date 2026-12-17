@@ -31,6 +31,9 @@ data class BackupTracking(
     // KMK -->
     @ProtoNumber(102) var rereadCount: Int = 0,
     // KMK <--
+    // INKUMI -->
+    @ProtoNumber(103) var accountId: String = "",
+    // INKUMI <--
 ) {
 
     @Suppress("DEPRECATION")
@@ -57,6 +60,9 @@ data class BackupTracking(
             // KMK -->
             rereadCount = this@BackupTracking.rereadCount,
             // KMK <--
+            // INKUMI -->
+            accountId = this@BackupTracking.accountId,
+            // INKUMI <--
         )
     }
 }
@@ -65,6 +71,7 @@ val backupTrackMapper = {
         _: Long,
         _: Long,
         syncId: Long,
+        accountId: String,
         mediaId: Long,
         remoteUrl: String,
         libraryId: Long?,
@@ -95,5 +102,8 @@ val backupTrackMapper = {
         // KMK -->
         rereadCount = rereadCount.toInt(),
         // KMK <--
+        // INKUMI -->
+        accountId = accountId,
+        // INKUMI <--
     )
 }

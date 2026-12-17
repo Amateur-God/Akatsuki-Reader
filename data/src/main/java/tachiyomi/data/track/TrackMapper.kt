@@ -7,6 +7,9 @@ object TrackMapper {
         id: Long,
         mangaId: Long,
         trackerId: Long,
+        // INKUMI -->
+        accountId: String,
+        // INKUMI <--
         remoteId: Long,
         remoteUrl: String,
         libraryId: Long?,
@@ -25,6 +28,7 @@ object TrackMapper {
         id = id,
         mangaId = mangaId,
         trackerId = trackerId,
+        accountId = accountId,
         remoteId = remoteId,
         libraryId = libraryId,
         title = title,

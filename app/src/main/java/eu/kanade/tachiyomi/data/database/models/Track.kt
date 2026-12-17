@@ -42,6 +42,10 @@ interface Track : Serializable {
     var reread_count: Int
     // KMK <--
 
+    // INKUMI -->
+    var account_id: String
+    // INKUMI <--
+
     fun copyPersonalFrom(other: Track, copyRemotePrivate: Boolean = true) {
         last_chapter_read = other.last_chapter_read
         score = other.score

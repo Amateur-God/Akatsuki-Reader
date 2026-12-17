@@ -1,0 +1,43 @@
+-- INKUMI -->
+-- Migration 73: support multiple accounts per tracker (starting with AniList) by adding
+-- `account_id` to `manga_track` and widening uniqueness from (manga_id, tracker_id) to
+-- (manga_id, tracker_id, account_id). Single-account trackers and legacy rows keep `account_id = ''`.
+
+CREATE TABLE manga_track_new(
+    id INTEGER NOT NULL PRIMARY KEY,
+    manga_id INTEGER NOT NULL,
+    tracker_id INTEGER NOT NULL,
+    account_id TEXT NOT NULL DEFAULT '',
+    remote_id INTEGER NOT NULL,
+    remote_url TEXT NOT NULL,
+    library_id INTEGER,
+    title TEXT NOT NULL,
+    last_chapter_read REAL NOT NULL,
+    total_chapters INTEGER NOT NULL,
+    status INTEGER NOT NULL,
+    score REAL NOT NULL,
+    start_date INTEGER NOT NULL,
+    finish_date INTEGER NOT NULL,
+    private INTEGER AS Boolean NOT NULL DEFAULT 0,
+    reread_count INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (manga_id, tracker_id, account_id),
+    FOREIGN KEY(manga_id) REFERENCES manga (id)
+    ON DELETE CASCADE
+);
+
+INSERT INTO manga_track_new(
+    id, manga_id, tracker_id, account_id, remote_id, remote_url, library_id, title,
+    last_chapter_read, total_chapters, status, score, start_date, finish_date, private, reread_count
+)
+SELECT
+    id, manga_id, tracker_id, '', remote_id, remote_url, library_id, title,
+    last_chapter_read, total_chapters, status, score, start_date, finish_date, private, reread_count
+FROM manga_track;
+
+DROP TABLE manga_track;
+
+ALTER TABLE manga_track_new RENAME TO manga_track;
+
+CREATE INDEX manga_track_tracker_id_remote_id_index ON manga_track(tracker_id, remote_id);
+CREATE INDEX manga_track_tracker_id_account_id_index ON manga_track(tracker_id, account_id);
+-- INKUMI <--

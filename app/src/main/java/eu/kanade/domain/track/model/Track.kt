@@ -34,6 +34,9 @@ fun Track.toDbTrack(): DbTrack = DbTrack.create(trackerId).also {
     // KMK -->
     it.reread_count = rereadCount
     // KMK <--
+    // INKUMI -->
+    it.account_id = accountId
+    // INKUMI <--
 }
 
 fun DbTrack.toDomainTrack(idRequired: Boolean = true): Track? {
@@ -56,5 +59,8 @@ fun DbTrack.toDomainTrack(idRequired: Boolean = true): Track? {
         // KMK -->
         rereadCount = reread_count,
         // KMK <--
+        // INKUMI -->
+        accountId = account_id,
+        // INKUMI <--
     )
 }

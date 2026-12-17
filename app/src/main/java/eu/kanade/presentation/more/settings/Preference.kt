@@ -213,6 +213,7 @@ sealed class Preference {
             val tracker: Tracker,
             val login: () -> Unit,
             val logout: () -> Unit,
+            override val subtitle: String? = null,
             // KMK -->
             val isPriority: Boolean = false,
             val onLongClick: (() -> Unit)? = null,
@@ -224,7 +225,6 @@ sealed class Preference {
         ) : PreferenceItem<String, Unit>() {
             override val title: String = ""
             override val enabled: Boolean = true
-            override val subtitle: String? = null
             override val icon: ImageVector? = null
             override val onValueChanged: suspend (value: String) -> Unit = {}
         }

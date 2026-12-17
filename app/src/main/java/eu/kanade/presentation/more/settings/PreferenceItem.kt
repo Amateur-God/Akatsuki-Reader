@@ -213,6 +213,7 @@ internal fun PreferenceItem(
                 TrackingPreferenceWidget(
                     tracker = item.tracker,
                     checked = isLoggedIn,
+                    subtitle = item.subtitle,
                     // KMK --> standalone widget: guard here (see LocalPreferenceEnabled).
                     onClick = {
                         if (interactive) {

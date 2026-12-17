@@ -100,6 +100,7 @@ class MangaRestorer(
      * inserted, so both stay valid for the whole run.
      */
     suspend fun prepare() {
+        runCatching { globalAppGraph.trackerManager.aniList.adoptLegacyTracksIfNeeded() }
         restoredCategories = getCategories.await()
         knownMergedReferences.clear()
         knownMergedReferences.addAll(
@@ -750,12 +751,27 @@ class MangaRestorer(
     }
 
     private suspend fun restoreTracking(manga: Manga, backupTracks: List<BackupTracking>) {
-        val dbTrackByTrackerId = getTracks.await(manga.id).associateBy { it.trackerId }
+        val dbTracks = getTracks.await(manga.id)
+        val dbTrackByKey = dbTracks.associateBy { it.trackerId to it.accountId }
+        val defaultAniListAccountId = runCatching {
+            globalAppGraph.trackerManager.aniList.defaultAccountId()
+        }.getOrNull().orEmpty()
 
         val (existingTracks, newTracks) = backupTracks
             .mapNotNull {
-                val track = it.getTrackImpl()
-                val dbTrack = dbTrackByTrackerId[track.trackerId]
+                val rawTrack = it.getTrackImpl()
+                val resolvedAccountId = if (
+                    rawTrack.trackerId == eu.kanade.tachiyomi.data.track.core.TrackerId.ANILIST &&
+                    rawTrack.accountId.isBlank() &&
+                    defaultAniListAccountId.isNotBlank()
+                ) {
+                    defaultAniListAccountId
+                } else {
+                    rawTrack.accountId
+                }
+                val track = rawTrack.copy(accountId = resolvedAccountId)
+                val dbTrack = dbTrackByKey[track.trackerId to track.accountId]
+                    ?: dbTrackByKey[track.trackerId to ""]?.takeIf { track.accountId.isNotBlank() }
                     ?: // New track
                     return@mapNotNull track.copy(
                         id = 0, // Let DB assign new ID
@@ -769,6 +785,7 @@ class MangaRestorer(
 
                 // Update to an existing track
                 dbTrack.copy(
+                    accountId = track.accountId.ifBlank { dbTrack.accountId },
                     remoteId = track.remoteId,
                     libraryId = track.libraryId,
                     lastChapterRead = max(dbTrack.lastChapterRead, track.lastChapterRead),
@@ -788,6 +805,7 @@ class MangaRestorer(
                     manga_trackQueries.update(
                         mangaId = track.mangaId,
                         trackerId = track.trackerId,
+                        accountId = track.accountId,
                         remoteId = track.remoteId,
                         remoteUrl = track.remoteUrl,
                         libraryId = track.libraryId,
@@ -900,7 +918,7 @@ class MangaRestorer(
     }
     // SY <--
 
-    private fun Track.forComparison() = this.copy(id = 0L, mangaId = 0L)
+    private fun Track.forComparison() = this.copy(id = 0L, mangaId = 0L, accountId = "")
 
     /**
      * Restores the excluded scanlators for the manga.

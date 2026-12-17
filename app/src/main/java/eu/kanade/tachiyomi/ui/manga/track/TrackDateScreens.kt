@@ -184,9 +184,9 @@ class TrackDateSelectorViewModel(
                 try {
                     val allTracks = getTracks.await(mangaId)
                     for (other in allTracks) {
-                        if (other.trackerId == tracker.id) continue
+                        if (other.trackerId == tracker.id && other.accountId == track.accountId) continue
                         val otherTracker = trackerManager.get(other.trackerId) ?: continue
-                        if (!otherTracker.isLoggedIn || !otherTracker.supportsReadingDates) continue
+                        if (!otherTracker.isAccountLoggedIn(other.accountId) || !otherTracker.supportsReadingDates) continue
                         val otherDate = if (start) other.startDate else other.finishDate
                         if (otherDate > 0L) continue
                         try {
@@ -286,7 +286,13 @@ class TrackDateRemoverViewModel(
         fun create(track: Track, start: Boolean, serviceId: Long): TrackDateRemoverViewModel
     }
 
-    fun getServiceName() = tracker.name
+    fun getServiceName(): String {
+        if (tracker is eu.kanade.tachiyomi.data.track.anilist.Anilist && track.accountId.isNotBlank()) {
+            val name = tracker.accountFor(track.accountId)?.displayName ?: track.accountId
+            return "${tracker.name} ($name)"
+        }
+        return tracker.name
+    }
 
     fun removeDate() {
         viewModelScope.launchNonCancellable {

@@ -35,4 +35,8 @@ class TrackImpl : Track {
     // KMK -->
     override var reread_count: Int = 0
     // KMK <--
+
+    // INKUMI -->
+    override var account_id: String = ""
+    // INKUMI <--
 }

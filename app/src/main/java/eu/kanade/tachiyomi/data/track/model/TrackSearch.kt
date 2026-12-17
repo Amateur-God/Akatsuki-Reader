@@ -36,6 +36,10 @@ class TrackSearch : Track {
     override var reread_count: Int = 0
     // KMK <--
 
+    // INKUMI -->
+    override var account_id: String = ""
+    // INKUMI <--
+
     override lateinit var tracking_url: String
 
     var authors: List<String> = emptyList()

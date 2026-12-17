@@ -208,8 +208,9 @@ fun TrackInfoDialogHomeScreen(
                     mainBackStack.addSettingsRoute(SettingsRoute(SettingsDestination.Tracking), isTabletUi)
                 },
                 // KMK <--
-                // KMK --> badge trackers whose last refresh failed (e.g. a 404 entry)
-                errorTrackerIds = state.errorTrackerIds,
+                // KMK --> badge specific (trackerId, accountId) whose last refresh failed or expired
+                errorTrackKeys = state.errorTrackKeys,
+                defaultAniListAccountId = state.defaultAniListAccountId,
                 // KMK <--
             )
         }
@@ -269,6 +270,8 @@ class TrackInfoDialogHomeViewModel(
         viewModelScope.launch {
             mutableState.update { it.copy(isLoading = true) }
             try {
+                // INKUMI --> Adopt legacy single-account AniList rows before mapping UI items.
+                trackerManager.aniList.adoptLegacyTracksIfNeeded()
                 refreshTrackers()
             } finally {
                 mutableState.update { it.copy(isLoading = false) }
@@ -320,7 +323,7 @@ class TrackInfoDialogHomeViewModel(
                     mutableState.update { it.copy(isLoading = true) }
 
                     // Try to register tracking by id
-                    val success = registerTrackingById(item.tracker.id, result)
+                    val success = registerTrackingById(item.tracker.id, result, item.accountId)
 
                     mutableState.update { it.copy(isLoading = false) }
 
@@ -338,6 +341,7 @@ class TrackInfoDialogHomeViewModel(
                     initialQuery = item.track?.title ?: mangaTitle,
                     currentUrl = item.track?.remoteUrl,
                     serviceId = item.tracker.id,
+                    accountId = item.accountId,
                 ),
             )
         }
@@ -373,7 +377,7 @@ class TrackInfoDialogHomeViewModel(
         }
     }
 
-    suspend fun registerTrackingById(trackerId: Long, remoteId: String): Boolean {
+    suspend fun registerTrackingById(trackerId: Long, remoteId: String, accountId: String = ""): Boolean {
         // KMK --> drop placeholder IDs before touching the network
         val id = remoteId.trim()
         if (id.isBlank() || id == "0" || id.equals("null", ignoreCase = true) ||
@@ -385,6 +389,9 @@ class TrackInfoDialogHomeViewModel(
         trackerManager.get(trackerId)?.let { tracker ->
             try {
                 tracker.searchById(id)?.let { track ->
+                    if (accountId.isNotBlank()) {
+                        track.account_id = accountId
+                    }
                     tracker.register(track, mangaId)
                     return true
                 }
@@ -397,26 +404,41 @@ class TrackInfoDialogHomeViewModel(
     // SY <--
 
     private suspend fun refreshTrackers() {
-        val failures = refreshTracks.await(mangaId)
-            .filter { it.first != null }
-        failures.forEach { (track, e) ->
-            logcat(LogPriority.ERROR, e) {
-                "Failed to refresh track data mangaId=$mangaId for service ${track?.id}"
+        val failures = refreshTracks.awaitDetailed(mangaId)
+            .filter { it.tracker != null }
+        failures.forEach { failure ->
+            val tracker = failure.tracker!!
+            val label = if (tracker is eu.kanade.tachiyomi.data.track.anilist.Anilist && failure.accountId.isNotBlank()) {
+                val accountName = tracker.accountFor(failure.accountId)?.displayName ?: failure.accountId
+                "${tracker.name} ($accountName)"
+            } else {
+                tracker.name
+            }
+            logcat(LogPriority.ERROR, failure.error) {
+                "Failed to refresh track data mangaId=$mangaId for $label"
             }
             withUIContext {
                 context.toast(
                     context.stringResource(
                         MR.strings.track_error,
-                        track?.name ?: "Unknown",
-                        e.message ?: "",
+                        label,
+                        failure.error.message ?: "",
                     ),
                 )
             }
         }
-        // KMK --> remember which trackers failed so the dialog can badge them
-        // instead of leaving e.g. a 404 MAL entry looking fine
-        mutableState.update {
-            it.copy(errorTrackerIds = failures.mapNotNull { (tracker, _) -> tracker?.id }.toSet())
+        val expiredAniListKeys = trackerManager.aniList.getAccounts()
+            .filter { it.isExpired }
+            .map { trackerManager.aniList.id to it.id }
+            .toSet()
+        // KMK --> remember which (trackerId, accountId) failed so only that entry gets badged
+        mutableState.update { state ->
+            state.copy(
+                errorTrackKeys = failures.mapNotNull { f ->
+                    f.tracker?.let { t -> t.id to f.accountId }
+                }.toSet() + expiredAniListKeys,
+                defaultAniListAccountId = trackerManager.aniList.defaultAccountId(),
+            )
         }
         // KMK <--
     }
@@ -431,7 +453,9 @@ class TrackInfoDialogHomeViewModel(
     // KMK -->
     fun stepChapter(delta: Int) {
         viewModelScope.launchNonCancellable {
-            val tracks = getTracks.await(mangaId)
+            val tracks = getTracks.await(mangaId).filter {
+                trackerManager.get(it.trackerId)?.isAccountLoggedIn(it.accountId) == true
+            }
             if (tracks.isEmpty()) return@launchNonCancellable
             val target = maxOf(0, TrackerProgressSync.maxProgress(tracks).toInt() + delta)
             val failed = tracks.mapNotNull { track ->
@@ -465,8 +489,26 @@ class TrackInfoDialogHomeViewModel(
         val loggedInTrackers = trackerManager.loggedInTrackers()
         val source = sourceManager.getOrStub(sourceId)
         return loggedInTrackers
-            // Map to TrackItem
-            .map { service -> TrackItem(find { it.trackerId == service.id }, service) }
+            // Map to TrackItem (INKUMI: expand multi-account AniList into one item per account)
+            .flatMap { service ->
+                if (service is eu.kanade.tachiyomi.data.track.anilist.Anilist) {
+                    val accounts = service.getAccounts()
+                    if (accounts.isNotEmpty()) {
+                        accounts.map { account ->
+                            TrackItem(
+                                track = find { it.trackerId == service.id && it.accountId == account.id },
+                                tracker = service,
+                                accountId = account.id,
+                                accountLabel = account.displayName,
+                            )
+                        }
+                    } else {
+                        listOf(TrackItem(find { it.trackerId == service.id }, service))
+                    }
+                } else {
+                    listOf(TrackItem(find { it.trackerId == service.id }, service))
+                }
+            }
             // Show only if the service supports this manga's source
             // KMK -->
             .let { trackers ->
@@ -486,8 +528,9 @@ class TrackInfoDialogHomeViewModel(
         // SY -->
         val isLoading: Boolean = false,
         // SY <--
-        // KMK --> tracker ids whose last refresh failed (e.g. a 404 remote entry)
-        val errorTrackerIds: Set<Long> = emptySet(),
+        // KMK --> (trackerId, accountId) pairs whose last refresh failed or token expired
+        val errorTrackKeys: Set<Pair<Long, String>> = emptySet(),
+        val defaultAniListAccountId: String = "",
         // KMK <--
     )
 }

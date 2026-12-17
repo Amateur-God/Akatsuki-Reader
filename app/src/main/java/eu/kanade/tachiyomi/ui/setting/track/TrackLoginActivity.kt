@@ -54,7 +54,7 @@ class TrackLoginActivity : BaseOAuthLoginActivity() {
     private suspend fun handleAniList(accessToken: String?) {
         if (accessToken != null) {
             trackerManager.aniList.login(accessToken)
-        } else {
+        } else if (trackerManager.aniList.getAccounts().isEmpty()) {
             trackerManager.aniList.logout()
         }
     }

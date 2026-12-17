@@ -44,6 +44,14 @@ class RefreshTracks(
     }
     // KMK <--
 
+    // INKUMI -->
+    data class RefreshFailure(
+        val tracker: Tracker?,
+        val accountId: String,
+        val error: Throwable,
+    )
+    // INKUMI <--
+
     /**
      * Fetches updated tracking data for every stored track from all logged-in trackers,
      * applying the same two-way chapter-progress sync [await] uses for non-enhanced
@@ -53,6 +61,7 @@ class RefreshTracks(
      * @return Failed updates.
      */
     suspend fun awaitAllTracks(): List<Pair<Tracker?, Throwable>> {
+        trackerManager.aniList.adoptLegacyTracksIfNeeded()
         val allTracks = getTracks.await()
         if (allTracks.isEmpty()) return emptyList()
 
@@ -62,7 +71,7 @@ class RefreshTracks(
                 .map { service ->
                     async {
                         allTracks
-                            .filter { it.trackerId == service.id }
+                            .filter { it.trackerId == service.id && service.isAccountLoggedIn(it.accountId) }
                             .mapNotNull { track ->
                                 try {
                                     val updatedTrack = service.refresh(track.toDbTrack()).toDomainTrack()
@@ -94,15 +103,28 @@ class RefreshTracks(
         enhancedTrackersOnly: Boolean = true,
         // KMK <--
     ): List<Pair<Tracker?, Throwable>> {
+        return awaitDetailed(mangaId, enhancedTrackersOnly).map { it.tracker to it.error }
+    }
+
+    // INKUMI --> Preserves accountId on each failure so multi-account trackers badge only the failed account.
+    suspend fun awaitDetailed(
+        mangaId: Long,
+        enhancedTrackersOnly: Boolean = true,
+    ): List<RefreshFailure> {
+        trackerManager.aniList.adoptLegacyTracksIfNeeded()
         return supervisorScope {
             return@supervisorScope getTracks.await(mangaId)
                 .map { it to trackerManager.get(it.trackerId) }
-                .filter { (_, service) -> service?.isLoggedIn == true }
+                .filter { (track, service) -> service?.isAccountLoggedIn(track.accountId) == true }
                 .map { (track, service) ->
                     async {
                         return@async try {
                             val updatedTrack = service!!.refresh(track.toDbTrack()).toDomainTrack()
-                                ?: return@async service to IllegalStateException("Failed to convert track data")
+                                ?: return@async RefreshFailure(
+                                    service,
+                                    track.accountId,
+                                    IllegalStateException("Failed to convert track data"),
+                                )
                             insertTrack.await(updatedTrack)
                             // KMK -->
                             syncCategories(track, updatedTrack)
@@ -124,7 +146,7 @@ class RefreshTracks(
                             // KMK <--
                             null
                         } catch (e: Throwable) {
-                            service to e
+                            RefreshFailure(service, track.accountId, e)
                         }
                     }
                 }
@@ -132,4 +154,5 @@ class RefreshTracks(
                 .filterNotNull()
         }
     }
+    // INKUMI <--
 }

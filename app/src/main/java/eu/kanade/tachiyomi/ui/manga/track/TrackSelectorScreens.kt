@@ -52,6 +52,7 @@ fun TrackStatusSelectorScreen(
             backStack.removeLastOrNull()
         },
         onDismissRequest = backStack::removeLastOrNull,
+        subtitle = screenModel.accountLabel,
     )
 }
 
@@ -63,6 +64,8 @@ class TrackStatusSelectorViewModel(
 ) : StateViewModel<TrackStatusSelectorViewModel.State>(State(track.status)) {
 
     private val tracker: Tracker = trackerManager.get(serviceId)!!
+
+    val accountLabel: String? = formatAniListLabel(tracker, track)
 
     @AssistedFactory
     @ManualViewModelAssistedFactoryKey
@@ -112,6 +115,7 @@ fun TrackChapterSelectorScreen(
             backStack.removeLastOrNull()
         },
         onDismissRequest = backStack::removeLastOrNull,
+        subtitle = screenModel.accountLabel,
     )
 }
 
@@ -125,6 +129,8 @@ class TrackChapterSelectorViewModel(
 ) : StateViewModel<TrackChapterSelectorViewModel.State>(State(track.lastChapterRead.toInt())) {
 
     private val tracker: Tracker = trackerManager.get(serviceId)!!
+
+    val accountLabel: String? = formatAniListLabel(tracker, track)
 
     @AssistedFactory
     @ManualViewModelAssistedFactoryKey
@@ -154,9 +160,9 @@ class TrackChapterSelectorViewModel(
                 try {
                     val allTracks = getTracks.await(mangaId)
                     for (other in allTracks) {
-                        if (other.trackerId == serviceId) continue
+                        if (other.trackerId == serviceId && other.accountId == track.accountId) continue
                         val otherTracker = trackerManager.get(other.trackerId) ?: continue
-                        if (!otherTracker.isLoggedIn) continue
+                        if (!otherTracker.isAccountLoggedIn(other.accountId)) continue
                         if (other.lastChapterRead != newChapter.toDouble()) {
                             otherTracker.setRemoteLastChapterRead(other.toDbTrack(), newChapter)
                         }
@@ -185,6 +191,10 @@ fun TrackScoreSelectorScreen(
     }
     val state by screenModel.state.collectAsState()
 
+    val subtitle = screenModel.scoreSubtitleRes()?.let { (label, scaleRes) ->
+        "$label · ${tachiyomi.presentation.core.i18n.stringResource(scaleRes)}"
+    }
+
     TrackScoreSelector(
         selection = state.selection,
         onSelectionChange = screenModel::setSelection,
@@ -194,6 +204,7 @@ fun TrackScoreSelectorScreen(
             backStack.removeLastOrNull()
         },
         onDismissRequest = backStack::removeLastOrNull,
+        subtitle = subtitle,
     )
 }
 
@@ -210,6 +221,19 @@ class TrackScoreSelectorViewModel(
 
     private val tracker: Tracker = trackerManager.get(serviceId)!!
 
+    fun scoreSubtitleRes(): Pair<String, StringResource>? {
+        val aniList = tracker as? eu.kanade.tachiyomi.data.track.anilist.Anilist ?: return null
+        val account = aniList.accountFor(track.accountId) ?: return null
+        val scaleRes = when (account.scoreType) {
+            eu.kanade.tachiyomi.data.track.anilist.Anilist.POINT_10_DECIMAL -> tachiyomi.i18n.kmk.KMR.strings.anilist_score_10_decimal
+            eu.kanade.tachiyomi.data.track.anilist.Anilist.POINT_100 -> tachiyomi.i18n.kmk.KMR.strings.anilist_score_100
+            eu.kanade.tachiyomi.data.track.anilist.Anilist.POINT_5 -> tachiyomi.i18n.kmk.KMR.strings.anilist_score_5
+            eu.kanade.tachiyomi.data.track.anilist.Anilist.POINT_3 -> tachiyomi.i18n.kmk.KMR.strings.anilist_score_3
+            else -> tachiyomi.i18n.kmk.KMR.strings.anilist_score_10
+        }
+        return "${tracker.name} (${account.displayName})" to scaleRes
+    }
+
     @AssistedFactory
     @ManualViewModelAssistedFactoryKey
     @ContributesIntoMap(AppScope::class)
@@ -218,7 +242,7 @@ class TrackScoreSelectorViewModel(
     }
 
     fun getSelections(): ImmutableList<String> {
-        return tracker.getScoreList()
+        return tracker.getScoreList(track)
     }
 
     fun setSelection(selection: String) {
@@ -234,15 +258,16 @@ class TrackScoreSelectorViewModel(
             if (mangaId != 0L) {
                 try {
                     val primaryScore = tracker.indexToScore(
-                        tracker.getScoreList().indexOf(state.value.selection).takeIf { it >= 0 } ?: 0,
+                        tracker.getScoreList(track).indexOf(state.value.selection).takeIf { it >= 0 } ?: 0,
+                        track,
                     )
                     val primary10 = tracker.get10PointScore(track.copy(score = primaryScore))
                     val allTracks = getTracks.await(mangaId)
                     for (other in allTracks) {
-                        if (other.trackerId == serviceId) continue
+                        if (other.trackerId == serviceId && other.accountId == track.accountId) continue
                         val otherTracker = trackerManager.get(other.trackerId) ?: continue
-                        if (!otherTracker.isLoggedIn) continue
-                        if (otherTracker.getScoreList().isEmpty()) continue
+                        if (!otherTracker.isAccountLoggedIn(other.accountId)) continue
+                        if (otherTracker.getScoreList(other).isEmpty()) continue
                         try {
                             val targetSelection = closestScoreString(otherTracker, other, primary10) ?: continue
                             if (otherTracker.displayScore(other) == targetSelection) continue
@@ -262,13 +287,13 @@ class TrackScoreSelectorViewModel(
         other: Track,
         primary10: Double,
     ): String? {
-        val options = target.getScoreList()
+        val options = target.getScoreList(other)
         if (options.isEmpty()) return null
         var best: String? = null
         var bestDelta = Double.MAX_VALUE
         for (i in options.indices) {
             val candidateScore = try {
-                target.indexToScore(i)
+                target.indexToScore(i, other)
             } catch (_: Exception) {
                 continue
             }
@@ -290,4 +315,11 @@ class TrackScoreSelectorViewModel(
     data class State(
         val selection: String,
     )
+}
+
+private fun formatAniListLabel(tracker: Tracker, track: Track): String? {
+    val aniList = tracker as? eu.kanade.tachiyomi.data.track.anilist.Anilist ?: return null
+    if (track.accountId.isBlank()) return null
+    val name = aniList.accountFor(track.accountId)?.displayName ?: track.accountId
+    return "${tracker.name} ($name)"
 }

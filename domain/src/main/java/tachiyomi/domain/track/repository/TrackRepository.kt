@@ -27,7 +27,7 @@ interface TrackRepository {
     fun getTrackerIdsAsFlow(): Flow<List<Long>>
     // KMK <--
 
-    suspend fun delete(mangaId: Long, trackerId: Long)
+    suspend fun delete(mangaId: Long, trackerId: Long, accountId: String = "")
 
     // KMK -->
     /**
@@ -41,6 +41,12 @@ interface TrackRepository {
      */
     suspend fun deleteAllByTrackerId(trackerId: Long)
     // KMK <--
+
+    // INKUMI -->
+    suspend fun deleteAllByTrackerIdAndAccountId(trackerId: Long, accountId: String)
+
+    suspend fun assignDefaultAccountForTracker(trackerId: Long, accountId: String)
+    // INKUMI <--
 
     suspend fun insert(track: Track)
 

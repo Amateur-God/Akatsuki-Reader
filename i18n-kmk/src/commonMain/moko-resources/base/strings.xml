@@ -1273,4 +1273,29 @@
   <string name="pref_page_entry_animation_none">None</string>
   <string name="pref_page_entry_duration">Page entry animation duration</string>
   <string name="pref_page_entry_duration_value">%1$d%%</string>
+  <!-- Multi-account AniList -->
+  <string name="anilist_accounts">AniList Accounts</string>
+  <string name="anilist_default_account">Primary Account</string>
+  <string name="anilist_default_badge">Default</string>
+  <string name="anilist_accounts_info">Tap an account to set it as default for searches. If anilist.co auto-approves your first account in the browser, sign out or switch accounts on anilist.co first.</string>
+  <string name="anilist_account_expired">Expired</string>
+  <string name="anilist_account_expired_message">Token expired or revoked — saved track entries are kept</string>
+  <string name="anilist_relogin">Re-login</string>
+  <string name="anilist_refresh_profiles">Sync</string>
+  <string name="anilist_profiles_refreshed">Refreshed %1$d AniList profile(s)</string>
+  <string name="anilist_account_set_default">%1$s set as default AniList account</string>
+  <string name="anilist_account_remove_title">Remove AniList (%1$s)?</string>
+  <string name="anilist_account_remove_body">Remove credentials for %1$s? Your saved tracking entries will stay in Hyoukan.</string>
+  <string name="anilist_account_remove_body_wipe">Remove credentials for %1$s and delete its saved tracking records from Hyoukan?</string>
+  <string name="anilist_accounts_summary_single">1 account · %1$s</string>
+  <string name="anilist_accounts_summary_multi">%1$d accounts · Default: %2$s</string>
+  <string name="anilist_accounts_expired_hint">Some accounts need re-login</string>
+  <string name="anilist_score_10">10-Point (0–10)</string>
+  <string name="anilist_score_100">100-Point (0–100)</string>
+  <string name="anilist_score_5">5 Stars (0–5 ★)</string>
+  <string name="anilist_score_3">Smiley (3-Point)</string>
+  <string name="anilist_score_10_decimal">10-Point Decimal (0.0–10.0)</string>
+  <string name="track_accounts_button">Accounts</string>
+  <string name="track_account_label_format">%1$s (%2$s)</string>
+  <string name="track_unified_account_chip">%1$s · %2$s</string>
 </resources>

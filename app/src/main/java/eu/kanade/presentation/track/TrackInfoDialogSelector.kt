@@ -51,9 +51,11 @@ fun TrackStatusSelector(
     selections: Map<Long, StringResource?>,
     onConfirm: () -> Unit,
     onDismissRequest: () -> Unit,
+    subtitle: String? = null,
 ) {
     BaseSelector(
         title = stringResource(MR.strings.status),
+        subtitle = subtitle,
         content = {
             val state = rememberLazyListState()
             ScrollbarLazyColumn(state = state) {
@@ -99,9 +101,11 @@ fun TrackChapterSelector(
     range: Iterable<Int>,
     onConfirm: () -> Unit,
     onDismissRequest: () -> Unit,
+    subtitle: String? = null,
 ) {
     BaseSelector(
         title = stringResource(MR.strings.chapters),
+        subtitle = subtitle,
         content = {
             WheelNumberPicker(
                 items = range.toImmutableList(),
@@ -122,9 +126,11 @@ fun TrackScoreSelector(
     selections: ImmutableList<String>,
     onConfirm: () -> Unit,
     onDismissRequest: () -> Unit,
+    subtitle: String? = null,
 ) {
     BaseSelector(
         title = stringResource(MR.strings.score),
+        subtitle = subtitle,
         content = {
             WheelTextPicker(
                 items = selections,
@@ -190,6 +196,7 @@ fun TrackDateSelector(
 @Composable
 private fun BaseSelector(
     title: String,
+    subtitle: String? = null,
     content: @Composable BoxScope.() -> Unit,
     onConfirm: () -> Unit,
     onDismissRequest: () -> Unit,
@@ -197,7 +204,18 @@ private fun BaseSelector(
 ) {
     AlertDialogContent(
         modifier = Modifier.windowInsetsPadding(WindowInsets.systemBars),
-        title = { Text(text = title) },
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(text = title)
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+        },
         text = {
             Box(
                 modifier = Modifier.fillMaxWidth(),

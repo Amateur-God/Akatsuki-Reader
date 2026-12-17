@@ -6,7 +6,9 @@ import kotlinx.serialization.protobuf.ProtoNumber
 @Serializable
 data class BackupPreference(
     @ProtoNumber(1) val key: String = "",
-    @ProtoNumber(2) val value: PreferenceValue,
+    // SyncYomi v2 can echo key-only preference records (tombstone / incomplete payloads).
+    // Proto3 also omits empty nested PreferenceValue bytes; both must decode without throwing.
+    @ProtoNumber(2) val value: PreferenceValue? = null,
 )
 
 @Serializable
@@ -19,19 +21,19 @@ data class BackupSourcePreferences(
 sealed class PreferenceValue
 
 @Serializable
-data class IntPreferenceValue(val value: Int) : PreferenceValue()
+data class IntPreferenceValue(val value: Int = 0) : PreferenceValue()
 
 @Serializable
-data class LongPreferenceValue(val value: Long) : PreferenceValue()
+data class LongPreferenceValue(val value: Long = 0L) : PreferenceValue()
 
 @Serializable
-data class FloatPreferenceValue(val value: Float) : PreferenceValue()
+data class FloatPreferenceValue(val value: Float = 0f) : PreferenceValue()
 
 @Serializable
-data class StringPreferenceValue(val value: String) : PreferenceValue()
+data class StringPreferenceValue(val value: String = "") : PreferenceValue()
 
 @Serializable
-data class BooleanPreferenceValue(val value: Boolean) : PreferenceValue()
+data class BooleanPreferenceValue(val value: Boolean = false) : PreferenceValue()
 
 @Serializable
-data class StringSetPreferenceValue(val value: Set<String>) : PreferenceValue()
+data class StringSetPreferenceValue(val value: Set<String> = emptySet()) : PreferenceValue()

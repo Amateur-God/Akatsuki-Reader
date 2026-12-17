@@ -103,6 +103,12 @@ count, because almost all of them come from the absent project classpath. It run
 nor ktlint. It does not replace a real `scripts/bugsanitizer/run.sh` build — it just catches the class
 of mistake that would otherwise only show up there.
 
+It also never compiles **Gradle build scripts**. A harness can compile a `buildSrc` function such as
+`GoogleDriveOAuth.resolveRedirect`, but not the `app/build.gradle.kts` call site that passes its
+arguments — a renamed parameter there fails only at Gradle's script-compilation step, which is the
+first thing CI runs. After editing build logic *and* its call site, run the real build before
+pushing: a green harness suite says nothing about it.
+
 Use it for the fast first pass; a real build is `scripts/bugsanitizer/run.sh` (see
 [Mandatory rules](#mandatory-rules-for-ai-agents)).
 

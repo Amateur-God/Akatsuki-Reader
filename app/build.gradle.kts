@@ -40,7 +40,7 @@ if (Config.includeTelemetry) {
 val googleDriveClientSecrets = file("src/main/assets/client_secrets.json")
 val googleDriveRedirect = GoogleDriveOAuth.resolveRedirect(
     explicit = Config.googleDriveRedirect,
-    clientSecrets = googleDriveClientSecrets.takeIf { it.isFile }?.readText(),
+    clientSecretsJson = googleDriveClientSecrets.takeIf { it.isFile }?.readText(),
 )
 // KMK <--
 

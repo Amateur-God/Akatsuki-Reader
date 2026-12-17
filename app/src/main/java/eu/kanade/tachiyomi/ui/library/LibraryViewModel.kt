@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.library
 
+import android.net.Uri
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.util.fastAny
 import androidx.compose.ui.util.fastFilter
@@ -25,6 +26,7 @@ import eu.kanade.presentation.components.SEARCH_DEBOUNCE_MILLIS
 import eu.kanade.presentation.library.components.LibraryToolbarTitle
 import eu.kanade.presentation.manga.DownloadAction
 import eu.kanade.tachiyomi.data.cache.CoverCache
+import eu.kanade.tachiyomi.data.cache.SeriesCoverCache
 import eu.kanade.tachiyomi.data.download.DownloadCache
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
@@ -44,9 +46,12 @@ import exh.source.EH_SOURCE_ID
 import exh.source.ExhPreferences
 import exh.source.isEhBasedManga
 import exh.source.isMergedSourceId
+import exh.util.isLewd
+import exh.util.removeArticles
 import kotlinx.collections.immutable.ImmutableSet
 import kotlinx.collections.immutable.PersistentList
 import kotlinx.collections.immutable.persistentSetOf
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toImmutableSet
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Job
@@ -73,6 +78,8 @@ import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.preference.TriState
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.launchNonCancellable
+import tachiyomi.core.common.util.lang.toCollationKey
+import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.category.interactor.CreateCategoryWithName
 import tachiyomi.domain.category.interactor.GetCategories
@@ -91,6 +98,7 @@ import tachiyomi.domain.library.model.LibraryGroup
 import tachiyomi.domain.library.model.LibraryManga
 import tachiyomi.domain.library.model.LibrarySort
 import tachiyomi.domain.library.model.SubcategoryUpdateScope
+import tachiyomi.domain.library.model.sort
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.interactor.GetIdsOfFavoriteMangaWithMetadata
 import tachiyomi.domain.manga.interactor.GetLibraryManga
@@ -99,7 +107,13 @@ import tachiyomi.domain.manga.interactor.GetSearchTags
 import tachiyomi.domain.manga.interactor.GetSearchTitles
 import tachiyomi.domain.manga.interactor.SetCustomMangaInfo
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.manga.model.MangaCover
 import tachiyomi.domain.manga.repository.MangaRepository
+import tachiyomi.domain.series.interactor.AssignMangaToSeries
+import tachiyomi.domain.series.interactor.GetSeriesGroups
+import tachiyomi.domain.series.interactor.ManageSeriesGroup
+import tachiyomi.domain.series.model.SeriesGroupWithMembers
+import tachiyomi.domain.series.repository.SeriesGroupRepository
 import tachiyomi.domain.source.model.StubSource
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.domain.track.interactor.GetTracks
@@ -107,6 +121,7 @@ import tachiyomi.domain.track.interactor.GetTracksPerManga
 import tachiyomi.domain.track.model.Track
 import tachiyomi.i18n.MR
 import tachiyomi.source.local.isLocal
+import java.text.CollationKey
 import tachiyomi.domain.source.model.Source as DomainSource
 
 @Inject
@@ -150,10 +165,15 @@ class LibraryViewModel(
     private val mergeMangaBySmartSearch: MergeMangaBySmartSearch,
     private val createCategoryWithName: CreateCategoryWithName,
     // KMK <--
+    // INKUMI -->
+    private val getSeriesGroups: GetSeriesGroups,
+    private val assignMangaToSeries: AssignMangaToSeries,
+    private val manageSeriesGroup: ManageSeriesGroup,
+    private val seriesCoverCache: SeriesCoverCache,
+    // INKUMI <--
     // Concern handlers. The ViewModel keeps state composition and the public intent surface;
     // every heavy concern (filter, search, group, sort, download, selection bulk actions)
-    // lives in a co-located controller with its own narrow dependency set, mirroring the
-    // MangaInfoTranslationController precedent. See controller/ for each one.
+    // lives in a co-located controller with its own narrow dependency set. See controller/ for each one.
     private val libraryFilterHandler: LibraryFilterHandler = LibraryFilterHandler(downloadManager, getMergedMangaById),
     private val searchController: LibrarySearchController = LibrarySearchController(
         searchEngine = searchEngine,
@@ -205,9 +225,35 @@ class LibraryViewModel(
         }
         pruneRetainedCovers()
         viewModelScope.launchIO {
+            getSeriesGroups.subscribe()
+                .collectLatest { groups ->
+                    val coverPaths = withIOContext {
+                        groups.mapNotNull { entry ->
+                            seriesCoverCache.getCoverFile(entry.group.id)?.absolutePath?.let { path ->
+                                entry.group.id to path
+                            }
+                        }.toMap()
+                    }
+                    mutableState.update { state ->
+                        val nextActiveSeriesId = state.activeSeriesId?.takeIf { id ->
+                            groups.any { it.group.id == id && it.members.isNotEmpty() }
+                        }
+                        state.copy(
+                            seriesGroups = groups,
+                            seriesCoverPaths = coverPaths,
+                            activeSeriesId = nextActiveSeriesId,
+                        )
+                    }
+                }
+        }
+        viewModelScope.launchIO {
             combine(
                 combine(
-                    state.map { it.searchQuery }.distinctUntilChanged().debounce(SEARCH_DEBOUNCE_MILLIS),
+                    combine(
+                        state.map { it.searchQuery }.distinctUntilChanged().debounce(SEARCH_DEBOUNCE_MILLIS),
+                        state.map { it.seriesNameByMangaId }.distinctUntilChanged(),
+                        ::Pair,
+                    ),
                     getCategories.subscribe(),
                     getFavoritesFlow(),
                     ::Triple,
@@ -227,12 +273,13 @@ class LibraryViewModel(
                 ),
                 // KMK <--
                 getLibraryItemPreferencesFlow(),
-            ) { (searchQuery, categories, favorites), (tracksMap, trackingFilters, trackedOverall), (includedCategories, excludedCategories, categorySortMode), itemPreferences ->
+            ) { (searchPair, categories, favorites), (tracksMap, trackingFilters, trackedOverall), (includedCategories, excludedCategories, categorySortMode), itemPreferences ->
                 // KMK --> The transform only hands the inputs to the collector; the actual
                 // filtering happens inside collectLatest below, where a batching storm can
                 // cancel it and recompute for the newest inputs instead of queuing passes.
                 LibraryDataRequest(
-                    searchQuery = searchQuery,
+                    searchQuery = searchPair.first,
+                    seriesNameByMangaId = searchPair.second,
                     categories = categories,
                     favorites = favorites,
                     tracksMap = tracksMap,
@@ -252,7 +299,7 @@ class LibraryViewModel(
                 // through - but N invalidations landing back-to-back cost one pass, not N.
                 .conflate()
                 // KMK <--
-                .collectLatest { (searchQuery, categories, favorites, tracksMap, trackingFilters, trackedOverall, includedCategories, excludedCategories, categorySortMode, itemPreferences) ->
+                .collectLatest { (searchQuery, seriesNameByMangaId, categories, favorites, tracksMap, trackingFilters, trackedOverall, includedCategories, excludedCategories, categorySortMode, itemPreferences) ->
                     val filteredFavorites = favorites
                         .let {
                             libraryFilterHandler.filter(
@@ -272,7 +319,13 @@ class LibraryViewModel(
                             } else {
                                 // Filter query
                                 // SY -->
-                                searchController.filter(it, searchQuery, trackingFilters, categories)
+                                searchController.filter(
+                                    unfiltered = it,
+                                    query = searchQuery,
+                                    loggedInTrackServices = trackingFilters,
+                                    categories = categories,
+                                    seriesNameByMangaId = seriesNameByMangaId,
+                                )
                                 // SY <--
                             }
                         }
@@ -457,13 +510,25 @@ class LibraryViewModel(
             libraryPreferences.categoryTabs().changes(),
             libraryPreferences.categoryNumberOfItems().changes(),
             libraryPreferences.showContinueReadingButton().changes(),
-        ) { a, b, c -> arrayOf(a, b, c) }
-            .onEach { (showCategoryTabs, showMangaCount, showMangaContinueButton) ->
+            libraryPreferences.ignoreArticlesInSort().changes(),
+            libraryPreferences.sortingMode().changes(),
+        ) { a, b, c, d, e ->
+            LibraryViewPreferences(
+                showCategoryTabs = a,
+                showMangaCount = b,
+                showMangaContinueButton = c,
+                ignoreArticlesInSort = d,
+                globalGroupSort = e,
+            )
+        }
+            .onEach { prefs ->
                 mutableState.update { state ->
                     state.copy(
-                        showCategoryTabs = showCategoryTabs,
-                        showMangaCount = showMangaCount,
-                        showMangaContinueButton = showMangaContinueButton,
+                        showCategoryTabs = prefs.showCategoryTabs,
+                        showMangaCount = prefs.showMangaCount,
+                        showMangaContinueButton = prefs.showMangaContinueButton,
+                        ignoreArticlesInSort = prefs.ignoreArticlesInSort,
+                        globalGroupSort = prefs.globalGroupSort,
                     )
                 }
             }
@@ -875,7 +940,14 @@ class LibraryViewModel(
 
     fun getRandomLibraryItemForCurrentCategory(): LibraryItem? {
         val state = state.value
-        return state.getItemsForCategoryId(state.activeCategory?.id).randomOrNull()
+        val activeSeries = state.activeSeriesFolder
+        if (activeSeries != null) {
+            return activeSeries.members.randomOrNull()
+        }
+        val category = state.activeCategory ?: return null
+        val candidateIds = SeriesFolderPolicy.randomCandidateIds(state.getFoldedEntriesForCategory(category))
+        val randomId = candidateIds.randomOrNull() ?: return null
+        return state.libraryData.favoritesById[randomId]
     }
 
     fun showSettingsDialog() {
@@ -919,7 +991,8 @@ class LibraryViewModel(
                     return@mutate
                 }
 
-                val items = state.getItemsForCategoryId(category.id).fastMap { it.id }
+                val items = state.activeSeriesFolder?.members?.fastMap { it.id }
+                    ?: state.getItemsForCategoryId(category.id).fastMap { it.id }
                 val lastMangaIndex = items.indexOf(lastSelected)
                 val curMangaIndex = items.indexOf(manga.id)
 
@@ -940,7 +1013,18 @@ class LibraryViewModel(
         lastSelectionCategory = null
         mutableState.update { state ->
             val newSelection = state.selection.mutate { list ->
-                state.getItemsForCategoryId(state.activeCategory?.id).fastMap { it.id }.let(list::addAll)
+                val activeSeries = state.activeSeriesFolder
+                val ids = if (activeSeries != null) {
+                    activeSeries.memberIds
+                } else {
+                    val category = state.activeCategory
+                    if (category != null) {
+                        SeriesFolderPolicy.selectableEntryIds(state.getFoldedEntriesForCategory(category))
+                    } else {
+                        emptyList()
+                    }
+                }
+                list.addAll(ids)
             }
             state.copy(selection = newSelection)
         }
@@ -950,7 +1034,17 @@ class LibraryViewModel(
         lastSelectionCategory = null
         mutableState.update { state ->
             val newSelection = state.selection.mutate { list ->
-                val itemIds = state.getItemsForCategoryId(state.activeCategory?.id).fastMap { it.id }
+                val activeSeries = state.activeSeriesFolder
+                val itemIds = if (activeSeries != null) {
+                    activeSeries.memberIds
+                } else {
+                    val category = state.activeCategory
+                    if (category != null) {
+                        SeriesFolderPolicy.selectableEntryIds(state.getFoldedEntriesForCategory(category))
+                    } else {
+                        emptyList()
+                    }
+                }
                 val (toRemove, toAdd) = itemIds.partition { it in list }
                 list.removeAll(toRemove.toSet())
                 list.addAll(toAdd)
@@ -958,6 +1052,210 @@ class LibraryViewModel(
             state.copy(selection = newSelection)
         }
     }
+
+    // INKUMI --> Custom series folders
+    fun toggleSeriesFolderSelection(seriesId: Long) {
+        lastSelectionCategory = null
+        mutableState.update { state ->
+            val memberIds = state.activeMembersBySeriesId[seriesId].orEmpty()
+            val updated = SeriesFolderPolicy.toggleFolderSelection(state.selection, memberIds)
+            state.copy(selection = updated)
+        }
+    }
+
+    fun openSeriesFolder(seriesId: Long) {
+        lastSelectionCategory = null
+        mutableState.update { state ->
+            state.copy(
+                activeSeriesId = seriesId,
+                selection = setOf(),
+            )
+        }
+    }
+
+    fun closeSeriesFolder() {
+        lastSelectionCategory = null
+        mutableState.update { state ->
+            state.copy(
+                activeSeriesId = null,
+                selection = setOf(),
+            )
+        }
+    }
+
+    fun openGroupIntoSeriesDialog() {
+        val ids = state.value.selection.toList()
+        if (ids.isEmpty()) return
+        mutableState.update { state ->
+            state.copy(
+                dialog = LibraryDialog.GroupIntoSeries(
+                    mangaIds = ids,
+                    existingSeries = state.seriesGroups.toImmutableList(),
+                ),
+            )
+        }
+    }
+
+    fun groupIntoSeries(name: String, mangaIds: List<Long>) {
+        if (name.isBlank() || mangaIds.isEmpty()) return
+        clearSelection()
+        viewModelScope.launchIO {
+            when (val result = assignMangaToSeries.await(name, mangaIds)) {
+                is AssignMangaToSeries.Result.Success -> {
+                    seriesCoverCache.deleteCovers(result.deletedEmptyGroupIds)
+                }
+                AssignMangaToSeries.Result.InvalidInput -> {}
+            }
+        }
+    }
+
+    fun removeSelectionFromSeries() {
+        val ids = state.value.selection.toList()
+        if (ids.isEmpty()) return
+        clearSelection()
+        viewModelScope.launchIO {
+            val deletedGroupIds = manageSeriesGroup.removeMembers(ids)
+            seriesCoverCache.deleteCovers(deletedGroupIds)
+        }
+    }
+
+    fun openSeriesFolderActions(seriesId: Long) {
+        mutableState.update { it.copy(dialog = LibraryDialog.SeriesFolderActions(seriesId)) }
+    }
+
+    fun openRenameSeriesDialog(seriesId: Long) {
+        val group = state.value.seriesById[seriesId]?.group ?: return
+        mutableState.update { it.copy(dialog = LibraryDialog.RenameSeries(seriesId, group.name)) }
+    }
+
+    suspend fun renameSeriesGroup(seriesId: Long, newName: String): SeriesGroupRepository.RenameResult {
+        return withIOContext {
+            manageSeriesGroup.rename(seriesId, newName)
+        }
+    }
+
+    fun openSeriesCoverDialog(seriesId: Long) {
+        mutableState.update { it.copy(dialog = LibraryDialog.SeriesCoverOptions(seriesId)) }
+    }
+
+    fun openSeriesCoverUrlDialog(seriesId: Long) {
+        val currentUrl = state.value.seriesById[seriesId]?.group?.coverUrl
+        mutableState.update { it.copy(dialog = LibraryDialog.SeriesCoverUrl(seriesId, currentUrl)) }
+    }
+
+    fun setSeriesCustomCover(seriesId: Long, uri: Uri, onError: () -> Unit) {
+        viewModelScope.launchIO {
+            try {
+                preferences.context.contentResolver.openInputStream(uri)?.use { input ->
+                    seriesCoverCache.setCover(seriesId, input)
+                } ?: throw IllegalStateException("Unable to open image stream")
+                val updatedAt = System.currentTimeMillis()
+                manageSeriesGroup.setCover(
+                    seriesId = seriesId,
+                    coverUpdatedAt = updatedAt,
+                    coverMangaId = null,
+                )
+            } catch (e: Exception) {
+                logcat(LogPriority.ERROR, e) { "Failed to update custom cover for series $seriesId" }
+                onError()
+            }
+        }
+    }
+
+    fun setSeriesCoverUrl(seriesId: Long, rawUrl: String): Boolean {
+        val normalized = SeriesFolderPolicy.normalizeCoverUrl(rawUrl) ?: return false
+        viewModelScope.launchIO {
+            seriesCoverCache.deleteCover(seriesId)
+            manageSeriesGroup.setCover(
+                seriesId = seriesId,
+                coverUpdatedAt = System.currentTimeMillis(),
+                coverMangaId = null,
+                coverUrl = normalized,
+            )
+        }
+        return true
+    }
+
+    fun setSeriesMemberCover(seriesId: Long, mangaId: Long) {
+        viewModelScope.launchIO {
+            seriesCoverCache.deleteCover(seriesId)
+            manageSeriesGroup.setCover(
+                seriesId = seriesId,
+                coverUpdatedAt = 0L,
+                coverMangaId = mangaId,
+            )
+        }
+    }
+
+    fun resetSeriesCover(seriesId: Long) {
+        viewModelScope.launchIO {
+            seriesCoverCache.deleteCover(seriesId)
+            manageSeriesGroup.setCover(
+                seriesId = seriesId,
+                coverUpdatedAt = 0L,
+                coverMangaId = null,
+            )
+        }
+    }
+
+    fun openReorderSeriesDialog(seriesId: Long) {
+        mutableState.update { it.copy(dialog = LibraryDialog.ReorderSeries(seriesId)) }
+    }
+
+    fun reorderSeriesMembers(seriesId: Long, orderedMangaIds: List<Long>) {
+        viewModelScope.launchIO {
+            manageSeriesGroup.reorderMembers(seriesId, orderedMangaIds)
+        }
+    }
+
+    fun openAddTitlesToSeriesDialog(seriesId: Long) {
+        mutableState.update { it.copy(dialog = LibraryDialog.AddTitlesToSeries(seriesId)) }
+    }
+
+    fun updateSeriesMembers(seriesId: Long, selectedMangaIds: List<Long>) {
+        viewModelScope.launchIO {
+            val deletedGroupIds = manageSeriesGroup.setMembers(seriesId, selectedMangaIds)
+            seriesCoverCache.deleteCovers(deletedGroupIds)
+        }
+    }
+
+    fun openDisbandSeriesConfirm(seriesId: Long) {
+        val group = state.value.seriesById[seriesId]?.group ?: return
+        mutableState.update { it.copy(dialog = LibraryDialog.DisbandSeriesConfirm(seriesId, group.name)) }
+    }
+
+    fun disbandSeriesFolder(seriesId: Long) {
+        if (state.value.activeSeriesId == seriesId) {
+            closeSeriesFolder()
+        }
+        viewModelScope.launchIO {
+            manageSeriesGroup.deleteGroup(seriesId)
+            seriesCoverCache.deleteCover(seriesId)
+        }
+    }
+
+    fun updateSeriesFolderChapters(seriesId: Long): Boolean {
+        val memberIds = state.value.activeMembersBySeriesId[seriesId].orEmpty()
+        if (memberIds.isEmpty()) return false
+        return LibraryUpdateJob.startNow(
+            context = preferences.context,
+            mangaIds = memberIds,
+            target = LibraryUpdateJob.Target.CHAPTERS,
+            isSeriesUpdate = true,
+        )
+    }
+
+    fun downloadSeriesUnread(seriesId: Long) {
+        val members = state.value.activeMembersBySeriesId[seriesId]
+            .orEmpty()
+            .mapNotNull { state.value.libraryData.favoritesById[it]?.libraryManga?.manga }
+            .filter { !it.isLocal() }
+        if (members.isEmpty()) return
+        viewModelScope.launchNonCancellable {
+            downloadController.performDownloadAction(DownloadAction.UNREAD_CHAPTERS, members)
+        }
+    }
+    // INKUMI <--
 
     fun search(query: String?) {
         mutableState.update { it.copy(searchQuery = query) }
@@ -1190,6 +1488,7 @@ class LibraryViewModel(
     @Immutable
     private data class LibraryDataRequest(
         val searchQuery: String?,
+        val seriesNameByMangaId: Map<Long, String>,
         val categories: List<Category>,
         val favorites: List<LibraryItem>,
         val tracksMap: Map</* Manga */ Long, List<Track>>,
@@ -1243,6 +1542,13 @@ class LibraryViewModel(
         /** Manga ids assigned directly to each subcategory, used by the folder layout. */
         val subcategoryMangaMap: Map</* Subcategory */ Long, List</* LibraryItem */ Long>> = emptyMap(),
         // KMK <--
+        // INKUMI -->
+        val seriesGroups: List<SeriesGroupWithMembers> = emptyList(),
+        val seriesCoverPaths: Map<Long, String> = emptyMap(),
+        val activeSeriesId: Long? = null,
+        val ignoreArticlesInSort: Boolean = false,
+        val globalGroupSort: LibrarySort? = null,
+        // INKUMI <--
         // SY -->
         val showSyncExh: Boolean = false,
         val isSyncEnabled: Boolean = false,
@@ -1275,6 +1581,107 @@ class LibraryViewModel(
         val selectionMode = selection.isNotEmpty()
 
         val selectedManga by lazy { selection.mapNotNull { libraryData.favoritesById[it]?.libraryManga?.manga } }
+
+        // INKUMI -->
+        val seriesById: Map<Long, SeriesGroupWithMembers> by lazy {
+            seriesGroups.associateBy { it.group.id }
+        }
+
+        val seriesByMangaId: Map<Long, SeriesGroupWithMembers> by lazy {
+            buildMap {
+                for (groupWithMembers in seriesGroups) {
+                    for (member in groupWithMembers.members) {
+                        put(member.mangaId, groupWithMembers)
+                    }
+                }
+            }
+        }
+
+        val seriesNameByMangaId: Map<Long, String> by lazy {
+            seriesByMangaId.mapValues { it.value.group.name }
+        }
+
+        val activeMembersBySeriesId: Map<Long, List<Long>> by lazy {
+            val activeIds = libraryData.favoritesById.keys
+            seriesGroups.associate { entry ->
+                entry.group.id to SeriesFolderPolicy.orderedActiveMemberIds(entry, activeIds)
+            }
+        }
+
+        val hasSelectedSeriesMembers: Boolean by lazy {
+            selection.any { it in seriesByMangaId }
+        }
+
+        val activeSeriesFolder: LibraryDisplayEntry.SeriesFolder? by lazy {
+            val id = activeSeriesId ?: return@lazy null
+            val groupWithMembers = seriesById[id] ?: return@lazy null
+            val memberIds = activeMembersBySeriesId[id].orEmpty()
+            if (memberIds.isEmpty()) return@lazy null
+            buildSeriesFolder(groupWithMembers, memberIds)
+        }
+
+        fun getSeriesFolder(seriesId: Long): LibraryDisplayEntry.SeriesFolder? {
+            val groupWithMembers = seriesById[seriesId] ?: return null
+            val memberIds = activeMembersBySeriesId[seriesId].orEmpty()
+            return buildSeriesFolder(groupWithMembers, memberIds)
+        }
+
+        private fun buildSeriesFolder(
+            groupWithMembers: SeriesGroupWithMembers,
+            orderedMemberIds: List<Long>,
+        ): LibraryDisplayEntry.SeriesFolder {
+            val group = groupWithMembers.group
+            val members = orderedMemberIds.mapNotNull { libraryData.favoritesById[it] }
+            val snapshots = members.map { item ->
+                SeriesFolderPolicy.MemberSnapshot(
+                    mangaId = item.id,
+                    unreadCount = item.unreadCount,
+                    downloadCount = item.downloadCount,
+                    isLewd = item.libraryManga.manga.isLewd(),
+                )
+            }
+            val coverChoice = SeriesFolderPolicy.resolveCoverChoice(
+                group = group,
+                orderedMembers = snapshots,
+                customCoverPath = seriesCoverPaths[group.id],
+            )
+            val coverManga = (coverChoice as? SeriesFolderPolicy.CoverChoice.MemberManga)?.let { choice ->
+                libraryData.favoritesById[choice.mangaId]?.toMangaCover()
+            }
+            val previewCovers = members.take(4).map { item ->
+                item.toMangaCover() to item.libraryManga.manga.isLewd()
+            }
+            val continueId = SeriesFolderPolicy.continueReadingMangaId(snapshots)
+            return LibraryDisplayEntry.SeriesFolder(
+                seriesId = group.id,
+                name = group.name,
+                members = members,
+                coverChoice = coverChoice,
+                coverManga = coverManga,
+                previewCovers = previewCovers,
+                totalUnreadCount = SeriesFolderPolicy.totalUnreadCount(snapshots),
+                totalDownloadCount = SeriesFolderPolicy.totalDownloadCount(snapshots),
+                continueReadingItem = continueId?.let { libraryData.favoritesById[it] },
+                isLewd = when (coverChoice) {
+                    is SeriesFolderPolicy.CoverChoice.CustomFile -> coverChoice.isLewd
+                    is SeriesFolderPolicy.CoverChoice.CustomUrl -> coverChoice.isLewd
+                    is SeriesFolderPolicy.CoverChoice.MemberManga -> coverChoice.isLewd
+                    is SeriesFolderPolicy.CoverChoice.Collage -> previewCovers.any { it.second }
+                },
+            )
+        }
+
+        private fun LibraryItem.toMangaCover(): MangaCover {
+            val manga = libraryManga.manga
+            return MangaCover(
+                mangaId = manga.id,
+                sourceId = manga.source,
+                isMangaFavorite = manga.favorite,
+                ogUrl = manga.thumbnailUrl,
+                lastModified = manga.coverLastModified,
+            )
+        }
+        // INKUMI <--
 
         // SY -->
         val showCleanTitles: Boolean by lazy {
@@ -1354,9 +1761,9 @@ class LibraryViewModel(
 
         /**
          * Splits a category's tree content into non-empty subcategory folders plus
-         * the manga living directly in the category for the folder layout.
+         * the loose entries (with series folders folded) living directly in the category.
          */
-        fun getFolderViewData(category: Category): Pair<List<Pair<Category, List<LibraryItem>>>, List<LibraryItem>> {
+        fun getFolderViewData(category: Category): Pair<List<Pair<Category, List<LibraryItem>>>, List<LibraryDisplayEntry>> {
             // KMK --> Sorted by the chosen mode, not by the stored order: the folders are
             // subcategories of the category on screen, and the chips next to this layout were
             // already following it while the folders were the one list left on manual order.
@@ -1368,25 +1775,94 @@ class LibraryViewModel(
                         ?.let { items -> subcategory to items }
                 }
             val folderIds = folders.mapTo(HashSet()) { it.first.id }
-            val loose = getItemsForCategory(category).filterNot { item ->
+            val looseRaw = getItemsForCategory(category).filterNot { item ->
                 item.libraryManga.categories.fastAny { it in folderIds }
             }
-            return folders to loose
+            val looseFolded = foldAndBuildEntries(
+                orderedMangaIds = looseRaw.map { it.id },
+                category = category,
+                isSearching = !searchQuery.isNullOrBlank(),
+            )
+            return folders to looseFolded
+        }
+
+        fun getFoldedEntriesForCategory(category: Category): List<SeriesFolderPolicy.FoldedEntry> {
+            return SeriesFolderPolicy.foldCategoryItems(
+                orderedCategoryMangaIds = getItemsForCategory(category).map { it.id },
+                seriesByMangaId = seriesByMangaId,
+                activeMembersBySeriesId = activeMembersBySeriesId,
+                isSearching = !searchQuery.isNullOrBlank(),
+            )
+        }
+
+        fun getDisplayEntriesForCategory(category: Category): List<LibraryDisplayEntry> {
+            val orderedIds = getItemsForCategory(category).map { it.id }
+            return foldAndBuildEntries(
+                orderedMangaIds = orderedIds,
+                category = category,
+                isSearching = !searchQuery.isNullOrBlank(),
+            )
+        }
+
+        private fun foldAndBuildEntries(
+            orderedMangaIds: List<Long>,
+            category: Category,
+            isSearching: Boolean,
+        ): List<LibraryDisplayEntry> {
+            val folded = SeriesFolderPolicy.foldCategoryItems(
+                orderedCategoryMangaIds = orderedMangaIds,
+                seriesByMangaId = seriesByMangaId,
+                activeMembersBySeriesId = activeMembersBySeriesId,
+                isSearching = isSearching,
+            )
+            val entries = folded.mapNotNull { entry ->
+                when (entry) {
+                    is SeriesFolderPolicy.FoldedEntry.MangaEntry -> {
+                        val item = libraryData.favoritesById[entry.mangaId] ?: return@mapNotNull null
+                        LibraryDisplayEntry.MangaItem(
+                            item = item,
+                            seriesName = seriesNameByMangaId[item.id],
+                        )
+                    }
+                    is SeriesFolderPolicy.FoldedEntry.FolderEntry -> {
+                        val groupWithMembers = seriesById[entry.seriesId] ?: return@mapNotNull null
+                        buildSeriesFolder(groupWithMembers, entry.orderedMemberIds)
+                    }
+                }
+            }
+            if (isSearching || seriesGroups.isEmpty()) return entries
+
+            val effectiveSort = if (groupType != LibraryGroup.BY_DEFAULT) {
+                globalGroupSort ?: category.sort
+            } else {
+                category.sort
+            }
+            if (effectiveSort.type != LibrarySort.Type.Alphabetical) return entries
+
+            val keys = HashMap<String, CollationKey>(entries.size)
+            fun keyOf(entry: LibraryDisplayEntry): CollationKey = keys.getOrPut(entry.key) {
+                val rawTitle = when (entry) {
+                    is LibraryDisplayEntry.MangaItem -> entry.item.libraryManga.manga.title
+                    is LibraryDisplayEntry.SeriesFolder -> entry.name
+                }
+                val prepped = rawTitle.lowercase().let { if (ignoreArticlesInSort) it.removeArticles() else it }
+                prepped.toCollationKey()
+            }
+
+            val comparator = Comparator<LibraryDisplayEntry> { a, b ->
+                keyOf(a).compareTo(keyOf(b))
+            }.let { if (effectiveSort.isAscending) it else it.reversed() }
+
+            return entries.sortedWith(comparator)
         }
         // KMK <--
 
         fun getItemCountForCategory(category: Category): Int? {
             if (!(showMangaCount || !searchQuery.isNullOrEmpty())) return null
-            // KMK --> Match getItemsForCategory: count the filtered subset while
-            // groupedFavorites is still the stale full tree.
-            val subId = activeSubCategoryId
-            if (subId == null || category.id != activeCategoryId || groupType != LibraryGroup.BY_DEFAULT) {
-                return groupedFavorites[category]?.size
+            if (!searchQuery.isNullOrBlank()) {
+                return getItemsForCategory(category).size
             }
-            val allowed = subcategoryMangaMap[subId] ?: return groupedFavorites[category]?.size
-            val allowedSet = allowed.toHashSet()
-            return groupedFavorites[category]?.count { it in allowedSet }
-            // KMK <--
+            return getDisplayEntriesForCategory(category).size
         }
 
         fun getToolbarTitle(
@@ -1424,5 +1900,13 @@ private data class LibraryDisplayPreferences(
     val showHiddenCategories: Boolean,
     val showEmptyCategoriesSearch: Boolean,
     val categorySortMode: Int,
+)
+
+private data class LibraryViewPreferences(
+    val showCategoryTabs: Boolean,
+    val showMangaCount: Boolean,
+    val showMangaContinueButton: Boolean,
+    val ignoreArticlesInSort: Boolean,
+    val globalGroupSort: LibrarySort,
 )
 // KMK <--

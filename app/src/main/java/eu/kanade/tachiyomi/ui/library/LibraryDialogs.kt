@@ -8,6 +8,7 @@ import kotlinx.collections.immutable.toImmutableList
 import tachiyomi.core.common.preference.CheckboxState
 import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.series.model.SeriesGroupWithMembers
 
 /**
  * The dialogs [eu.kanade.tachiyomi.ui.library.LibraryViewModel] can open, extracted from the
@@ -25,6 +26,27 @@ sealed interface LibraryDialog {
     // KMK -->
     data class CreateSubcategory(val artist: String?, val author: String?) : LibraryDialog
     // KMK <--
+
+    // INKUMI -->
+    data class GroupIntoSeries(
+        val mangaIds: List<Long>,
+        val existingSeries: ImmutableList<SeriesGroupWithMembers>,
+    ) : LibraryDialog
+
+    data class SeriesFolderActions(val seriesId: Long) : LibraryDialog
+
+    data class RenameSeries(val seriesId: Long, val currentName: String) : LibraryDialog
+
+    data class SeriesCoverOptions(val seriesId: Long) : LibraryDialog
+
+    data class SeriesCoverUrl(val seriesId: Long, val currentUrl: String?) : LibraryDialog
+
+    data class ReorderSeries(val seriesId: Long) : LibraryDialog
+
+    data class AddTitlesToSeries(val seriesId: Long) : LibraryDialog
+
+    data class DisbandSeriesConfirm(val seriesId: Long, val name: String) : LibraryDialog
+    // INKUMI <--
 
     // SY -->
     data object SyncFavoritesWarning : LibraryDialog

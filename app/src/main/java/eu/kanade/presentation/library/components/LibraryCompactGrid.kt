@@ -6,14 +6,14 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import eu.kanade.tachiyomi.ui.library.LibraryItem
+import eu.kanade.tachiyomi.ui.library.LibraryDisplayEntry
 import exh.util.isLewd
 import tachiyomi.domain.library.model.LibraryManga
 import tachiyomi.domain.manga.model.MangaCover
 
 @Composable
 internal fun LibraryCompactGrid(
-    items: List<LibraryItem>,
+    items: List<LibraryDisplayEntry>,
     showTitle: Boolean,
     columns: Int,
     contentPadding: PaddingValues,
@@ -23,7 +23,10 @@ internal fun LibraryCompactGrid(
     onClickContinueReading: ((LibraryManga) -> Unit)?,
     searchQuery: String?,
     onGlobalSearchClicked: () -> Unit,
+    onClickSeriesFolder: (Long) -> Unit = {},
+    onLongClickSeriesFolder: (Long) -> Unit = {},
 ) {
+    val isSearching = !searchQuery.isNullOrBlank()
     LazyLibraryGrid(
         modifier = Modifier.fillMaxSize(),
         columns = columns,
@@ -33,50 +36,86 @@ internal fun LibraryCompactGrid(
 
         items(
             items = items,
-            key = { it.id },
-            contentType = { "library_compact_grid_item" },
-        ) { libraryItem ->
-            val manga = libraryItem.libraryManga.manga
-            // Keyed on coverLastModified too: it is what every cover change bumps, and it is part
-            // of the Coil cache key, so keying on the id alone pins the previously cached cover.
-            val coverData = remember(manga.id, manga.coverLastModified) {
-                MangaCover(
-                    mangaId = manga.id,
-                    sourceId = manga.source,
-                    isMangaFavorite = manga.favorite,
-                    ogUrl = manga.thumbnailUrl,
-                    lastModified = manga.coverLastModified,
-                )
-            }
-            MangaCompactGridItem(
-                isSelected = manga.id in selection,
-                title = manga.title.takeIf { showTitle },
-                isLewd = manga.isLewd(),
-                coverData = coverData,
-                coverBadgeStart = {
-                    DownloadsBadge(count = libraryItem.downloadCount)
-                    UnreadBadge(count = libraryItem.unreadCount)
-                },
-                coverBadgeEnd = {
-                    LanguageBadge(
-                        isLocal = libraryItem.isLocal,
-                        sourceLanguage = libraryItem.sourceLanguage,
-                        // KMK -->
-                        useLangIcon = libraryItem.useLangIcon,
-                        // KMK <--
+            key = { it.key },
+            contentType = { entry ->
+                when (entry) {
+                    is LibraryDisplayEntry.MangaItem -> "library_compact_grid_item"
+                    is LibraryDisplayEntry.SeriesFolder -> "library_series_folder_compact_item"
+                }
+            },
+        ) { entry ->
+            when (entry) {
+                is LibraryDisplayEntry.MangaItem -> {
+                    val libraryItem = entry.item
+                    val manga = libraryItem.libraryManga.manga
+                    // Keyed on coverLastModified too: it is what every cover change bumps, and it is part
+                    // of the Coil cache key, so keying on the id alone pins the previously cached cover.
+                    val coverData = remember(manga.id, manga.coverLastModified) {
+                        MangaCover(
+                            mangaId = manga.id,
+                            sourceId = manga.source,
+                            isMangaFavorite = manga.favorite,
+                            ogUrl = manga.thumbnailUrl,
+                            lastModified = manga.coverLastModified,
+                        )
+                    }
+                    MangaCompactGridItem(
+                        isSelected = manga.id in selection,
+                        title = manga.title.takeIf { showTitle },
+                        isLewd = manga.isLewd(),
+                        coverData = coverData,
+                        coverBadgeStart = {
+                            DownloadsBadge(count = libraryItem.downloadCount)
+                            UnreadBadge(count = libraryItem.unreadCount)
+                        },
+                        coverBadgeEnd = {
+                            if (isSearching && entry.seriesName != null) {
+                                SeriesTagBadge(seriesName = entry.seriesName)
+                            }
+                            LanguageBadge(
+                                isLocal = libraryItem.isLocal,
+                                sourceLanguage = libraryItem.sourceLanguage,
+                                // KMK -->
+                                useLangIcon = libraryItem.useLangIcon,
+                                // KMK <--
+                            )
+                            // KMK -->
+                            SourceIconBadge(source = libraryItem.source)
+                            // KMK <--
+                        },
+                        onLongClick = { onLongClick(libraryItem.libraryManga) },
+                        onClick = { onClick(libraryItem.libraryManga) },
+                        onClickContinueReading = if (onClickContinueReading != null && libraryItem.unreadCount > 0) {
+                            { onClickContinueReading(libraryItem.libraryManga) }
+                        } else {
+                            null
+                        },
                     )
-                    // KMK -->
-                    SourceIconBadge(source = libraryItem.source)
-                    // KMK <--
-                },
-                onLongClick = { onLongClick(libraryItem.libraryManga) },
-                onClick = { onClick(libraryItem.libraryManga) },
-                onClickContinueReading = if (onClickContinueReading != null && libraryItem.unreadCount > 0) {
-                    { onClickContinueReading(libraryItem.libraryManga) }
-                } else {
-                    null
-                },
-            )
+                }
+
+                is LibraryDisplayEntry.SeriesFolder -> {
+                    val isSelected = entry.memberIds.isNotEmpty() && entry.memberIds.all { it in selection }
+                    SeriesFolderCompactGridItem(
+                        entry = entry,
+                        isSelected = isSelected,
+                        showTitle = showTitle,
+                        coverBadgeStart = {
+                            DownloadsBadge(count = entry.totalDownloadCount)
+                            UnreadBadge(count = entry.totalUnreadCount)
+                        },
+                        coverBadgeEnd = {
+                            SeriesCountBadge(count = entry.memberCount)
+                        },
+                        onClick = { onClickSeriesFolder(entry.seriesId) },
+                        onLongClick = { onLongClickSeriesFolder(entry.seriesId) },
+                        onClickContinueReading = if (onClickContinueReading != null && entry.continueReadingItem != null) {
+                            { onClickContinueReading(entry.continueReadingItem.libraryManga) }
+                        } else {
+                            null
+                        },
+                    )
+                }
+            }
         }
     }
 }

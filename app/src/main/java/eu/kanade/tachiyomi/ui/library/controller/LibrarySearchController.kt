@@ -56,6 +56,9 @@ class LibrarySearchController(
         // KMK -->
         categories: List<Category>,
         // KMK <--
+        // INKUMI -->
+        seriesNameByMangaId: Map<Long, String> = emptyMap(),
+        // INKUMI <--
     ): List<LibraryItem> {
         return if (unfiltered.isNotEmpty() && !query.isNullOrBlank()) {
             // KMK -->
@@ -135,6 +138,9 @@ class LibrarySearchController(
                             // KMK -->
                             allCategories = categories,
                             // KMK <--
+                            // INKUMI -->
+                            seriesName = seriesNameByMangaId[mangaId],
+                            // INKUMI <--
                         )
                     } else {
                         filterManga(
@@ -146,6 +152,9 @@ class LibrarySearchController(
                             // KMK -->
                             allCategories = categories,
                             // KMK <--
+                            // INKUMI -->
+                            seriesName = seriesNameByMangaId[mangaId],
+                            // INKUMI <--
                         )
                     }
                 }
@@ -168,6 +177,9 @@ class LibrarySearchController(
         // KMK -->
         allCategories: List<Category> = emptyList(),
         // KMK <--
+        // INKUMI -->
+        seriesName: String? = null,
+        // INKUMI <--
     ): Boolean {
         val manga = libraryManga.manga
         val sourceIdString = manga.source.takeUnless { it == LocalSource.ID }?.toString()
@@ -191,6 +203,9 @@ class LibrarySearchController(
                             // KMK --> plain text also matches assigned category/subcategory names
                             assignedCategories.fastAny { it.name.contains(query, true) } ||
                             // KMK <--
+                            // INKUMI -->
+                            (seriesName?.contains(query, true) == true) ||
+                            // INKUMI <--
                             (
                                 loggedInTrackServices.isNotEmpty() &&
                                     tracks != null &&
@@ -217,6 +232,9 @@ class LibrarySearchController(
                             // KMK -->
                             assignedCategories = assignedCategories,
                             // KMK <--
+                            // INKUMI -->
+                            seriesName = seriesName,
+                            // INKUMI <--
                         )
                         // KMK <--
                     }
@@ -236,6 +254,9 @@ class LibrarySearchController(
                                     // KMK --> exclusion mirrors the category match above
                                     (!assignedCategories.fastAny { it.name.contains(query, true) }) &&
                                     // KMK <--
+                                    // INKUMI -->
+                                    (seriesName?.contains(query, true) != true) &&
+                                    // INKUMI <--
                                     (
                                         loggedInTrackServices.isEmpty() ||
                                             tracks == null ||
@@ -262,6 +283,9 @@ class LibrarySearchController(
                             // KMK -->
                             assignedCategories = assignedCategories,
                             // KMK <--
+                            // INKUMI -->
+                            seriesName = seriesName,
+                            // INKUMI <--
                         )
                         // KMK <--
                     }
@@ -300,6 +324,9 @@ class LibrarySearchController(
         // KMK -->
         assignedCategories: List<Category> = emptyList(),
         // KMK <--
+        // INKUMI -->
+        seriesName: String? = null,
+        // INKUMI <--
     ): Boolean {
         val manga = libraryManga.manga
         fun tagsMatch(): Boolean {
@@ -358,6 +385,11 @@ class LibrarySearchController(
                 (tag.isBlank() && assignedCategories.any { it.parentId != 0L }) ||
                     assignedCategories.fastAny { it.parentId != 0L && it.name.contains(tag, true) }
             // KMK <--
+            // INKUMI -->
+            "series" ->
+                (tag.isBlank() && seriesName != null) ||
+                    (seriesName?.contains(tag, true) == true)
+            // INKUMI <--
             else -> tagsMatch()
         }
     }

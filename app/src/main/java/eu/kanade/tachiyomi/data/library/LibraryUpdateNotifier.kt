@@ -40,6 +40,7 @@ import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.kmk.KMR
 import java.math.RoundingMode
 import java.text.NumberFormat
 
@@ -98,10 +99,15 @@ class LibraryUpdateNotifier(
      * @param total the total progress.
      */
     suspend fun showProgressNotification(manga: List<Manga>, current: Int, total: Int) {
+        val progressStringRes = when (libraryUpdateStatus.updateScope.value) {
+            LibraryUpdateStatus.UpdateScope.SERIES -> KMR.strings.notification_updating_series_progress
+            LibraryUpdateStatus.UpdateScope.CATEGORY -> KMR.strings.notification_updating_category_progress
+            LibraryUpdateStatus.UpdateScope.LIBRARY -> MR.strings.notification_updating_progress
+        }
         progressNotificationBuilder
             .setContentTitle(
                 context.stringResource(
-                    MR.strings.notification_updating_progress,
+                    progressStringRes,
                     percentFormatter.format(current.toFloat() / total),
                 ),
             )

@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.FlipToBack
+import androidx.compose.material.icons.outlined.PlaylistAdd
 import androidx.compose.material.icons.outlined.SelectAll
+import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -21,11 +23,13 @@ import androidx.compose.ui.unit.sp
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.AppBarActions
 import eu.kanade.presentation.components.SearchToolbar
+import eu.kanade.tachiyomi.ui.library.LibraryDisplayEntry
 import kotlinx.collections.immutable.persistentListOf
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
 import tachiyomi.i18n.sy.SYMR
 import tachiyomi.presentation.core.components.Pill
+import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.theme.active
 
@@ -210,6 +214,86 @@ private fun LibrarySelectionToolbar(
         },
         isActionMode = true,
         onCancelActionMode = onClickUnselectAll,
+    )
+}
+
+@Composable
+fun SeriesFolderToolbar(
+    folder: LibraryDisplayEntry.SeriesFolder,
+    selectedCount: Int,
+    onNavigateUp: () -> Unit,
+    onClickUnselectAll: () -> Unit,
+    onClickSelectAll: () -> Unit,
+    onClickInvertSelection: () -> Unit,
+    onAddTitles: () -> Unit,
+    onReorder: () -> Unit,
+    onRename: () -> Unit,
+    onChangeCover: () -> Unit,
+    onUpdateSeries: () -> Unit,
+    onDownloadUnread: () -> Unit,
+    onDisband: () -> Unit,
+    scrollBehavior: TopAppBarScrollBehavior?,
+) {
+    if (selectedCount > 0) {
+        LibrarySelectionToolbar(
+            selectedCount = selectedCount,
+            onClickUnselectAll = onClickUnselectAll,
+            onClickSelectAll = onClickSelectAll,
+            onClickInvertSelection = onClickInvertSelection,
+        )
+        return
+    }
+    AppBar(
+        title = folder.name,
+        subtitle = pluralStringResource(
+            KMR.plurals.series_title_count,
+            folder.memberCount,
+            folder.memberCount,
+        ),
+        navigateUp = onNavigateUp,
+        scrollBehavior = scrollBehavior,
+        actions = {
+            val actions = persistentListOf(
+                AppBar.Action(
+                    title = stringResource(KMR.strings.action_add_titles_to_series),
+                    icon = Icons.Outlined.PlaylistAdd,
+                    onClick = onAddTitles,
+                ),
+                AppBar.Action(
+                    title = stringResource(KMR.strings.action_reorder_series),
+                    icon = Icons.Outlined.SwapVert,
+                    onClick = onReorder,
+                    enabled = folder.memberCount > 1,
+                ),
+                AppBar.OverflowAction(
+                    title = stringResource(KMR.strings.action_update_series),
+                    onClick = onUpdateSeries,
+                ),
+                AppBar.OverflowAction(
+                    title = stringResource(KMR.strings.action_rename_series),
+                    onClick = onRename,
+                ),
+                AppBar.OverflowAction(
+                    title = stringResource(KMR.strings.action_change_series_cover),
+                    onClick = onChangeCover,
+                ),
+                AppBar.OverflowAction(
+                    title = stringResource(KMR.strings.action_disband_series),
+                    onClick = onDisband,
+                ),
+            ).builder().apply {
+                if (folder.totalUnreadCount > 0L) {
+                    add(
+                        3,
+                        AppBar.OverflowAction(
+                            title = stringResource(KMR.strings.action_download_series_unread),
+                            onClick = onDownloadUnread,
+                        ),
+                    )
+                }
+            }.build()
+            AppBarActions(actions)
+        },
     )
 }
 

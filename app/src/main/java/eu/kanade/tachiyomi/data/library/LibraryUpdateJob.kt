@@ -32,6 +32,7 @@ import eu.kanade.tachiyomi.network.HttpException
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.UpdateStrategy
 import eu.kanade.tachiyomi.util.system.isConnectedToWifi
+import eu.kanade.tachiyomi.util.system.isPendingOrRunning
 import eu.kanade.tachiyomi.util.system.isRunning
 import eu.kanade.tachiyomi.util.system.setForegroundSafely
 import eu.kanade.tachiyomi.util.system.workManager
@@ -141,8 +142,16 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
             }
         }
 
+        val categoryId = inputData.getLong(KEY_CATEGORY, -1L)
+        val isSeriesUpdate = inputData.getBoolean(KEY_IS_SERIES, false)
+        val updateScope = when {
+            isSeriesUpdate -> LibraryUpdateStatus.UpdateScope.SERIES
+            categoryId != -1L -> LibraryUpdateStatus.UpdateScope.CATEGORY
+            else -> LibraryUpdateStatus.UpdateScope.LIBRARY
+        }
+
         // KMK -->
-        libraryUpdateStatus.start()
+        libraryUpdateStatus.start(updateScope)
 
         deleteLibraryUpdateErrors.cleanUnrelevantMangaErrors()
         // KMK <--
@@ -156,7 +165,6 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
             libraryPreferences.lastUpdatedTimestamp().set(Instant.now().toEpochMilli())
         }
 
-        val categoryId = inputData.getLong(KEY_CATEGORY, -1L)
         // SY -->
         val group = inputData.getInt(KEY_GROUP, LibraryGroup.BY_DEFAULT)
         val groupExtra = inputData.getString(KEY_GROUP_EXTRA)
@@ -718,6 +726,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
          * Key for specific manga IDs to update.
          */
         private const val KEY_MANGA_IDS = "manga_ids"
+        private const val KEY_IS_SERIES = "is_series"
         // KMK <--
 
         fun setupTask(
@@ -782,11 +791,12 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
             // SY <--
             // KMK -->
             mangaIds: List<Long>? = null,
+            isSeriesUpdate: Boolean = false,
             // KMK <--
         ): Boolean {
             val wm = context.workManager
-            // Check if the LibraryUpdateJob is already running
-            if (wm.isRunning(TAG)) {
+            // Check if a LibraryUpdateJob is already running or a manual update is queued.
+            if (wm.isRunning(TAG) || wm.isPendingOrRunning(WORK_NAME_MANUAL)) {
                 // Already running either as a scheduled or manual job
                 return false
             }
@@ -800,6 +810,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                 // SY <--
                 // KMK -->
                 KEY_MANGA_IDS to mangaIds?.toLongArray(),
+                KEY_IS_SERIES to isSeriesUpdate,
                 // KMK <--
             )
 

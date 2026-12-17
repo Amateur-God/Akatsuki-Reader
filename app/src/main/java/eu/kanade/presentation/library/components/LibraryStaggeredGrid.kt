@@ -22,13 +22,18 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.SubcomposeAsyncImage
+import eu.kanade.tachiyomi.ui.library.LibraryDisplayEntry
 import eu.kanade.tachiyomi.ui.library.LibraryItem
 import tachiyomi.domain.library.model.LibraryManga
+import tachiyomi.i18n.kmk.KMR
+import tachiyomi.presentation.core.i18n.stringResource
+import tachiyomi.presentation.core.util.LocalCensorEnabled
 import tachiyomi.presentation.core.util.selectedBackground
 import tachiyomi.domain.manga.model.MangaCover as MangaCoverModel
 
@@ -48,7 +53,7 @@ internal object LibraryStaggeredGridDefaults {
  */
 @Composable
 internal fun LibraryStaggeredGrid(
-    items: List<LibraryItem>,
+    items: List<LibraryDisplayEntry>,
     columns: Int,
     contentPadding: PaddingValues,
     selection: Set<Long>,
@@ -56,7 +61,10 @@ internal fun LibraryStaggeredGrid(
     onLongClick: (LibraryManga) -> Unit,
     searchQuery: String?,
     onGlobalSearchClicked: () -> Unit,
+    onClickSeriesFolder: (Long) -> Unit = {},
+    onLongClickSeriesFolder: (Long) -> Unit = {},
 ) {
+    val isSearching = !searchQuery.isNullOrBlank()
     // Hoisted from the item: a remembered-per-composition ratio resets whenever an item is
     // evicted, then jumps to the real value when the cover reloads - reflowing the whole
     // masonry below it, which reads as entries swapping places when scrolling back up.
@@ -86,30 +94,101 @@ internal fun LibraryStaggeredGrid(
 
         items(
             items = items,
-            key = { it.id },
-            contentType = { "library_staggered_item" },
-        ) { libraryItem ->
-            val manga = libraryItem.libraryManga.manga
-            // Keyed on coverLastModified too: it is what every cover change bumps, and it is part
-            // of the Coil cache key, so keying on the id alone pins the previously cached cover.
-            val coverData = remember(manga.id, manga.coverLastModified) {
-                MangaCoverModel(
-                    mangaId = manga.id,
-                    sourceId = manga.source,
-                    isMangaFavorite = manga.favorite,
-                    ogUrl = manga.thumbnailUrl,
-                    lastModified = manga.coverLastModified,
-                )
+            key = { it.key },
+            contentType = { entry ->
+                when (entry) {
+                    is LibraryDisplayEntry.MangaItem -> "library_staggered_item"
+                    is LibraryDisplayEntry.SeriesFolder -> "library_series_folder_staggered_item"
+                }
+            },
+        ) { entry ->
+            when (entry) {
+                is LibraryDisplayEntry.MangaItem -> {
+                    val libraryItem = entry.item
+                    val manga = libraryItem.libraryManga.manga
+                    // Keyed on coverLastModified too: it is what every cover change bumps, and it is part
+                    // of the Coil cache key, so keying on the id alone pins the previously cached cover.
+                    val coverData = remember(manga.id, manga.coverLastModified) {
+                        MangaCoverModel(
+                            mangaId = manga.id,
+                            sourceId = manga.source,
+                            isMangaFavorite = manga.favorite,
+                            ogUrl = manga.thumbnailUrl,
+                            lastModified = manga.coverLastModified,
+                        )
+                    }
+                    LibraryStaggeredGridItem(
+                        item = libraryItem,
+                        coverData = coverData,
+                        coverRatio = coverRatios[libraryItem.id] ?: LibraryStaggeredGridDefaults.DEFAULT_COVER_RATIO,
+                        onCoverLoaded = { ratio -> coverRatios[libraryItem.id] = ratio },
+                        isSelected = manga.id in selection,
+                        seriesName = entry.seriesName.takeIf { isSearching },
+                        onClick = { onClick(libraryItem.libraryManga) },
+                        onLongClick = { onLongClick(libraryItem.libraryManga) },
+                    )
+                }
+
+                is LibraryDisplayEntry.SeriesFolder -> {
+                    val isSelected = entry.memberIds.isNotEmpty() && entry.memberIds.all { it in selection }
+                    SeriesFolderStaggeredItem(
+                        entry = entry,
+                        isSelected = isSelected,
+                        onClick = { onClickSeriesFolder(entry.seriesId) },
+                        onLongClick = { onLongClickSeriesFolder(entry.seriesId) },
+                    )
+                }
             }
-            LibraryStaggeredGridItem(
-                item = libraryItem,
-                coverData = coverData,
-                coverRatio = coverRatios[libraryItem.id] ?: LibraryStaggeredGridDefaults.DEFAULT_COVER_RATIO,
-                onCoverLoaded = { ratio -> coverRatios[libraryItem.id] = ratio },
-                isSelected = manga.id in selection,
-                onClick = { onClick(libraryItem.libraryManga) },
-                onLongClick = { onLongClick(libraryItem.libraryManga) },
-            )
+        }
+    }
+}
+
+@Composable
+private fun SeriesFolderStaggeredItem(
+    entry: LibraryDisplayEntry.SeriesFolder,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    val censorEnabled = LocalCensorEnabled.current
+    val shouldCensor = censorEnabled && entry.isLewd
+    val displayTitle = if (shouldCensor) stringResource(KMR.strings.censored_title) else entry.name
+
+    Column(
+        modifier = Modifier
+            .clip(MaterialTheme.shapes.small)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .selectedBackground(isSelected)
+            .padding(4.dp),
+    ) {
+        SeriesFolderCover(
+            coverChoice = entry.coverChoice,
+            coverManga = entry.coverManga,
+            previewCovers = entry.previewCovers,
+            modifier = Modifier.fillMaxWidth(),
+            alpha = if (isSelected) GRID_SELECTED_COVER_ALPHA else 1f,
+            isSelected = isSelected,
+            shouldCensor = shouldCensor,
+        )
+
+        Text(
+            text = displayTitle,
+            modifier = Modifier
+                .padding(top = 4.dp)
+                .then(if (shouldCensor) Modifier.blur(4.dp) else Modifier),
+            style = MaterialTheme.typography.bodySmall,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+
+        Row(
+            modifier = Modifier.padding(top = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SeriesCountBadge(count = entry.memberCount)
+            DownloadsBadge(count = entry.totalDownloadCount)
+            UnreadBadge(count = entry.totalUnreadCount)
         }
     }
 }
@@ -121,6 +200,7 @@ private fun LibraryStaggeredGridItem(
     coverRatio: Float,
     onCoverLoaded: (Float) -> Unit,
     isSelected: Boolean,
+    seriesName: String? = null,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
@@ -173,6 +253,9 @@ private fun LibraryStaggeredGridItem(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (seriesName != null) {
+                SeriesTagBadge(seriesName = seriesName)
+            }
             DownloadsBadge(count = item.downloadCount)
             UnreadBadge(count = item.unreadCount)
             LanguageBadge(

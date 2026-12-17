@@ -16,6 +16,15 @@ fun WorkManager.isRunning(tag: String): Boolean {
     return list.any { it.state == WorkInfo.State.RUNNING }
 }
 
+fun WorkManager.isPendingOrRunning(tag: String): Boolean {
+    val list = this.getWorkInfosByTag(tag).get()
+    return list.any {
+        it.state == WorkInfo.State.RUNNING ||
+            it.state == WorkInfo.State.ENQUEUED ||
+            it.state == WorkInfo.State.BLOCKED
+    }
+}
+
 /**
  * Makes this worker run in the context of a foreground service.
  *

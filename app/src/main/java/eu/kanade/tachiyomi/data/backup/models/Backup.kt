@@ -20,4 +20,7 @@ data class Backup(
     // Global Popular/Latest feeds
     @ProtoNumber(610) var backupFeeds: List<BackupFeed> = emptyList(),
     // KMK <--
+    // INKUMI -->
+    @ProtoNumber(611) var backupSeriesGroups: List<BackupSeriesGroup> = emptyList(),
+    // INKUMI <--
 )

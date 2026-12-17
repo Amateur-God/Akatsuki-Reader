@@ -44,7 +44,20 @@ open class BannerProgressStatus {
 
 @Inject
 @SingleIn(AppScope::class)
-class LibraryUpdateStatus : BannerProgressStatus()
+class LibraryUpdateStatus : BannerProgressStatus() {
+    enum class UpdateScope {
+        LIBRARY,
+        CATEGORY,
+        SERIES,
+    }
+
+    val updateScope = MutableStateFlow(UpdateScope.LIBRARY)
+
+    suspend fun start(scope: UpdateScope) {
+        updateScope.emit(scope)
+        start()
+    }
+}
 
 @Inject
 @SingleIn(AppScope::class)

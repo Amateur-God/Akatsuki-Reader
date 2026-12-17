@@ -31,6 +31,7 @@ import androidx.compose.ui.util.fastForEach
 import androidx.compose.ui.util.fastMap
 import androidx.compose.ui.util.fastMaxBy
 import dev.icerock.moko.resources.StringResource
+import eu.kanade.tachiyomi.data.LibraryUpdateStatus
 import eu.kanade.tachiyomi.network.interceptor.CloudflareBypassStatus
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
@@ -136,6 +137,7 @@ fun AppStateBanners(
     modifier: Modifier = Modifier,
     // KMK -->
     progress: Float? = null,
+    updatingScope: LibraryUpdateStatus.UpdateScope = LibraryUpdateStatus.UpdateScope.LIBRARY,
     cloudflareBypass: CloudflareBypassStatus.Bypass? = null,
     // KMK <--
 ) {
@@ -155,12 +157,26 @@ fun AppStateBanners(
                     modifier = Modifier.windowInsetsPadding(mainInsets),
                     // KMK -->
                     text = when {
-                        updating -> progress?.let {
-                            stringResource(
-                                MR.strings.notification_updating_progress,
-                                percentFormatter.format(it),
-                            )
-                        } ?: stringResource(MR.strings.updating_library)
+                        updating -> when (updatingScope) {
+                            LibraryUpdateStatus.UpdateScope.SERIES -> progress?.let {
+                                stringResource(
+                                    KMR.strings.notification_updating_series_progress,
+                                    percentFormatter.format(it),
+                                )
+                            } ?: stringResource(KMR.strings.updating_series)
+                            LibraryUpdateStatus.UpdateScope.CATEGORY -> progress?.let {
+                                stringResource(
+                                    KMR.strings.notification_updating_category_progress,
+                                    percentFormatter.format(it),
+                                )
+                            } ?: stringResource(MR.strings.updating_category)
+                            LibraryUpdateStatus.UpdateScope.LIBRARY -> progress?.let {
+                                stringResource(
+                                    MR.strings.notification_updating_progress,
+                                    percentFormatter.format(it),
+                                )
+                            } ?: stringResource(MR.strings.updating_library)
+                        }
                         syncing -> progress?.let {
                             stringResource(MR.strings.syncing_library) + " (${percentFormatter.format(it)})"
                         } ?: stringResource(MR.strings.syncing_library)

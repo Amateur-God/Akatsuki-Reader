@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import eu.kanade.core.preference.PreferenceMutableState
+import eu.kanade.tachiyomi.ui.library.LibraryDisplayEntry
 import eu.kanade.tachiyomi.ui.library.LibraryItem
 import mihon.app.di.globalAppGraph
 import tachiyomi.domain.category.model.Category
@@ -43,16 +44,21 @@ fun LibraryPager(
     getCategoryForPage: (Int) -> Category,
     getDisplayMode: (Int) -> PreferenceMutableState<LibraryDisplayMode>,
     getColumnsForOrientation: (Boolean) -> PreferenceMutableState<Int>,
-    getItemsForCategory: (Category) -> List<LibraryItem>,
+    getItemsForCategory: (Category) -> List<LibraryDisplayEntry>,
     onClickManga: (Category, LibraryManga) -> Unit,
     onLongClickManga: (Category, LibraryManga) -> Unit,
     onClickContinueReading: ((LibraryManga) -> Unit)?,
     // KMK -->
     useFolderLayout: Boolean,
     activeSubCategoryId: Long?,
-    getFolderData: (Category) -> Pair<List<Pair<Category, List<LibraryItem>>>, List<LibraryItem>>,
+    getFolderData: (Category) -> Pair<List<Pair<Category, List<LibraryItem>>>, List<LibraryDisplayEntry>>,
     onSelectSubcategory: (Long) -> Unit,
     // KMK <--
+    // INKUMI -->
+    onOpenSeriesFolder: (Long) -> Unit,
+    onLongClickSeriesFolder: (Long) -> Unit,
+    onToggleSeriesFolderSelection: (Long) -> Unit,
+    // INKUMI <--
 ) {
     HorizontalPager(
         modifier = Modifier.fillMaxSize(),
@@ -96,6 +102,22 @@ fun LibraryPager(
             remember { mutableIntStateOf(0) }
         }
 
+        val selectionMode = selection.isNotEmpty()
+        val onClickSeriesFolder: (Long) -> Unit = { seriesId ->
+            if (selectionMode) {
+                onToggleSeriesFolderSelection(seriesId)
+            } else {
+                onOpenSeriesFolder(seriesId)
+            }
+        }
+        val onLongClickSeries: (Long) -> Unit = { seriesId ->
+            if (selectionMode) {
+                onToggleSeriesFolderSelection(seriesId)
+            } else {
+                onLongClickSeriesFolder(seriesId)
+            }
+        }
+
         // KMK -->
         // Home-screen-style folder view: subcategories render as folders while
         // manga outside any subcategory are mixed in alongside them.
@@ -115,6 +137,8 @@ fun LibraryPager(
                     onClickManga = { onClickManga(category, it) },
                     onLongClickManga = { onLongClickManga(category, it) },
                     onClickContinueReading = onClickContinueReading,
+                    onClickSeriesFolder = onClickSeriesFolder,
+                    onLongClickSeriesFolder = onLongClickSeries,
                 )
                 return@HorizontalPager
             }
@@ -135,6 +159,8 @@ fun LibraryPager(
                     onClickContinueReading = onClickContinueReading,
                     searchQuery = searchQuery,
                     onGlobalSearchClicked = onGlobalSearchClicked,
+                    onClickSeriesFolder = onClickSeriesFolder,
+                    onLongClickSeriesFolder = onLongClickSeries,
                 )
             }
             LibraryDisplayMode.CompactGrid, LibraryDisplayMode.CoverOnlyGrid -> {
@@ -149,6 +175,8 @@ fun LibraryPager(
                     onClickContinueReading = onClickContinueReading,
                     searchQuery = searchQuery,
                     onGlobalSearchClicked = onGlobalSearchClicked,
+                    onClickSeriesFolder = onClickSeriesFolder,
+                    onLongClickSeriesFolder = onLongClickSeries,
                 )
             }
             LibraryDisplayMode.ComfortableGrid -> {
@@ -162,6 +190,8 @@ fun LibraryPager(
                     onClickContinueReading = onClickContinueReading,
                     searchQuery = searchQuery,
                     onGlobalSearchClicked = onGlobalSearchClicked,
+                    onClickSeriesFolder = onClickSeriesFolder,
+                    onLongClickSeriesFolder = onLongClickSeries,
                 )
             }
             // KMK -->
@@ -177,6 +207,8 @@ fun LibraryPager(
                     searchQuery = searchQuery,
                     onGlobalSearchClicked = onGlobalSearchClicked,
                     usePanoramaCover = true,
+                    onClickSeriesFolder = onClickSeriesFolder,
+                    onLongClickSeriesFolder = onLongClickSeries,
                 )
             }
             LibraryDisplayMode.StaggeredGrid -> {
@@ -196,6 +228,8 @@ fun LibraryPager(
                     onGlobalSearchClicked = onGlobalSearchClicked,
                     onClick = onClickManga,
                     onLongClick = onLongClickManga,
+                    onClickSeriesFolder = onClickSeriesFolder,
+                    onLongClickSeriesFolder = onLongClickSeries,
                 )
             }
             // KMK <--

@@ -1,0 +1,118 @@
+-- INKUMI -->
+CREATE TABLE series_group(
+    id INTEGER NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    cover_updated_at INTEGER NOT NULL DEFAULT 0,
+    cover_manga_id INTEGER,
+    cover_url TEXT,
+    FOREIGN KEY(cover_manga_id) REFERENCES manga (id)
+    ON DELETE SET NULL
+);
+
+CREATE TABLE series_group_member(
+    series_id INTEGER NOT NULL,
+    manga_id INTEGER NOT NULL PRIMARY KEY,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    FOREIGN KEY(series_id) REFERENCES series_group (id)
+    ON DELETE CASCADE,
+    FOREIGN KEY(manga_id) REFERENCES manga (id)
+    ON DELETE CASCADE
+);
+
+CREATE INDEX series_group_member_series_id_index ON series_group_member(series_id, sort_order);
+
+getAllSeriesGroups:
+SELECT id, name, cover_updated_at, cover_manga_id, cover_url
+FROM series_group
+ORDER BY lower(name), name;
+
+getSeriesGroupById:
+SELECT id, name, cover_updated_at, cover_manga_id, cover_url
+FROM series_group
+WHERE id = :id;
+
+getSeriesGroupByName:
+SELECT id, name, cover_updated_at, cover_manga_id, cover_url
+FROM series_group
+WHERE lower(name) = lower(:name)
+LIMIT 1;
+
+getAllMembers:
+SELECT series_id, manga_id, sort_order
+FROM series_group_member
+ORDER BY series_id, sort_order, manga_id;
+
+getMembersBySeriesId:
+SELECT series_id, manga_id, sort_order
+FROM series_group_member
+WHERE series_id = :seriesId
+ORDER BY sort_order, manga_id;
+
+getMaxSortOrder:
+SELECT coalesce(MAX(sort_order), -1)
+FROM series_group_member
+WHERE series_id = :seriesId;
+
+getEmptyGroupIds:
+SELECT id
+FROM series_group
+WHERE id NOT IN (SELECT DISTINCT series_id FROM series_group_member);
+
+insertGroup:
+INSERT INTO series_group(name, cover_updated_at, cover_manga_id, cover_url)
+VALUES (:name, :coverUpdatedAt, :coverMangaId, :coverUrl);
+
+renameGroup:
+UPDATE series_group
+SET name = :name
+WHERE id = :id;
+
+updateGroupCover:
+UPDATE series_group
+SET cover_updated_at = :coverUpdatedAt,
+    cover_manga_id = :coverMangaId,
+    cover_url = :coverUrl
+WHERE id = :id;
+
+clearMissingCoverManga:
+UPDATE series_group
+SET cover_manga_id = NULL
+WHERE cover_manga_id IS NOT NULL
+  AND cover_manga_id NOT IN (
+      SELECT manga_id FROM series_group_member WHERE series_id = series_group.id
+  );
+
+deleteGroup:
+DELETE FROM series_group
+WHERE id = :id;
+
+deleteEmptyGroups:
+DELETE FROM series_group
+WHERE id NOT IN (SELECT DISTINCT series_id FROM series_group_member);
+
+upsertMember:
+INSERT OR REPLACE INTO series_group_member(series_id, manga_id, sort_order)
+VALUES (:seriesId, :mangaId, :sortOrder);
+
+updateMemberOrder:
+UPDATE series_group_member
+SET sort_order = :sortOrder
+WHERE series_id = :seriesId
+  AND manga_id = :mangaId;
+
+removeMembersByMangaIds:
+DELETE FROM series_group_member
+WHERE manga_id IN :mangaIds;
+
+removeMembersOfSeriesNotIn:
+DELETE FROM series_group_member
+WHERE series_id = :seriesId
+  AND manga_id NOT IN :mangaIds;
+
+removeAllMembersOfSeries:
+DELETE FROM series_group_member
+WHERE series_id = :seriesId;
+
+selectLastInsertedRowId:
+SELECT last_insert_rowid();
+-- INKUMI <--

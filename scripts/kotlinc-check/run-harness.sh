@@ -747,6 +747,11 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
     if [ "$NAME" = "ReleaseVersionHarness" ]; then
         SOURCES+=("$REPO_ROOT/domain/src/main/java/tachiyomi/domain/release/interactor/GetApplicationRelease.kt")
         SOURCES+=("$REPO_ROOT/domain/src/main/java/tachiyomi/domain/release/model/Release.kt")
+    fi
+
+    if [ "$NAME" = "SeriesFolderPolicyHarness" ]; then
+        SOURCES+=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/ui/library/SeriesFolderPolicy.kt")
+    fi
         SOURCES+=("$REPO_ROOT/domain/src/main/java/tachiyomi/domain/release/service/ReleaseService.kt")
         # @Inject lives in metro-runtime, not metro-common.
         RELEASE_CP=":$COROUTINES:$(find_jar dev.zacsweers.metro runtime-jvm)"

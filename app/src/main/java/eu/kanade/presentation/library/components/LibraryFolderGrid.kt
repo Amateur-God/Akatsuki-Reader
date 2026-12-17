@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.manga.components.MangaCover
+import eu.kanade.tachiyomi.ui.library.LibraryDisplayEntry
 import eu.kanade.tachiyomi.ui.library.LibraryItem
 import exh.util.isLewd
 import mihon.app.di.globalAppGraph
@@ -51,7 +52,7 @@ import tachiyomi.domain.manga.model.MangaCover as MangaCoverModel
 @Composable
 internal fun LibraryFolderGrid(
     folders: List<Pair<Category, List<LibraryItem>>>,
-    looseItems: List<LibraryItem>,
+    looseItems: List<LibraryDisplayEntry>,
     columns: Int,
     displayMode: LibraryDisplayMode,
     contentPadding: PaddingValues,
@@ -62,6 +63,8 @@ internal fun LibraryFolderGrid(
     onClickManga: (LibraryManga) -> Unit,
     onLongClickManga: (LibraryManga) -> Unit,
     onClickContinueReading: ((LibraryManga) -> Unit)?,
+    onClickSeriesFolder: (Long) -> Unit = {},
+    onLongClickSeriesFolder: (Long) -> Unit = {},
 ) {
     LazyLibraryGrid(
         modifier = Modifier.fillMaxSize(),
@@ -85,99 +88,166 @@ internal fun LibraryFolderGrid(
 
         items(
             items = looseItems,
-            key = { it.id },
-            contentType = { "library_folder_loose_item" },
-        ) { libraryItem ->
-            val manga = libraryItem.libraryManga.manga
-            // Same reason as the outer item: the stamp is part of the Coil cache key.
-            val coverData = remember(manga.id, manga.coverLastModified) {
-                MangaCoverModel(
-                    mangaId = manga.id,
-                    sourceId = manga.source,
-                    isMangaFavorite = manga.favorite,
-                    ogUrl = manga.thumbnailUrl,
-                    lastModified = manga.coverLastModified,
-                )
-            }
-            val badges: @Composable () -> Unit = {
-                DownloadsBadge(count = libraryItem.downloadCount)
-                UnreadBadge(count = libraryItem.unreadCount)
-            }
-            when (displayMode) {
-                LibraryDisplayMode.List -> {
-                    MangaListItem(
-                        isSelected = manga.id in selection,
-                        title = manga.title,
-                        isLewd = manga.isLewd(),
-                        coverData = coverData,
-                        badge = {
-                            badges()
-                            LanguageBadge(
-                                isLocal = libraryItem.isLocal,
-                                sourceLanguage = libraryItem.sourceLanguage,
-                                useLangIcon = libraryItem.useLangIcon,
+            key = { it.key },
+            contentType = { entry ->
+                when (entry) {
+                    is LibraryDisplayEntry.MangaItem -> "library_folder_loose_item"
+                    is LibraryDisplayEntry.SeriesFolder -> "library_folder_series_item"
+                }
+            },
+        ) { entry ->
+            when (entry) {
+                is LibraryDisplayEntry.MangaItem -> {
+                    val libraryItem = entry.item
+                    val manga = libraryItem.libraryManga.manga
+                    // Same reason as the outer item: the stamp is part of the Coil cache key.
+                    val coverData = remember(manga.id, manga.coverLastModified) {
+                        MangaCoverModel(
+                            mangaId = manga.id,
+                            sourceId = manga.source,
+                            isMangaFavorite = manga.favorite,
+                            ogUrl = manga.thumbnailUrl,
+                            lastModified = manga.coverLastModified,
+                        )
+                    }
+                    val badges: @Composable () -> Unit = {
+                        DownloadsBadge(count = libraryItem.downloadCount)
+                        UnreadBadge(count = libraryItem.unreadCount)
+                    }
+                    when (displayMode) {
+                        LibraryDisplayMode.List -> {
+                            MangaListItem(
+                                isSelected = manga.id in selection,
+                                title = manga.title,
+                                isLewd = manga.isLewd(),
+                                coverData = coverData,
+                                badge = {
+                                    badges()
+                                    LanguageBadge(
+                                        isLocal = libraryItem.isLocal,
+                                        sourceLanguage = libraryItem.sourceLanguage,
+                                        useLangIcon = libraryItem.useLangIcon,
+                                    )
+                                    SourceIconBadge(source = libraryItem.source)
+                                },
+                                onLongClick = { onLongClickManga(libraryItem.libraryManga) },
+                                onClick = { onClickManga(libraryItem.libraryManga) },
+                                onClickContinueReading = if (onClickContinueReading != null && libraryItem.unreadCount > 0) {
+                                    { onClickContinueReading(libraryItem.libraryManga) }
+                                } else {
+                                    null
+                                },
                             )
-                            SourceIconBadge(source = libraryItem.source)
-                        },
-                        onLongClick = { onLongClickManga(libraryItem.libraryManga) },
-                        onClick = { onClickManga(libraryItem.libraryManga) },
-                        onClickContinueReading = if (onClickContinueReading != null && libraryItem.unreadCount > 0) {
-                            { onClickContinueReading(libraryItem.libraryManga) }
-                        } else {
-                            null
-                        },
-                    )
+                        }
+
+                        LibraryDisplayMode.ComfortableGrid, LibraryDisplayMode.StaggeredGrid -> {
+                            MangaComfortableGridItem(
+                                isSelected = manga.id in selection,
+                                title = manga.title,
+                                isLewd = manga.isLewd(),
+                                coverData = coverData,
+                                coverBadgeStart = { badges() },
+                                coverBadgeEnd = {
+                                    LanguageBadge(
+                                        isLocal = libraryItem.isLocal,
+                                        sourceLanguage = libraryItem.sourceLanguage,
+                                        useLangIcon = libraryItem.useLangIcon,
+                                    )
+                                    SourceIconBadge(source = libraryItem.source)
+                                },
+                                usePanoramaCover = displayMode == LibraryDisplayMode.ComfortableGridPanorama,
+                                onLongClick = { onLongClickManga(libraryItem.libraryManga) },
+                                onClick = { onClickManga(libraryItem.libraryManga) },
+                                onClickContinueReading = if (onClickContinueReading != null && libraryItem.unreadCount > 0) {
+                                    { onClickContinueReading(libraryItem.libraryManga) }
+                                } else {
+                                    null
+                                },
+                            )
+                        }
+
+                        else -> {
+                            MangaCompactGridItem(
+                                isSelected = manga.id in selection,
+                                title = manga.title.takeIf { displayMode == LibraryDisplayMode.CompactGrid },
+                                isLewd = manga.isLewd(),
+                                coverData = coverData,
+                                coverBadgeStart = { badges() },
+                                coverBadgeEnd = {
+                                    LanguageBadge(
+                                        isLocal = libraryItem.isLocal,
+                                        sourceLanguage = libraryItem.sourceLanguage,
+                                        useLangIcon = libraryItem.useLangIcon,
+                                    )
+                                    SourceIconBadge(source = libraryItem.source)
+                                },
+                                onLongClick = { onLongClickManga(libraryItem.libraryManga) },
+                                onClick = { onClickManga(libraryItem.libraryManga) },
+                                onClickContinueReading = if (onClickContinueReading != null && libraryItem.unreadCount > 0) {
+                                    { onClickContinueReading(libraryItem.libraryManga) }
+                                } else {
+                                    null
+                                },
+                            )
+                        }
+                    }
                 }
 
-                LibraryDisplayMode.ComfortableGrid, LibraryDisplayMode.StaggeredGrid -> {
-                    MangaComfortableGridItem(
-                        isSelected = manga.id in selection,
-                        title = manga.title,
-                        isLewd = manga.isLewd(),
-                        coverData = coverData,
-                        coverBadgeStart = { badges() },
-                        coverBadgeEnd = {
-                            LanguageBadge(
-                                isLocal = libraryItem.isLocal,
-                                sourceLanguage = libraryItem.sourceLanguage,
-                                useLangIcon = libraryItem.useLangIcon,
-                            )
-                            SourceIconBadge(source = libraryItem.source)
-                        },
-                        usePanoramaCover = displayMode == LibraryDisplayMode.ComfortableGridPanorama,
-                        onLongClick = { onLongClickManga(libraryItem.libraryManga) },
-                        onClick = { onClickManga(libraryItem.libraryManga) },
-                        onClickContinueReading = if (onClickContinueReading != null && libraryItem.unreadCount > 0) {
-                            { onClickContinueReading(libraryItem.libraryManga) }
+                is LibraryDisplayEntry.SeriesFolder -> {
+                    val isSelected = entry.memberIds.isNotEmpty() && entry.memberIds.all { it in selection }
+                    val badges: @Composable () -> Unit = {
+                        DownloadsBadge(count = entry.totalDownloadCount)
+                        UnreadBadge(count = entry.totalUnreadCount)
+                    }
+                    val continueReading: (() -> Unit)? =
+                        if (onClickContinueReading != null && entry.continueReadingItem != null) {
+                            { onClickContinueReading(entry.continueReadingItem.libraryManga) }
                         } else {
                             null
-                        },
-                    )
-                }
+                        }
+                    when (displayMode) {
+                        LibraryDisplayMode.List -> {
+                            SeriesFolderListItem(
+                                entry = entry,
+                                isSelected = isSelected,
+                                badge = {
+                                    SeriesCountBadge(count = entry.memberCount)
+                                    badges()
+                                },
+                                onClick = { onClickSeriesFolder(entry.seriesId) },
+                                onLongClick = { onLongClickSeriesFolder(entry.seriesId) },
+                                onClickContinueReading = continueReading,
+                            )
+                        }
 
-                else -> {
-                    MangaCompactGridItem(
-                        isSelected = manga.id in selection,
-                        title = manga.title.takeIf { displayMode == LibraryDisplayMode.CompactGrid },
-                        isLewd = manga.isLewd(),
-                        coverData = coverData,
-                        coverBadgeStart = { badges() },
-                        coverBadgeEnd = {
-                            LanguageBadge(
-                                isLocal = libraryItem.isLocal,
-                                sourceLanguage = libraryItem.sourceLanguage,
-                                useLangIcon = libraryItem.useLangIcon,
+                        LibraryDisplayMode.ComfortableGrid,
+                        LibraryDisplayMode.ComfortableGridPanorama,
+                        LibraryDisplayMode.StaggeredGrid,
+                        -> {
+                            SeriesFolderComfortableGridItem(
+                                entry = entry,
+                                isSelected = isSelected,
+                                coverBadgeStart = { badges() },
+                                coverBadgeEnd = { SeriesCountBadge(count = entry.memberCount) },
+                                onClick = { onClickSeriesFolder(entry.seriesId) },
+                                onLongClick = { onLongClickSeriesFolder(entry.seriesId) },
+                                onClickContinueReading = continueReading,
                             )
-                            SourceIconBadge(source = libraryItem.source)
-                        },
-                        onLongClick = { onLongClickManga(libraryItem.libraryManga) },
-                        onClick = { onClickManga(libraryItem.libraryManga) },
-                        onClickContinueReading = if (onClickContinueReading != null && libraryItem.unreadCount > 0) {
-                            { onClickContinueReading(libraryItem.libraryManga) }
-                        } else {
-                            null
-                        },
-                    )
+                        }
+
+                        else -> {
+                            SeriesFolderCompactGridItem(
+                                entry = entry,
+                                isSelected = isSelected,
+                                showTitle = displayMode == LibraryDisplayMode.CompactGrid,
+                                coverBadgeStart = { badges() },
+                                coverBadgeEnd = { SeriesCountBadge(count = entry.memberCount) },
+                                onClick = { onClickSeriesFolder(entry.seriesId) },
+                                onLongClick = { onLongClickSeriesFolder(entry.seriesId) },
+                                onClickContinueReading = continueReading,
+                            )
+                        }
+                    }
                 }
             }
         }

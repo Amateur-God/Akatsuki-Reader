@@ -11,6 +11,7 @@ import eu.kanade.tachiyomi.data.backup.models.BackupFeed
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupPreference
 import eu.kanade.tachiyomi.data.backup.models.BackupSavedSearch
+import eu.kanade.tachiyomi.data.backup.models.BackupSeriesGroup
 import eu.kanade.tachiyomi.data.backup.models.BackupSourcePreferences
 import eu.kanade.tachiyomi.data.backup.restore.restorers.CategoriesRestorer
 import eu.kanade.tachiyomi.data.backup.restore.restorers.ExtensionStoreRestorer
@@ -19,6 +20,7 @@ import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
 import eu.kanade.tachiyomi.data.backup.restore.restorers.PreferenceRestorer
 import eu.kanade.tachiyomi.data.backup.restore.restorers.RestorePhase
 import eu.kanade.tachiyomi.data.backup.restore.restorers.SavedSearchRestorer
+import eu.kanade.tachiyomi.data.backup.restore.restorers.SeriesGroupsRestorer
 import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.util.system.createFileInCacheDir
@@ -61,6 +63,9 @@ class BackupRestorer(
     // KMK -->
     private val feedRestorer: FeedRestorer = FeedRestorer(),
     // KMK <--
+    // INKUMI -->
+    private val seriesGroupsRestorer: SeriesGroupsRestorer = SeriesGroupsRestorer(),
+    // INKUMI <--
 ) {
 
     private val restoreAmount = AtomicInteger(0)
@@ -180,6 +185,9 @@ class BackupRestorer(
 
             if (options.libraryEntries) {
                 restoreAmount.addAndGet(entryCount)
+                if (backup.backupSeriesGroups.isNotEmpty()) {
+                    restoreAmount.incrementAndGet()
+                }
             }
             if (options.categories) {
                 restoreAmount.incrementAndGet()
@@ -224,7 +232,7 @@ class BackupRestorer(
                 if (options.sourceSettings) {
                     restoreSourcePreferences(backup.backupSourcePreferences)
                 }
-                if (options.libraryEntries) {
+                val restoreMangaJob = if (options.libraryEntries) {
                     // KMK -->
                     restoreManga(
                         uri,
@@ -232,6 +240,12 @@ class BackupRestorer(
                         restoredCategoryIds,
                     )
                     // KMK <--
+                } else {
+                    null
+                }
+                restoreMangaJob?.join()
+                if (options.libraryEntries && backup.backupSeriesGroups.isNotEmpty()) {
+                    restoreSeriesGroups(backup.backupSeriesGroups)
                 }
                 if (options.extensionStores) {
                     restoreExtensionStores(backup.backupExtensionStores)
@@ -469,6 +483,27 @@ class BackupRestorer(
             pendingEntries.clear()
         }
     }
+
+    // INKUMI -->
+    private suspend fun restoreSeriesGroups(backupSeriesGroups: List<BackupSeriesGroup>) {
+        currentCoroutineContext().ensureActive()
+        try {
+            seriesGroupsRestorer(backupSeriesGroups)
+        } catch (e: Exception) {
+            errors.add(Date() to "Error restoring series folders: ${e.message}")
+        }
+
+        restoreProgress.incrementAndGet()
+        with(notifier) {
+            showRestoreProgress(
+                context.stringResource(KMR.strings.series_folders),
+                restoreProgress.get(),
+                restoreAmount.get(),
+                isSync,
+            ).show(Notifications.ID_RESTORE_PROGRESS)
+        }
+    }
+    // INKUMI <--
 
     private fun CoroutineScope.restoreAppPreferences(
         preferences: List<BackupPreference>,

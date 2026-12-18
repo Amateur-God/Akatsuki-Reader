@@ -38,7 +38,7 @@ object ReaderTranslation : PageTranslator {
     suspend fun needsOriginalBytes(page: ReaderPage, isContinuous: Boolean = false): Boolean {
         val mangaId = page.chapter.chapter.manga_id ?: 0L
         if (mtlAllowedForMode(isContinuous) && globalAppGraph.mtlController.isEnabledForManga(mangaId)) return true
-        return UpscaleReaderBridge.isUpscaleActive(mangaId)
+        return UpscaleReaderBridge.isUpscaleActive(mangaId, page.chapter.chapter.id ?: 0L)
     }
 
     /**

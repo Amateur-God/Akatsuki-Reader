@@ -426,6 +426,9 @@ class DownloadCache(
     fun invalidateCache() {
         lastRenew = 0L
         renewalJob?.cancel()
+        // Cancellation is cooperative: clearing the handle lets the forced renewal start now
+        // instead of being skipped because the cancelled scan has not finished unwinding.
+        renewalJob = null
         diskCacheFile.delete()
         renewCache(
             // KMK -->

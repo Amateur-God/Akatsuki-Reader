@@ -31,7 +31,7 @@ internal object UpscaleExtension : WebGpuExtension {
     override val transformsBytes: Boolean = true
 
     override suspend fun requiresWholeFile(context: WebGpuPageContext): Boolean =
-        UpscaleReaderBridge.isUpscaleActive(context.mangaId.takeIf { it > 0 })
+        UpscaleReaderBridge.isUpscaleActive(context.mangaId.takeIf { it > 0 }, context.chapterId)
 
     override suspend fun transformBytes(context: WebGpuPageContext, bytes: ByteArray): ByteArray? =
         UpscaleReaderBridge.upscaleDisplayBytes(

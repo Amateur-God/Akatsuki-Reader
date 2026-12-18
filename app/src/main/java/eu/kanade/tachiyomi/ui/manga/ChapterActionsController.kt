@@ -52,6 +52,11 @@ internal class ChapterActionsController(
     private val onClearSelection: () -> Unit,
     private val onRefreshTrackers: suspend () -> Unit,
     private val onRefetchLocalChapters: suspend () -> Unit,
+    /**
+     * Called with the chapters whose download was just deleted, so the list drops their
+     * downloaded state now instead of waiting for a later cache notification.
+     */
+    private val onChaptersDeleted: (List<Chapter>) -> Unit = {},
 ) {
     /**
      * Mark the selected chapter list as read/unread.
@@ -160,6 +165,10 @@ internal class ChapterActionsController(
                         }
                         // KMK <--
                     }
+                    // KMK --> The files are gone; update the list now rather than waiting for
+                    // a cache notification that may only arrive on re-entry.
+                    onChaptersDeleted(chapters)
+                    // KMK <--
                 }
             } catch (e: Throwable) {
                 logcat(LogPriority.ERROR, e)

@@ -41,6 +41,12 @@ class UpscaleStatusHub {
          * page-by-page reading leaves it 0.
          */
         val totalPages: Int = 0,
+        /**
+         * Pages the run has finished so far. Counted by the producer rather than derived from
+         * [pages]: that map is capped for the HUD, so counting it froze the ring at
+         * `MAX_TRACKED_PAGES / totalPages` for any long chapter.
+         */
+        val processedPages: Int = 0,
     ) {
         val upscaledCount: Int get() = pages.values.count { it.state == PageState.DONE }
         val failedCount: Int get() = pages.values.count { it.state == PageState.FAILED }
@@ -51,11 +57,7 @@ class UpscaleStatusHub {
         val progressPercent: Int?
             get() {
                 if (totalPages <= 0) return null
-                val settled = pages.values.count {
-                    it.state == PageState.DONE || it.state == PageState.FAILED ||
-                        it.state == PageState.SKIPPED
-                }
-                return (settled * 100 / totalPages).coerceIn(0, 100)
+                return (processedPages * 100 / totalPages).coerceIn(0, 100)
             }
     }
 
@@ -130,6 +132,22 @@ class UpscaleStatusHub {
             current + (
                 key to chapter.copy(
                     totalPages = total.coerceAtLeast(0),
+                    // A new run's ring starts at zero; earlier pages stay in `pages` for the HUD.
+                    processedPages = if (total > 0) 0 else chapter.processedPages,
+                    lastUpdated = now(),
+                )
+                )
+        }
+    }
+
+    /** Advances the current run's determinate progress ring. */
+    fun markProgress(mangaId: Long, chapterId: Long, processed: Int) {
+        _chapters.update { current ->
+            val key = mangaId to chapterId
+            val chapter = current[key] ?: ChapterStatus(mangaId, chapterId)
+            current + (
+                key to chapter.copy(
+                    processedPages = processed.coerceAtLeast(0),
                     lastUpdated = now(),
                 )
                 )

@@ -954,6 +954,10 @@ class ReaderViewModel(
             val mangaId = selectedChapter.chapter.manga_id ?: return@runCatching
             if (mangaId <= 0L) return@runCatching
             val chapterId = selectedChapter.chapter.id ?: return@runCatching
+            // A chapter already upscaled at download time must not warm the upscale cache:
+            // the display path leaves its pages alone, so the prefetch would be inference
+            // work nobody can serve.
+            if (!upscale.app.UpscaleReaderBridge.isUpscaleActive(mangaId, chapterId)) return@runCatching
             val controller = mihon.app.di.globalAppGraph.upscaleController
             val providers = buildMap<Int, suspend () -> ByteArray?> {
                 pages.filter { it.index > page.index }.forEach { aheadPage ->

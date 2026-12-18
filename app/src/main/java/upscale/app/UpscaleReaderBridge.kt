@@ -17,12 +17,21 @@ import tachiyomi.core.common.util.system.ImageUtil
 object UpscaleReaderBridge {
 
     /**
-     * Whether [mangaId] would actually be upscaled. Cheap config reads plus one memoized
-     * category lookup — no byte inspection, no session setup — so the reader can use it to
-     * skip capturing a page's encoded bytes when upscaling cannot apply.
+     * Whether [mangaId] would actually be upscaled, for [chapterId] when it is known. Cheap
+     * config reads plus one memoized category lookup — no byte inspection, no session setup — so
+     * the reader can use it to skip capturing a page's encoded bytes when upscaling cannot apply.
+     *
+     * A chapter already upscaled at download time answers false: every display path leaves its
+     * pages alone, so the reader must not take the whole-file/upscale route for it.
      */
-    suspend fun isUpscaleActive(mangaId: Long?): Boolean {
+    suspend fun isUpscaleActive(mangaId: Long?, chapterId: Long = 0L): Boolean {
         if (mangaId == null || mangaId <= 0) return false
+        val alreadyUpscaled = try {
+            chapterId > 0 && globalAppGraph.upscalePreferences.isDownloadUpscaled(chapterId)
+        } catch (_: Exception) {
+            false
+        }
+        if (alreadyUpscaled) return false
         val controller = try {
             globalAppGraph.upscaleController
         } catch (_: Exception) {

@@ -390,6 +390,38 @@ class MangaViewModel(
                 fetchChapters = true,
             )
         },
+        onChaptersDeleted = { deleted ->
+            // KMK --> The delete is done, but the chapter list is only rebuilt on a later
+            // download-cache notification. Reflect the result immediately.
+            updateSuccessState { state ->
+                val deletedIds = deleted.mapTo(HashSet()) { it.id }
+                val stillDownloaded = deleted.filter { chapter ->
+                    val manga = state.mergedData?.manga?.get(chapter.mangaId) ?: state.manga
+                    downloadManager.isChapterDownloaded(
+                        chapter.name,
+                        chapter.scanlator,
+                        chapter.url,
+                        manga.ogTitle,
+                        manga.source,
+                    )
+                }.mapTo(HashSet()) { it.id }
+                val gone = deletedIds - stillDownloaded
+                if (gone.isEmpty()) {
+                    state
+                } else {
+                    state.copy(
+                        chapters = state.chapters.map { item ->
+                            if (item.id in gone && item.downloadState == Download.State.DOWNLOADED) {
+                                item.copy(downloadState = Download.State.NOT_DOWNLOADED)
+                            } else {
+                                item
+                            }
+                        },
+                    )
+                }
+            }
+            // KMK <--
+        },
     )
 
     private val scanlatorControls = MangaScanlatorController(

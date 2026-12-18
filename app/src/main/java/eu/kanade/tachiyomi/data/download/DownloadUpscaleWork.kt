@@ -398,7 +398,12 @@ class DownloadUpscaleWork(
         }
         var anythingUpscaled = resume.anythingUpscaled
         val resumed = entries.map { it.name }.filterTo(mutableSetOf()) { it in resume.resumed }
-        status.markTotal(mangaId, chapterId, imageEntries.count { it.name !in resumed })
+        // Whole-chapter ring: a resumed run continues from the pages an earlier one wrote
+        // instead of restarting the count it shows.
+        val resumedImageCount = imageEntries.count { it.name in resumed }
+        status.markTotal(mangaId, chapterId, imageEntries.size)
+        status.markProgress(mangaId, chapterId, resumedImageCount)
+        var processedThisRun = 0
 
         // Measurement pass: header-only bounds and byte count per image, plus one page's bytes
         // so the controller can resolve the native scale the batch caps derive from.
@@ -456,6 +461,8 @@ class DownloadUpscaleWork(
             val original = bytesByPage.remove(page) ?: bytes
             val output = outputsByPage.remove(page)
             if (!write(entry.name, output ?: original)) return null
+            // Reported by the producer, so the ring keeps moving past the HUD's page cap.
+            status.markProgress(mangaId, chapterId, resumedImageCount + ++processedThisRun)
             if (output != null) {
                 upscaledPages++
                 if (!anythingUpscaled) {

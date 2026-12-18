@@ -42,3 +42,6 @@ files moved. See .github/scripts/release_notes.py.
 - A custom OCR model URL now actually replaces the OCR model. The optional multilingual OCR model used to outrank it by file name, so the custom model downloaded and was then never used.
 - Download-time upscaling no longer stops for good at its last step. The original copy kept beside an upscaled chapter could not be deleted, which doubled its storage and made every later upscale of that chapter fail to swap in its result; the copy is now removed, and a swap that cannot complete is retried instead of being reported as finished.
 - Deleting an upscaled download now actually frees it: the background upscale is stopped first and its scratch files are removed with the chapter, so the folder and its storage go away and a later re-download starts fresh.
+- The upscale progress ring no longer stalls halfway through a long chapter. It is advanced by the pages the run actually handled instead of by the capped per-page HUD list, and a resumed run continues from where it stopped.
+- Reading a chapter that was already upscaled when it was downloaded no longer runs the upscaler again - neither for the page itself nor for the background prefetch that warms pages ahead.
+- Deleting a download now clears its downloaded state in the chapter list immediately, instead of only after leaving the entry and opening it again.

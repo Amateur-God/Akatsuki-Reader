@@ -320,6 +320,12 @@ class DownloadManager(
         if (mangaDir?.listFiles()?.isEmpty() == true) {
             deleteManga(manga, source, removeQueued = false)
         }
+
+        // KMK --> The tree changed behind the index (the upscale also rewrote it), so re-read it
+        // instead of trusting incremental removals: the next snapshot is what clears the entry's
+        // download state in the UI.
+        cache.invalidateCache()
+        // KMK <--
     }
 
     /**
@@ -380,6 +386,10 @@ class DownloadManager(
                 sourceDir.delete()
                 cache.removeSource(source)
             }
+
+            // KMK --> See deleteChapters: the on-disk tree is the truth after a delete.
+            cache.invalidateCache()
+            // KMK <--
         }
 
     private suspend fun findProtectedChapterLocations(

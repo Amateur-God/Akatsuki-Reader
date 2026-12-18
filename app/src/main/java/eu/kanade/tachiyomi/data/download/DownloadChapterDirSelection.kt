@@ -1,5 +1,7 @@
 package eu.kanade.tachiyomi.data.download
 
+import upscale.batch.DownloadScratch
+
 /**
  * Chapter directories from [selected] that are not also referenced by another manga.
  * [protectedLocations] contains physical locations owned or used by other entries; matching is by
@@ -32,4 +34,18 @@ fun chapterCacheNamesToForget(
         }
     }
     return toRemove.toList()
+}
+
+/**
+ * Cache names to forget after [deletedDirNames] were removed from disk: the chapter spellings
+ * from [chapterCacheNamesToForget] plus the upscale siblings that can be indexed under their own
+ * names. A backup (`_upscale_old`) does not carry the incomplete suffix the scan ignores, so
+ * without this a deleted chapter's leftover backup keeps reading as downloaded.
+ */
+fun cacheNamesToForgetAfterDelete(
+    deletedDirNames: List<String>,
+    validNamesByChapter: List<List<String>>,
+): List<String> {
+    val chapterNames = chapterCacheNamesToForget(deletedDirNames, validNamesByChapter)
+    return (chapterNames + DownloadScratch.artifactNames(chapterNames)).distinct()
 }

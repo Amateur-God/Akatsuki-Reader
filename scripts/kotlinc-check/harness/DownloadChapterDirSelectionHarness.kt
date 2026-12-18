@@ -1,3 +1,4 @@
+import eu.kanade.tachiyomi.data.download.cacheNamesToForgetAfterDelete
 import eu.kanade.tachiyomi.data.download.chapterCacheNamesToForget
 import eu.kanade.tachiyomi.data.download.chapterDirsToDelete
 
@@ -59,5 +60,28 @@ fun main() {
             validNamesByChapter = listOf(listOf("A", "A.cbz")),
         ) == listOf("A", "A.cbz"),
         "the same chapter deleted under two spellings is returned once",
+    )
+    check(
+        cacheNamesToForgetAfterDelete(
+            deletedDirNames = listOf("Chapter 1.cbz"),
+            validNamesByChapter = listOf(listOf("Chapter 1", "Chapter 1.cbz")),
+        ) == listOf(
+            "Chapter 1",
+            "Chapter 1.cbz",
+            "Chapter 1_upscale_tmp",
+            "Chapter 1_upscale_cbz_tmp",
+            "Chapter 1_upscale_old",
+            "Chapter 1.cbz_upscale_tmp",
+            "Chapter 1.cbz_upscale_cbz_tmp",
+            "Chapter 1.cbz_upscale_old",
+        ),
+        "a deleted chapter forgets its upscale siblings too, so no phantom chapter stays indexed",
+    )
+    check(
+        cacheNamesToForgetAfterDelete(
+            deletedDirNames = emptyList(),
+            validNamesByChapter = listOf(listOf("Chapter 1")),
+        ).isEmpty(),
+        "a no-op delete forgets nothing",
     )
 }

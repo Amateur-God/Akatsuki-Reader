@@ -45,6 +45,7 @@ import tachiyomi.domain.download.service.DownloadPreferences
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.domain.storage.service.StorageManager
+import upscale.batch.DownloadScratch
 import java.io.File
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.seconds
@@ -516,6 +517,8 @@ class DownloadCache(
                                     when {
                                         // Ignore incomplete downloads
                                         it.name?.endsWith(Downloader.TMP_DIR_SUFFIX) == true -> null
+                                        // Ignore upscale scratch/backups: siblings, not chapters
+                                        DownloadScratch.isArtifactName(it.name.orEmpty()) -> null
                                         // Folder of images
                                         it.isDirectory -> it.name
                                         // CBZ files

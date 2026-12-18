@@ -183,6 +183,15 @@ fun main() {
     )
     check("a part file is identified by its suffix", DownloadScratch.isIncompleteName("002.webp.part"))
     check("a finished page is not", !DownloadScratch.isIncompleteName("002.webp"))
+    check(
+        "every scratch sibling is recognized as an artifact",
+        listOf("Ch.1_upscale_tmp", "Ch.1_upscale_cbz_tmp", "Ch.1_upscale_old")
+            .all { DownloadScratch.isArtifactName(it) },
+    )
+    check(
+        "chapter content is not an artifact",
+        listOf("Ch.1", "Ch.1.cbz").none { DownloadScratch.isArtifactName(it) },
+    )
 
     // ---- scratch artifacts: every spelling of a chapter owns the same three siblings ----
     val artifacts = DownloadScratch.artifactNames(listOf("Ch.1", "Ch.1.cbz"))

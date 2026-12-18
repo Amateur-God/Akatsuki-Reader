@@ -343,6 +343,7 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
     fi
     if [ "$NAME" = "DownloadChapterDirSelectionHarness" ]; then
         SOURCES+=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/data/download/DownloadChapterDirSelection.kt")
+        SOURCES+=("$REPO_ROOT/upscale/src/main/kotlin/upscale/batch/DownloadScratch.kt")
     fi
     if [ "$NAME" = "NovelTouchDispatchHarness" ]; then
         SOURCES+=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/novel/NovelTouchDispatch.kt")

@@ -35,6 +35,13 @@ object DownloadScratch {
     fun isIncompleteName(name: String): Boolean = name.endsWith(PART_SUFFIX)
 
     /**
+     * Whether [name] is one of the siblings an upscale keeps beside a chapter rather than
+     * chapter content itself. The download index must never count one as a downloaded chapter.
+     */
+    fun isArtifactName(name: String): Boolean =
+        name.endsWith(TMP_SUFFIX) || name.endsWith(CBZ_TMP_SUFFIX) || name.endsWith(BACKUP_SUFFIX)
+
+    /**
      * Every artifact that can exist for any spelling of a chapter's directory name
      * (a loose-page folder, a CBZ and the legacy name variants all share one set).
      */

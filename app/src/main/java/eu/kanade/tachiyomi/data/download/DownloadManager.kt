@@ -320,12 +320,6 @@ class DownloadManager(
         if (mangaDir?.listFiles()?.isEmpty() == true) {
             deleteManga(manga, source, removeQueued = false)
         }
-
-        // KMK --> The tree changed behind the index (the upscale also rewrote it), so re-read it
-        // instead of trusting incremental removals: the next snapshot is what clears the entry's
-        // download state in the UI.
-        cache.invalidateCache()
-        // KMK <--
     }
 
     /**
@@ -386,10 +380,6 @@ class DownloadManager(
                 sourceDir.delete()
                 cache.removeSource(source)
             }
-
-            // KMK --> See deleteChapters: the on-disk tree is the truth after a delete.
-            cache.invalidateCache()
-            // KMK <--
         }
 
     private suspend fun findProtectedChapterLocations(
@@ -453,12 +443,16 @@ class DownloadManager(
         chapters: List<Chapter>,
     ) {
         if (deletedDirs.isEmpty()) return
-        val toRemove = chapterCacheNamesToForget(
+        // KMK --> A full cache invalidation here re-scanned every download on each delete, and the
+        // reader deletes chapters as entries are read and left. Forget exactly what was deleted
+        // (chapter spellings and their upscale siblings) and let the cache notify its consumers.
+        val toRemove = cacheNamesToForgetAfterDelete(
             deletedDirNames = deletedDirs.mapNotNull { it.name },
             validNamesByChapter = chapters.map {
                 provider.getValidChapterDirNames(it.name, it.scanlator, it.url)
             },
         )
+        // KMK <--
         if (toRemove.isNotEmpty()) {
             cache.removeChapterDirNamesByIdName(sourceId, mangaDirName, toRemove)
         }

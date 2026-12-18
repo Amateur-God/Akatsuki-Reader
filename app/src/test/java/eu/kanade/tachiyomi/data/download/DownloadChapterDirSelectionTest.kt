@@ -83,4 +83,29 @@ class DownloadChapterDirSelectionTest {
             validNamesByChapter = listOf(listOf("A", "A.cbz")),
         ) shouldBe listOf("A", "A.cbz")
     }
+
+    @Test
+    fun `a deleted chapter also forgets its upscale siblings`() {
+        cacheNamesToForgetAfterDelete(
+            deletedDirNames = listOf("Chapter 1.cbz"),
+            validNamesByChapter = listOf(listOf("Chapter 1", "Chapter 1.cbz")),
+        ) shouldBe listOf(
+            "Chapter 1",
+            "Chapter 1.cbz",
+            "Chapter 1_upscale_tmp",
+            "Chapter 1_upscale_cbz_tmp",
+            "Chapter 1_upscale_old",
+            "Chapter 1.cbz_upscale_tmp",
+            "Chapter 1.cbz_upscale_cbz_tmp",
+            "Chapter 1.cbz_upscale_old",
+        )
+    }
+
+    @Test
+    fun `nothing deleted forgets nothing, artifacts included`() {
+        cacheNamesToForgetAfterDelete(
+            deletedDirNames = emptyList(),
+            validNamesByChapter = listOf(listOf("Chapter 1", "Chapter 1.cbz")),
+        ) shouldBe emptyList()
+    }
 }

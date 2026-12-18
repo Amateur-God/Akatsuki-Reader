@@ -218,6 +218,12 @@ internal class ChapterDownloadsController(
             ChapterDownloadAction.DELETE -> {
                 onDeleteChapters(items.map { it.chapter })
             }
+            // KMK --> The ring belongs to one chapter, so only a single item can own it.
+            ChapterDownloadAction.CANCEL_UPSCALE -> {
+                val chapter = items.singleOrNull()?.chapter ?: return
+                downloadManager.cancelDownloadUpscale(chapter)
+            }
+            // KMK <--
         }
     }
 

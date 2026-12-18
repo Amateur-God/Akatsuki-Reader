@@ -148,6 +148,10 @@ or replace one another's `cf_clearance`, reopening the visible Cloudflare popup 
 - Global search gives each source request a 30-second deadline through `requestGlobalSearchPage`.
   A timed-out or broken extension becomes an error row instead of remaining `Loading` forever;
   successful sources still publish independently. `GlobalSearchRequestTest` pins the deadline.
+- A top-bar filter row must bound anything that fills its height. `VerticalDivider` fills its
+  max height, and Scaffold measures the top bar with a bounded height (since #190), so a bare
+  divider stretched the Global Search toolbar to the whole screen and hid every source row
+  (issue #193). Give it an explicit height, e.g. `FilterChipDefaults.Height`.
 - The Settings achievements catalogue splits cards into independent two-card `CustomPreference`
   rows. `PreferenceScreen`'s outer `LazyColumn` then composes only visible rows; never replace this
   with one `FlowRow` containing the whole catalogue, which also starts every off-screen animation.

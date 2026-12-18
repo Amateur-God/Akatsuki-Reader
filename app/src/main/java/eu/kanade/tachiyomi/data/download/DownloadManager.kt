@@ -256,6 +256,20 @@ class DownloadManager(
         return activeDownload
     }
 
+    // KMK -->
+    /**
+     * Stops the background upscale of a downloaded chapter and clears its progress ring.
+     *
+     * The scratch chapter is deliberately kept: it is fingerprinted against the source
+     * content, so re-enabling the upscale resumes the pages already done instead of
+     * repeating the inference.
+     */
+    fun cancelDownloadUpscale(chapter: Chapter) {
+        DownloadUpscaleWork.cancel(context, chapter.mangaId, chapter.id)
+        globalAppGraph.upscaleStatus.clearChapter(chapter.mangaId, chapter.id)
+    }
+    // KMK <--
+
     /**
      * Deletes the directories of a list of downloaded chapters.
      *

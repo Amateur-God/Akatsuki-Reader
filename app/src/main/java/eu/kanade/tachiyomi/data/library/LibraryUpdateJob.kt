@@ -444,6 +444,9 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         val newUpdates = CopyOnWriteArrayList<Pair<Manga, Array<Chapter>>>()
         val failedUpdates = CopyOnWriteArrayList<Pair<Manga, String?>>()
         val hasDownloads = AtomicBoolean(false)
+        // KMK --> Per-source totals for the report at the end of the run (issue #181).
+        val timings = UpdateTimings()
+        // KMK <--
 
         val fetchWindow = fetchInterval.getWindow(ZonedDateTime.now())
 
@@ -479,8 +482,22 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                     manga,
                 ) {
                     try {
-                        val newChapters = updateManga(manga, fetchWindow)
-                            .sortedByDescending { it.sourceOrder }
+                        // KMK --> Timed so a long update can be attributed per source (#181).
+                        val updateStartedAt = System.nanoTime()
+                        val newChapters = try {
+                            updateManga(manga, fetchWindow)
+                                .sortedByDescending { it.sourceOrder }
+                        } finally {
+                            val elapsedMs = (System.nanoTime() - updateStartedAt) / 1_000_000
+                            timings.record(manga.source, elapsedMs)
+                            if (elapsedMs >= SLOW_ENTRY_THRESHOLD_MS) {
+                                logcat {
+                                    "Library update: ${manga.title} took ${elapsedMs}ms " +
+                                        "(source ${manga.source})"
+                                }
+                            }
+                        }
+                        // KMK <--
 
                         if (newChapters.isNotEmpty()) {
                             val chaptersToDownload = filterChaptersForDownload.await(manga, newChapters)
@@ -552,6 +569,17 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         }
 
         notifier.cancelProgressNotification()
+
+        // KMK --> Per-source timing so a multi-hour update can be attributed from logcat (#181).
+        if (!timings.isEmpty()) {
+            val report = timings.report().joinToString(separator = "; ") { timing ->
+                val name = sourceManager.getOrStub(timing.sourceId).name
+                "$name: ${timing.entries} entries, ${timing.totalMs}ms total, " +
+                    "${timing.slowestMs}ms slowest"
+            }
+            logcat { "Library update timings: $report" }
+        }
+        // KMK <--
 
         if (newUpdates.isNotEmpty()) {
             notifier.showUpdateNotifications(newUpdates)
@@ -699,6 +727,10 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         // catch block in the update loop. 401 = the source wants authentication, 404 =
         // the entry vanished from the source; both are things only the user can resolve.
         private val RECORDED_HTTP_ERROR_CODES = setOf(401, 404)
+
+        // An entry slower than this is named individually in logcat, so a slow source is
+        // visible while the update is still running, not only in the final report (#181).
+        private const val SLOW_ENTRY_THRESHOLD_MS = 30_000L
         // KMK <--
 
         private const val ERROR_LOG_HELP_URL = "https://komikku-app.github.io/docs/guides/troubleshooting/"

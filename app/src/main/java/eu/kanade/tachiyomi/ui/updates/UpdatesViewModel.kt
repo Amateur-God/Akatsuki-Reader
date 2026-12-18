@@ -270,6 +270,9 @@ class UpdatesViewModel(
                 ChapterDownloadAction.DELETE -> {
                     deleteChapters(items)
                 }
+                // KMK --> The background-upscale ring is only shown in the manga chapter list.
+                ChapterDownloadAction.CANCEL_UPSCALE -> Unit
+                // KMK <--
             }
             toggleAllSelection(false)
         }

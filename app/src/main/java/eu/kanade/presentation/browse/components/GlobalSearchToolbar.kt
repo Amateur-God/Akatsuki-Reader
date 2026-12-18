@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -141,7 +142,10 @@ fun GlobalSearchToolbar(
                     },
                 )
 
-                VerticalDivider()
+                // The toolbar is measured with a bounded height (Scaffold's top bar slot),
+                // and VerticalDivider fills its max height: without an explicit height it
+                // stretched the whole toolbar to the screen and left the results no room.
+                VerticalDivider(modifier = Modifier.height(FilterChipDefaults.Height))
 
                 // KMK -->
                 if (sourceCategories.isNotEmpty()) {

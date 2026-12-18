@@ -36,6 +36,7 @@ import eu.kanade.presentation.components.DropdownMenu
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.download.model.Download
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.kmk.KMR
 import tachiyomi.presentation.core.components.material.IconButtonTokens
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.secondaryItemAlpha
@@ -45,6 +46,10 @@ enum class ChapterDownloadAction {
     START_NOW,
     CANCEL,
     DELETE,
+
+    // KMK --> Cancels the background upscale of an already downloaded chapter.
+    CANCEL_UPSCALE,
+    // KMK <--
 }
 
 @Composable
@@ -62,7 +67,12 @@ fun ChapterDownloadIndicator(
     // upward arrow in the same progress ring the download itself uses.
     val upscaleProgress = upscaleProgressProvider?.invoke()
     if (upscaleProgress != null && downloadStateProvider() == Download.State.DOWNLOADED) {
-        UpscalingIndicator(progress = upscaleProgress, modifier = modifier)
+        UpscalingIndicator(
+            enabled = enabled,
+            progress = upscaleProgress,
+            onCancel = { onClick(ChapterDownloadAction.CANCEL_UPSCALE) },
+            modifier = modifier,
+        )
         return
     }
     // KMK <--
@@ -199,14 +209,27 @@ private fun DownloadingIndicator(
 }
 
 // KMK -->
-/** The download progress ring with an upward arrow: a background upscale is running. */
+/**
+ * The download progress ring with an upward arrow: a background upscale is running.
+ * Tapping it offers to cancel that chapter's upscale, mirroring the download ring.
+ */
 @Composable
 private fun UpscalingIndicator(
+    enabled: Boolean,
     progress: Int,
+    onCancel: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var isMenuExpanded by remember { mutableStateOf(false) }
     Box(
-        modifier = modifier.size(IconButtonTokens.StateLayerSize),
+        modifier = modifier
+            .size(IconButtonTokens.StateLayerSize)
+            .commonClickable(
+                enabled = enabled,
+                hapticFeedback = LocalHapticFeedback.current,
+                onLongClick = { isMenuExpanded = true },
+                onClick = { isMenuExpanded = true },
+            ),
         contentAlignment = Alignment.Center,
     ) {
         val animatedProgress by animateFloatAsState(
@@ -225,6 +248,15 @@ private fun UpscalingIndicator(
             strokeCap = StrokeCap.Butt,
             gapSize = 0.dp,
         )
+        DropdownMenu(expanded = isMenuExpanded, onDismissRequest = { isMenuExpanded = false }) {
+            DropdownMenuItem(
+                text = { Text(text = stringResource(KMR.strings.upscale_cancel)) },
+                onClick = {
+                    onCancel()
+                    isMenuExpanded = false
+                },
+            )
+        }
         Icon(
             imageVector = Icons.Outlined.ArrowUpward,
             contentDescription = null,

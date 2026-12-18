@@ -235,6 +235,8 @@ class ReaderViewModel(
             }
             ChapterDownloadAction.CANCEL -> cancelDownload(chapter.id)
             ChapterDownloadAction.DELETE -> deleteChapter(chapter)
+            // The background-upscale ring is only shown in the manga chapter list.
+            ChapterDownloadAction.CANCEL_UPSCALE -> Unit
         }
     }
 

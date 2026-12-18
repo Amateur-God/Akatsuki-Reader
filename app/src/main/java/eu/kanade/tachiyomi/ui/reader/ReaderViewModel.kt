@@ -62,6 +62,7 @@ import eu.kanade.tachiyomi.ui.reader.viewer.Viewer
 import eu.kanade.tachiyomi.ui.reader.viewer.novel.NovelHighlights
 import eu.kanade.tachiyomi.util.chapter.filterDownloaded
 import eu.kanade.tachiyomi.util.chapter.removeDuplicates
+import exh.log.xLogW
 import exh.metadata.metadata.RaisedSearchMetadata
 import exh.source.getMainSource
 import exh.source.isEhBasedManga
@@ -950,33 +951,42 @@ class ReaderViewModel(
         // KMK -->
         // Prefetch-warm the upscaling cache for the pages ahead. The scheduler dedups and
         // memory-gates; providers only materialize bytes when the prefetch actually runs.
-        runCatching {
-            val mangaId = selectedChapter.chapter.manga_id ?: return@runCatching
-            if (mangaId <= 0L) return@runCatching
-            val chapterId = selectedChapter.chapter.id ?: return@runCatching
-            // A chapter already upscaled at download time must not warm the upscale cache:
-            // the display path leaves its pages alone, so the prefetch would be inference
-            // work nobody can serve.
-            if (!upscale.app.UpscaleReaderBridge.isUpscaleActive(mangaId, chapterId)) return@runCatching
-            val controller = mihon.app.di.globalAppGraph.upscaleController
-            val providers = buildMap<Int, suspend () -> ByteArray?> {
-                pages.filter { it.index > page.index }.forEach { aheadPage ->
-                    val streamFn = aheadPage.stream ?: return@forEach
-                    put(aheadPage.index) {
-                        streamFn().use { input ->
-                            val out = java.io.ByteArrayOutputStream()
-                            input.copyTo(out, 64 * 1024)
-                            out.toByteArray()
+        // isUpscaleActive is suspend, so this runs off the main thread; runCatching cannot
+        // wrap it (its block is not a suspend lambda).
+        viewModelScope.launchIO {
+            try {
+                val mangaId = selectedChapter.chapter.manga_id ?: return@launchIO
+                if (mangaId <= 0L) return@launchIO
+                val chapterId = selectedChapter.chapter.id ?: return@launchIO
+                // A chapter already upscaled at download time must not warm the upscale cache:
+                // the display path leaves its pages alone, so the prefetch would be inference
+                // work nobody can serve.
+                if (!upscale.app.UpscaleReaderBridge.isUpscaleActive(mangaId, chapterId)) return@launchIO
+                val controller = mihon.app.di.globalAppGraph.upscaleController
+                val providers = buildMap<Int, suspend () -> ByteArray?> {
+                    pages.filter { it.index > page.index }.forEach { aheadPage ->
+                        val streamFn = aheadPage.stream ?: return@forEach
+                        put(aheadPage.index) {
+                            streamFn().use { input ->
+                                val out = java.io.ByteArrayOutputStream()
+                                input.copyTo(out, 64 * 1024)
+                                out.toByteArray()
+                            }
                         }
                     }
                 }
+                controller.prefetch(
+                    mangaId = mangaId,
+                    chapterId = chapterId,
+                    pageIndex = page.index,
+                    providers = providers,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Prefetch is best-effort; a failure must never disturb reading.
+                xLogW("Upscale prefetch failed", e)
             }
-            controller.prefetch(
-                mangaId = mangaId,
-                chapterId = chapterId,
-                pageIndex = page.index,
-                providers = providers,
-            )
         }
         // KMK <--
 

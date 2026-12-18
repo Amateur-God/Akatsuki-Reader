@@ -2,6 +2,7 @@ import upscale.batch.BatchCaps
 import upscale.batch.BatchGeometry
 import upscale.batch.BatchPlanner
 import upscale.batch.DownloadResume
+import upscale.batch.DownloadScratch
 import upscale.batch.PageBatch
 import upscale.batch.PageGeometry
 
@@ -174,5 +175,89 @@ fun main() {
     val crlf = DownloadResume.decide("$fingerprint\r\n1\r\n", fingerprint, emptySet())
     check("a CRLF marker still reads its flag", crlf.anythingUpscaled)
 
+    // A half-written page must never be resumed as if it were a finished one.
+    check(
+        "only complete scratch names are resumable",
+        DownloadResume.completedNames(setOf("001.webp", "002.webp.part", ".upscale-resume")) ==
+            setOf("001.webp", ".upscale-resume"),
+    )
+    check("a part file is identified by its suffix", DownloadScratch.isIncompleteName("002.webp.part"))
+    check("a finished page is not", !DownloadScratch.isIncompleteName("002.webp"))
+
+    // ---- scratch artifacts: every spelling of a chapter owns the same three siblings ----
+    val artifacts = DownloadScratch.artifactNames(listOf("Ch.1", "Ch.1.cbz"))
+    check(
+        "every scratch artifact of every chapter spelling is enumerated",
+        artifacts.containsAll(
+            listOf(
+                "Ch.1_upscale_tmp",
+                "Ch.1_upscale_cbz_tmp",
+                "Ch.1_upscale_old",
+                "Ch.1.cbz_upscale_tmp",
+                "Ch.1.cbz_upscale_cbz_tmp",
+                "Ch.1.cbz_upscale_old",
+            ),
+        ),
+    )
+    check("the chapter itself is never an artifact", "Ch.1" !in artifacts && "Ch.1.cbz" !in artifacts)
+    check(
+        "blank names are ignored and duplicates collapse",
+        DownloadScratch.artifactNames(listOf("", "Ch.1", "Ch.1")).size == 3,
+    )
+
+    // The provider refuses a non-empty directory in one call (the SAF behaviour behind the
+    // stuck upscale), so deletion has to walk the tree instead of trusting a single delete().
+    val root = FakeNode("chapter", isDirectory = true)
+    val pageA = FakeNode("001.webp").also { root.add(it) }
+    val pageB = FakeNode("002.webp").also { root.add(it) }
+    val nested = FakeNode("nested", isDirectory = true).also { root.add(it) }
+    FakeNode("003.webp").also { nested.add(it) }
+    check(
+        "a tree with content is deleted depth-first",
+        DownloadScratch.deleteTree(root, { it.children.toList() }, { it.isDirectory }, { it.deleteOne() }),
+    )
+    check("the tree is empty afterwards", root.children.isEmpty() && nested.children.isEmpty())
+    check("the leaves are gone", pageA.parent == null && pageB.parent == null)
+
+    val loneFile = FakeNode("page.webp")
+    check(
+        "a single file deletes in one call",
+        DownloadScratch.deleteTree(loneFile, { it.children.toList() }, { it.isDirectory }, { it.deleteOne() }),
+    )
+    val absent = FakeNode("absent")
+    var attempts = 0
+    check(
+        "an already absent node reports failure without touching anything else",
+        !DownloadScratch.deleteTree(absent, { it.children.toList() }, { it.isDirectory }) {
+            attempts++
+            false
+        } && attempts == 1,
+    )
+
     println("UpscaleBatchPlannerHarness: $passed assertions passed")
+}
+
+/**
+ * Minimal stand-in for a provider-backed file: a non-empty directory cannot be deleted in one
+ * call, exactly like the SAF document tree the downloads live on.
+ */
+private class FakeNode(
+    val name: String,
+    val isDirectory: Boolean = false,
+    val children: MutableList<FakeNode> = mutableListOf(),
+) {
+    var parent: FakeNode? = null
+
+    fun add(child: FakeNode) {
+        children += child
+        child.parent = this
+    }
+
+    fun deleteOne(): Boolean {
+        if (isDirectory && children.isNotEmpty()) return false
+        parent?.children?.remove(this)
+        parent = null
+        children.clear()
+        return true
+    }
 }

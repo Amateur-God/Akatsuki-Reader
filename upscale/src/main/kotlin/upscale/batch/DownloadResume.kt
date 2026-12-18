@@ -52,4 +52,11 @@ object DownloadResume {
     /** The marker's on-disk form: fingerprint, then whether anything was upscaled. */
     fun marker(fingerprint: String, anythingUpscaled: Boolean): String =
         "$fingerprint\n${if (anythingUpscaled) 1 else 0}\n"
+
+    /**
+     * The scratch names a resume may trust: everything except a page a stopped run left
+     * half-written (`.part`). Those are discarded and rewritten, never resumed.
+     */
+    fun completedNames(names: Collection<String>): Set<String> =
+        names.filterTo(mutableSetOf()) { !DownloadScratch.isIncompleteName(it) }
 }

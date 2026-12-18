@@ -72,6 +72,12 @@ backends it drives.
   cache-key single-flight map: joining a reader's deferred let a reader cancellation abort the
   durable worker mid-chapter. Ordinary reader/prefetch sharing stays intact.
   `UpscaleDownloadCacheHarness` and `UpscaleControllerConcurrencyTest` pin all three boundaries.
+  The scratch chapter, staged archive and backup of the replaced chapter are siblings of the
+  chapter itself, so every delete or re-download path must remove them too
+  (`DownloadScratch.artifactNames`): left behind, they double the storage and make the next swap
+  fail forever. A backup directory can only be deleted by emptying it first - one provider call
+  refuses a non-empty directory - so always delete through `DownloadScratch.deleteTree`, and
+  restore a backup left by an interrupted swap instead of discarding it.
 - **Download batching keeps page identity.** `BatchPlanner` (pure) packs consecutive
   same-width pages under caps derived from the JNI's native limits (8192 per side, 16 MP on the
   NATIVE output, so a stitched source is at most 16 MP / nativeScale² and 8192 / nativeScale per

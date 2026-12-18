@@ -360,6 +360,7 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
             "$REPO_ROOT/upscale/src/main/kotlin/upscale/batch/BatchPlanner.kt"
             "$REPO_ROOT/upscale/src/main/kotlin/upscale/batch/BatchGeometry.kt"
             "$REPO_ROOT/upscale/src/main/kotlin/upscale/batch/DownloadResume.kt"
+            "$REPO_ROOT/upscale/src/main/kotlin/upscale/batch/DownloadScratch.kt"
         )
     fi
 

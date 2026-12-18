@@ -23,6 +23,7 @@ import tachiyomi.core.common.util.system.ImageUtil
 import upscale.UpscaleController
 import upscale.app.ReaderUpscaleGate
 import upscale.batch.DownloadResume
+import upscale.batch.DownloadScratch
 import upscale.batch.PageBatch
 import upscale.batch.PageGeometry
 import upscale.batch.UpscalePage
@@ -58,9 +59,6 @@ class DownloadUpscaleWork(
         private const val KEY_CHAPTER_ID = "chapterId"
         private const val MAX_ATTEMPTS = 3
 
-        /** Scratch-chapter bookkeeping: the chapter fingerprint and "any page upscaled". */
-        private const val RESUME_MARKER = ".upscale-resume"
-
         /** Queues the chapter's upscale, keeping one run per chapter. */
         fun enqueue(context: Context, mangaId: Long, chapterId: Long) {
             val request = OneTimeWorkRequestBuilder<DownloadUpscaleWork>()
@@ -79,6 +77,22 @@ class DownloadUpscaleWork(
         /** Drops every queued or running download upscale, for when the feature is turned off. */
         fun cancelAll(context: Context) {
             WorkManager.getInstance(context).cancelAllWorkByTag(TAG)
+        }
+
+        /**
+         * Removes the scratch chapter, the staged archive and the backup a cancelled or
+         * interrupted upscale leaves beside the chapter. Called wherever the chapter's download
+         * is deleted or replaced: those siblings are invisible to the rest of the app, so
+         * nothing else would ever remove them.
+         */
+        fun discardArtifacts(mangaDir: UniFile, chapterDirNames: Collection<String>) {
+            DownloadScratch.artifactNames(chapterDirNames).forEach { name ->
+                mangaDir.findFile(name)?.let { artifact ->
+                    if (!artifact.deleteTree()) {
+                        xLogE("DownloadUpscaleWork: failed to delete $name")
+                    }
+                }
+            }
         }
 
         private fun uniqueName(mangaId: Long, chapterId: Long) = "$TAG-$mangaId-$chapterId"
@@ -105,39 +119,64 @@ class DownloadUpscaleWork(
             val manga = graph.getManga.await(mangaId) ?: return Result.success()
             val chapter = graph.getChapter.await(chapterId) ?: return Result.success()
             val source = graph.sourceManager.getOrStub(manga.source)
+            val chapterNames = graph.downloadProvider.getValidChapterDirNames(
+                chapter.name,
+                chapter.scanlator,
+                chapter.url,
+            )
+            val mangaDir = graph.downloadProvider.findMangaDir(manga.ogTitle.ifBlank { manga.title }, source)
+            // A swap the OS killed between its two renames leaves the chapter under the backup
+            // name. Put it back first: otherwise the chapter reads as missing, the app can never
+            // delete its files, and the upscale below would discard the only copy.
+            val backupUnrestored = mangaDir?.let { restoreInterruptedSwap(it, chapterNames) } == true
+
             val chapterDir = graph.downloadProvider.findChapterDir(
                 chapter.name,
                 chapter.scanlator,
                 chapter.url,
                 manga.ogTitle.ifBlank { manga.title },
                 source,
-            ) ?: return Result.success()
-            if (!chapterDir.exists()) return Result.success()
+            )
+            if (chapterDir == null || !chapterDir.exists()) {
+                // The download is gone, so its upscale is too: clean the scratch and backup a
+                // stopped run left behind instead of returning silently. A backup that could not
+                // be put back is the only copy left - keep it.
+                if (!backupUnrestored) mangaDir?.let { discardArtifacts(it, chapterNames) }
+                return Result.success()
+            }
 
-            val upscaledPages = withIOContext {
+            val result = withIOContext {
                 // Reading outranks this rewrite: it shares the same inference budget and this
                 // work replaces the chapter's files. Waits here for the first page, and again
                 // between pages and before the swap.
                 ReaderUpscaleGate.awaitNoReaders()
-                if (chapterDir.isDirectory) {
-                    upscaleDirectory(mangaId, chapterId, chapterDir, controller, status)
-                } else if (chapterDir.isFile) {
-                    upscaleArchive(mangaId, chapterId, chapterDir, controller, status)
-                } else {
-                    -1
+                when {
+                    chapterDir.isDirectory -> upscaleDirectory(mangaId, chapterId, chapterDir, controller, status)
+                    chapterDir.isFile -> upscaleArchive(mangaId, chapterId, chapterDir, controller, status)
+                    else -> UpscaleResult.Skipped
                 }
             }
-            if (upscaledPages > 0) {
-                preferences.markDownloadUpscaled(chapterId)
-                xLogD("DownloadUpscaleWork: done manga=$mangaId chapter=$chapterId pages=$upscaledPages")
-            } else {
-                // Nothing was actually upscaled (every page fell back or the swap did not
-                // happen), so the chapter must not be marked: the marker is what stops the
-                // reader from upscaling it at display time, and it would otherwise stay
-                // un-upscaled forever.
-                xLogD("DownloadUpscaleWork: nothing upscaled manga=$mangaId chapter=$chapterId")
+            return when (result) {
+                is UpscaleResult.Committed -> {
+                    preferences.markDownloadUpscaled(chapterId)
+                    xLogD("DownloadUpscaleWork: done manga=$mangaId chapter=$chapterId pages=${result.pages}")
+                    Result.success()
+                }
+                UpscaleResult.Retry -> {
+                    // The scratch chapter is complete but the swap did not happen (a leftover
+                    // backup, a busy provider). Returning success here is what stopped the
+                    // upscale for good; retrying keeps the scratch and finishes the swap.
+                    xLogD("DownloadUpscaleWork: swap did not complete, retrying manga=$mangaId chapter=$chapterId")
+                    if (runAttemptCount < MAX_ATTEMPTS) Result.retry() else Result.success()
+                }
+                UpscaleResult.Skipped -> {
+                    // Nothing was actually upscaled (every page fell back), so the chapter must
+                    // not be marked: the marker is what stops the reader from upscaling it at
+                    // display time, and it would otherwise stay un-upscaled forever.
+                    xLogD("DownloadUpscaleWork: nothing upscaled manga=$mangaId chapter=$chapterId")
+                    Result.success()
+                }
             }
-            return Result.success()
         } catch (error: Exception) {
             if (error is CancellationException) throw error
             xLogE("DownloadUpscaleWork failed manga=$mangaId chapter=$chapterId", error)
@@ -154,7 +193,6 @@ class DownloadUpscaleWork(
 
     /**
      * Upscales a loose-page chapter into a sibling directory and swaps it in when complete.
-     * Returns the number of upscaled pages when committed, -1 otherwise.
      */
     private suspend fun upscaleDirectory(
         mangaId: Long,
@@ -162,10 +200,10 @@ class DownloadUpscaleWork(
         chapterDir: UniFile,
         controller: UpscaleController,
         status: UpscaleStatusHub,
-    ): Int {
-        val parent = chapterDir.parentFile ?: return -1
+    ): UpscaleResult {
+        val parent = chapterDir.parentFile ?: return UpscaleResult.Skipped
         val dirName = chapterDir.name.orEmpty()
-        if (dirName.isEmpty()) return -1
+        if (dirName.isEmpty()) return UpscaleResult.Skipped
         val entries = chapterDir.listFiles().orEmpty()
             .filter { !it.isDirectory }
             .sortedWith { a, b ->
@@ -175,29 +213,37 @@ class DownloadUpscaleWork(
                 val name = file.name?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
                 ChapterEntry(name, file.length()) { file.openInputStream() }
             }
-        val tmp = scratchDirectory(parent, "${dirName}_upscale_tmp") ?: return -1
+        val tmp = scratchDirectory(parent, DownloadScratch.scratchName(dirName)) ?: return UpscaleResult.Skipped
         val pass = upscaleEntries(mangaId, chapterId, controller, status, chapterDir, tmp, entries) { name, bytes ->
-            val target = tmp.createFile(name) ?: return@upscaleEntries false
-            target.openOutputStream().use { it.write(bytes) }
-            true
+            writeEntry(tmp, name, bytes)
         }
         if (pass == null || !pass.anythingUpscaled) {
             // Nothing in the scratch chapter was upscaled: it would never be swapped in.
-            if (pass != null) tmp.delete()
-            return -1
+            if (pass != null) tmp.deleteTree()
+            return UpscaleResult.Skipped
         }
-        // The marker is bookkeeping, not chapter content.
-        tmp.findFile(RESUME_MARKER)?.delete()
         ReaderUpscaleGate.awaitNoReaders()
-        val committed = swapIntoPlace(parent, chapterDir, tmp)
-        return if (committed) pass.upscaledPages.coerceAtLeast(1) else -1
+        // The chapter can be deleted while this run is in the background; swapping afterwards
+        // would put it back over the deletion.
+        coroutineContext.ensureActive()
+        if (!chapterDir.exists()) {
+            tmp.deleteTree()
+            return UpscaleResult.Skipped
+        }
+        if (!swapIntoPlace(parent, chapterDir, tmp)) {
+            // The marker stays in the scratch, so the retry resumes instead of redoing pages.
+            return UpscaleResult.Retry
+        }
+        // The marker is bookkeeping, not chapter content; after the swap the scratch IS the
+        // chapter, so remove it there.
+        parent.findFile(dirName)?.findFile(DownloadScratch.RESUME_MARKER)?.delete()
+        return UpscaleResult.Committed(pass.upscaledPages.coerceAtLeast(1))
     }
 
     /**
      * Upscales every image entry of a CBZ chapter into a sibling scratch directory, then writes
      * the final archive from it and swaps it in. Entry names and order are preserved, and the
-     * archive keeps the download's encryption setting. Returns the number of upscaled pages when
-     * committed, -1 otherwise.
+     * archive keeps the download's encryption setting.
      */
     private suspend fun upscaleArchive(
         mangaId: Long,
@@ -205,13 +251,12 @@ class DownloadUpscaleWork(
         chapterDir: UniFile,
         controller: UpscaleController,
         status: UpscaleStatusHub,
-    ): Int {
-        val parent = chapterDir.parentFile ?: return -1
+    ): UpscaleResult {
+        val parent = chapterDir.parentFile ?: return UpscaleResult.Skipped
         val fileName = chapterDir.name.orEmpty()
-        if (fileName.isEmpty()) return -1
-        val tmp = scratchDirectory(parent, "${fileName}_upscale_tmp") ?: return -1
-        val archive = chapterDir.archiveReader(applicationContext) ?: return -1
-        var pass: UpscalePass? = null
+        if (fileName.isEmpty()) return UpscaleResult.Skipped
+        val tmp = scratchDirectory(parent, DownloadScratch.scratchName(fileName)) ?: return UpscaleResult.Skipped
+        val archive = chapterDir.archiveReader(applicationContext) ?: return UpscaleResult.Skipped
         archive.use { reader ->
             val entries = reader.useEntries { list -> list.toList() }
                 .filter { it.isFile }
@@ -223,22 +268,19 @@ class DownloadUpscaleWork(
                             ?: error("archive entry vanished: ${entry.name}")
                     }
                 }
-            pass = upscaleEntries(mangaId, chapterId, controller, status, chapterDir, tmp, entries) { name, bytes ->
-                val target = tmp.createFile(name) ?: return@upscaleEntries false
-                target.openOutputStream().use { it.write(bytes) }
-                true
+            val pass = upscaleEntries(mangaId, chapterId, controller, status, chapterDir, tmp, entries) { name, bytes ->
+                writeEntry(tmp, name, bytes)
             }
-            val finished = pass
-            if (finished == null || !finished.anythingUpscaled) {
-                if (finished != null) tmp.delete()
-                return -1
+            if (pass == null || !pass.anythingUpscaled) {
+                if (pass != null) tmp.deleteTree()
+                return UpscaleResult.Skipped
             }
 
             // The scratch chapter is plain loose pages, so the encrypted CBZ is written once,
             // at the end, in the original entry order.
-            val cbzName = "${fileName}_upscale_cbz_tmp"
-            parent.findFile(cbzName)?.delete()
-            val cbz = parent.createFile(cbzName) ?: return -1
+            val cbzName = DownloadScratch.cbzTmpName(fileName)
+            parent.findFile(cbzName)?.deleteTree()
+            val cbz = parent.createFile(cbzName) ?: return UpscaleResult.Skipped
             var committed = false
             try {
                 val encrypt = CbzCrypto.getPasswordProtectDlPref() && CbzCrypto.isPasswordSet()
@@ -249,13 +291,21 @@ class DownloadUpscaleWork(
                     }
                 }
                 ReaderUpscaleGate.awaitNoReaders()
+                coroutineContext.ensureActive()
+                if (!chapterDir.exists()) {
+                    tmp.deleteTree()
+                    return UpscaleResult.Skipped
+                }
                 committed = swapIntoPlace(parent, chapterDir, cbz)
-                return if (committed) finished.upscaledPages.coerceAtLeast(1) else -1
+                return if (committed) {
+                    UpscaleResult.Committed(pass.upscaledPages.coerceAtLeast(1))
+                } else {
+                    UpscaleResult.Retry
+                }
             } finally {
-                if (committed) tmp.delete() else cbz.delete()
+                if (committed) tmp.deleteTree() else cbz.delete()
             }
         }
-        return -1
     }
 
     /**
@@ -277,6 +327,18 @@ class DownloadUpscaleWork(
         /** Whether the scratch chapter holds any upscaled page, this run or an earlier one. */
         val anythingUpscaled: Boolean,
     )
+
+    /** What one chapter rewrite produced. */
+    private sealed interface UpscaleResult {
+        /** The rewritten chapter replaced the original; [pages] exist upscaled. */
+        data class Committed(val pages: Int) : UpscaleResult
+
+        /** Nothing was upscaled, and no scratch is left. */
+        data object Skipped : UpscaleResult
+
+        /** The scratch chapter is complete but the swap did not happen: keep it and retry. */
+        data object Retry : UpscaleResult
+    }
 
     /**
      * The chapter's scratch directory, resumed when present.
@@ -324,7 +386,11 @@ class DownloadUpscaleWork(
             entries = entries.map { it.name to it.byteCount },
             identity = identity,
         )
-        val written = tmp.listFiles().orEmpty().mapNotNull { it.name }.toSet()
+        // A page is written under a .part name and renamed only when complete, so a run the OS
+        // killed mid-write leaves a partial file that must be discarded, never resumed.
+        val existing = tmp.listFiles().orEmpty().toList()
+        existing.filter { DownloadScratch.isIncompleteName(it.name.orEmpty()) }.forEach { it.delete() }
+        val written = DownloadResume.completedNames(existing.mapNotNull { it.name })
         val resume = DownloadResume.decide(resumeMarker(tmp), fingerprint, written)
         if (resume.wipe) {
             tmp.listFiles()?.forEach { it.delete() }
@@ -403,14 +469,56 @@ class DownloadUpscaleWork(
     }
 
     private fun resumeMarker(tmp: UniFile): String? = runCatching {
-        tmp.findFile(RESUME_MARKER)?.openInputStream()?.use { it.readBytes().decodeToString() }
+        tmp.findFile(DownloadScratch.RESUME_MARKER)?.openInputStream()?.use { it.readBytes().decodeToString() }
     }.getOrNull()
 
     private fun writeResumeMarker(tmp: UniFile, content: String) {
         runCatching {
-            val file = tmp.findFile(RESUME_MARKER) ?: tmp.createFile(RESUME_MARKER) ?: return
+            val file = tmp.findFile(DownloadScratch.RESUME_MARKER)
+                ?: tmp.createFile(DownloadScratch.RESUME_MARKER) ?: return
             file.openOutputStream().use { it.write(content.toByteArray()) }
         }
+    }
+
+    /**
+     * Writes one chapter entry into the scratch chapter atomically: the bytes go to a `.part`
+     * name that is renamed only once complete. A run killed mid-write then leaves a file the
+     * resume pass discards instead of trusting a half-written page.
+     */
+    private fun writeEntry(destination: UniFile, name: String, bytes: ByteArray): Boolean {
+        val partName = name + DownloadScratch.PART_SUFFIX
+        destination.findFile(partName)?.delete()
+        val part = destination.createFile(partName) ?: return false
+        try {
+            part.openOutputStream().use { it.write(bytes) }
+        } catch (error: Exception) {
+            part.delete()
+            throw error
+        }
+        if (part.renameTo(name)) return true
+        part.delete()
+        return false
+    }
+
+    /**
+     * Puts back a chapter an interrupted swap left under its backup name.
+     *
+     * [swapIntoPlace] renames the chapter away before the replacement is renamed in, so a run
+     * killed between the two leaves the only copy under `_upscale_old`. Without this the chapter
+     * reads as missing and nothing in the app can reach its files again.
+     */
+    private fun restoreInterruptedSwap(mangaDir: UniFile, chapterNames: List<String>): Boolean {
+        for (name in chapterNames) {
+            val backup = mangaDir.findFile(DownloadScratch.backupName(name)) ?: continue
+            if (mangaDir.findFile(name) != null) continue
+            if (backup.renameTo(name)) {
+                xLogD("DownloadUpscaleWork: restored interrupted swap $name")
+            } else {
+                xLogE("DownloadUpscaleWork: could not restore interrupted swap $name")
+                return true
+            }
+        }
+        return false
     }
 
     /**
@@ -420,7 +528,7 @@ class DownloadUpscaleWork(
     private fun swapIntoPlace(parent: UniFile, original: UniFile, replacement: UniFile): Boolean {
         val name = original.name.orEmpty()
         if (name.isEmpty()) return false
-        val backupName = "${name}_upscale_old"
+        val backupName = DownloadScratch.backupName(name)
         // A run killed between the two renames leaves the backup behind. If the chapter is
         // missing, that backup IS the chapter: put it back instead of deleting it.
         val staleBackup = parent.findFile(backupName)
@@ -429,14 +537,25 @@ class DownloadUpscaleWork(
                 staleBackup.renameTo(name)
                 return false
             }
-            staleBackup.delete()
+            // One provider call cannot delete a directory with content, and leaving the backup
+            // makes the rename below fail forever - the upscale would never commit again.
+            if (!staleBackup.deleteTree()) {
+                xLogE("DownloadUpscaleWork: could not remove stale backup $backupName")
+                return false
+            }
         }
         if (!original.renameTo(backupName)) return false
         if (!replacement.renameTo(name)) {
             parent.findFile(backupName)?.renameTo(name)
             return false
         }
-        parent.findFile(backupName)?.delete()
+        parent.findFile(backupName)?.let { backup ->
+            if (!backup.deleteTree()) {
+                // The upscale is committed; only the old copy is left. It is removed by the next
+                // run or chapter delete, so the chapter itself must not be failed for it.
+                xLogE("DownloadUpscaleWork: could not remove backup $backupName after swap")
+            }
+        }
         return true
     }
 }

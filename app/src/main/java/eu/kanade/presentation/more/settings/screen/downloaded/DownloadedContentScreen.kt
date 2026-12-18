@@ -53,6 +53,8 @@ import eu.kanade.tachiyomi.data.cache.ChapterCacheInfo
 import eu.kanade.tachiyomi.data.cache.ChapterCacheRetention
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.download.DownloadProvider
+import eu.kanade.tachiyomi.data.download.DownloadUpscaleWork
+import eu.kanade.tachiyomi.data.download.deleteTree
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.util.storage.DiskUtil
 import eu.kanade.tachiyomi.util.system.toast
@@ -547,7 +549,11 @@ class DownloadedContentViewModel : StateViewModel<DownloadedContentViewModel.Sta
                 } else {
                     listOf(chapterDirName)
                 }
-                names.forEach { name -> mangaDir?.findFile(name)?.delete() }
+                names.forEach { name -> mangaDir?.findFile(name)?.deleteTree() }
+                // The upscale scratch and backup are siblings of the chapter, and the marker
+                // would suppress display-time upscaling of whatever is downloaded next.
+                mangaDir?.let { dir -> DownloadUpscaleWork.discardArtifacts(dir, names) }
+                chapter?.let { globalAppGraph.upscalePreferences.clearDownloadUpscaled(it.id) }
                 globalAppGraph.downloadCache.removeChapterDirNamesByIdName(
                     entry.sourceId,
                     entry.mangaDirName,
@@ -613,7 +619,7 @@ class DownloadedContentViewModel : StateViewModel<DownloadedContentViewModel.Sta
             return
         }
 
-        downloadProvider.findMangaDirByDirName(entry.mangaDirName, source)?.delete()
+        downloadProvider.findMangaDirByDirName(entry.mangaDirName, source)?.deleteTree()
         globalAppGraph.downloadCache.removeMangaDirByIdName(entry.sourceId, entry.mangaDirName)
 
         val sourceDir = downloadProvider.findSourceDir(source)

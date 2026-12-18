@@ -71,7 +71,7 @@ class DownloadBulkDelete(
                 if (manga != null) {
                     downloadManager.deleteManga(manga, source)
                 } else {
-                    downloadProvider.findMangaDirByDirName(dir.mangaDirName, source)?.delete()
+                    downloadProvider.findMangaDirByDirName(dir.mangaDirName, source)?.deleteTree()
                     downloadCache.removeMangaDirByIdName(dir.sourceId, dir.mangaDirName)
 
                     val sourceDir = downloadProvider.findSourceDir(source)

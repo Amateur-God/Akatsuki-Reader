@@ -293,6 +293,12 @@ class DownloadManager(
 
         removeFromDownloadQueue(filteredChapters)
 
+        // KMK --> The files are about to go, so no chapter may keep its "already upscaled"
+        // marker, and a running upscale is stopped before it can swap its output over the
+        // deletion. (Its scratch is removed below, once the chapter dirs are gone.)
+        forgetUpscaleState(filteredChapters)
+        // KMK <--
+
         val mangaDirName = provider.getMangaDirName(/* SY --> */ manga.ogTitle /* SY <-- */)
         val (mangaDir, selectedChapterDirs) = provider.findChapterDirs(filteredChapters, manga, source)
         val protectedLocations = findProtectedChapterLocations(manga, source, mangaDirName)
@@ -304,12 +310,10 @@ class DownloadManager(
 
         val removedChapterDirs = chapterDirsToRemove.filter(::deleteChapterDir)
         forgetDeletedChapterDirs(manga.source, mangaDirName, removedChapterDirs, filteredChapters)
-        // KMK --> The files are gone, so no chapter may keep its "already upscaled" marker,
-        // and a running upscale must not swap its output over the deletion.
-        filteredChapters.forEach {
-            globalAppGraph.upscalePreferences.clearDownloadUpscaled(it.id)
-            DownloadUpscaleWork.cancel(context, it.mangaId, it.id)
-        }
+        // KMK --> The scratch chapter and the backup of the replaced one are siblings of
+        // the chapter directory; without this a full copy of every upscaled chapter stays
+        // on disk forever and the manga folder never empties.
+        discardUpscaleArtifacts(mangaDir, filteredChapters)
         // KMK <--
 
         // Delete manga directory if empty
@@ -337,6 +341,10 @@ class DownloadManager(
             val mangaDirName = provider.getMangaDirName(/* SY --> */ manga.ogTitle /* SY <-- */)
             val mangaDir = provider.findMangaDir(/* SY --> */ manga.ogTitle /* SY <-- */, source)
             val chapters = chapterRepository.getChapterByMangaId(manga.id)
+            // KMK --> Same ordering as deleteChapters: stop the upscale and drop its marker
+            // before the files it is rewriting are deleted.
+            forgetUpscaleState(chapters)
+            // KMK <--
             val selectedChapterDirs = provider.findChapterDirs(chapters, manga, source).second
 
             // Another series can legitimately share the title-derived directory in this source.
@@ -351,12 +359,9 @@ class DownloadManager(
 
             val removedChapterDirs = chapterDirsToRemove.filter(::deleteChapterDir)
             forgetDeletedChapterDirs(manga.source, mangaDirName, removedChapterDirs, chapters)
-            // KMK --> The files are gone, so no chapter may keep its "already upscaled" marker,
-            // and a running upscale must not swap its output over the deletion.
-            chapters.forEach {
-                globalAppGraph.upscalePreferences.clearDownloadUpscaled(it.id)
-                DownloadUpscaleWork.cancel(context, it.mangaId, it.id)
-            }
+            // KMK --> Remove the upscale scratch and backup too, or the manga directory
+            // below can never be empty even though every chapter is gone.
+            discardUpscaleArtifacts(mangaDir, chapters)
             // KMK <--
 
             // Remove the manga directory only when nothing else (another series' chapters,
@@ -401,12 +406,28 @@ class DownloadManager(
      * The SAF implementation deletes one document at a time, so a chapter folder of images was
      * refused outright and the chapter stayed marked downloaded; raw files delete recursively.
      */
-    private fun deleteChapterDir(dir: UniFile): Boolean {
-        if (dir.delete()) return true
-        if (!dir.isDirectory) return false
-        dir.listFiles().orEmpty().forEach { it.delete() }
-        return dir.delete()
+    private fun deleteChapterDir(dir: UniFile): Boolean = dir.deleteTree()
+
+    // KMK -->
+    /** Drops the durable upscale marker and stops any running rewrite of these chapters. */
+    private fun forgetUpscaleState(chapters: List<Chapter>) {
+        chapters.forEach {
+            globalAppGraph.upscalePreferences.clearDownloadUpscaled(it.id)
+            DownloadUpscaleWork.cancel(context, it.mangaId, it.id)
+        }
     }
+
+    /** Removes the scratch/backup siblings an upscale leaves beside these chapters. */
+    private fun discardUpscaleArtifacts(mangaDir: UniFile?, chapters: List<Chapter>) {
+        mangaDir ?: return
+        chapters.forEach { chapter ->
+            DownloadUpscaleWork.discardArtifacts(
+                mangaDir,
+                provider.getValidChapterDirNames(chapter.name, chapter.scanlator, chapter.url),
+            )
+        }
+    }
+    // KMK <--
 
     /**
      * Forgets deleted chapter directories from the download cache under every spelling they
@@ -480,7 +501,11 @@ class DownloadManager(
                 return 0
             }
             cleaned += 1 + mangaFolder.listFiles().orEmpty().size
-            mangaFolder.delete()
+            // KMK --> The whole folder goes, so its upscale state and scratch go with it.
+            forgetUpscaleState(allChapters)
+            discardUpscaleArtifacts(mangaFolder, allChapters)
+            // KMK <--
+            mangaFolder.deleteTree()
             cache.removeManga(manga)
             return cleaned
         }
@@ -488,14 +513,18 @@ class DownloadManager(
         val filesWithNoChapter = provider.findUnmatchedChapterDirs(allChapters, manga, source)
         cleaned += filesWithNoChapter.size
         cache.removeFolders(filesWithNoChapter.mapNotNull { it.name }, manga)
-        filesWithNoChapter.forEach { it.delete() }
+        filesWithNoChapter.forEach { it.deleteTree() }
 
         if (removeRead) {
             val readChapters = allChapters.filter { it.read }
             val readChapterDirs = provider.findChapterDirs(readChapters, manga, source)
-            readChapterDirs.second.forEach { it.delete() }
+            readChapterDirs.second.forEach { it.deleteTree() }
             cleaned += readChapterDirs.second.size
             cache.removeChapters(readChapters, manga)
+            // KMK --> Same upscale bookkeeping as an explicit delete of the chapter.
+            forgetUpscaleState(readChapters)
+            discardUpscaleArtifacts(readChapterDirs.first, readChapters)
+            // KMK <--
         }
 
         if (cache.getDownloadCount(manga) == 0) {
@@ -504,7 +533,11 @@ class DownloadManager(
                 return cleaned
             }
             if (!mangaFolder.listFiles().isNullOrEmpty()) {
-                mangaFolder.delete()
+                // KMK --> Whatever is left can only be upscale scratch or a stale backup.
+                forgetUpscaleState(allChapters)
+                discardUpscaleArtifacts(mangaFolder, allChapters)
+                // KMK <--
+                mangaFolder.deleteTree()
                 cache.removeManga(manga)
             } else {
                 xLogE("Cache and download folder doesn't match for " + /* SY --> */ manga.ogTitle /* SY <-- */)

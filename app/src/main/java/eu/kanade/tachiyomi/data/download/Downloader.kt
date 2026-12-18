@@ -412,11 +412,20 @@ class Downloader(
         )
         val tmpDir = mangaDir.createDirectory(chapterDirname + TMP_DIR_SUFFIX)!!
 
-        // KMK --> A re-download replaces the files any upscale was made from: drop its marker
-        // and stop a run that would otherwise swap stale upscaled pages over the new ones.
+        // KMK --> A re-download replaces the files any upscale was made from: drop its marker,
+        // stop a run that would otherwise swap stale upscaled pages over the new ones, and
+        // remove the scratch it resumes from so no page of the old files survives.
         runCatching {
             globalAppGraph.upscalePreferences.clearDownloadUpscaled(download.chapter.id)
             DownloadUpscaleWork.cancel(context, download.manga.id, download.chapter.id)
+            DownloadUpscaleWork.discardArtifacts(
+                mangaDir,
+                provider.getValidChapterDirNames(
+                    download.chapter.name,
+                    download.chapter.scanlator,
+                    download.chapter.url,
+                ),
+            )
         }
         // KMK <--
 

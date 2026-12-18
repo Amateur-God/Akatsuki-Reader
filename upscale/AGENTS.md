@@ -78,6 +78,11 @@ backends it drives.
   fail forever. A backup directory can only be deleted by emptying it first - one provider call
   refuses a non-empty directory - so always delete through `DownloadScratch.deleteTree`, and
   restore a backup left by an interrupted swap instead of discarding it.
+  The status hub's per-chapter page map is capped for the HUD, so a determinate progress ring
+  must be fed by the producer's own count (`markProgress`), never by counting that map - it
+  froze at the cap. And a chapter carrying the download-upscaled marker is left alone by every
+  display path, prefetch included: `UpscaleReaderBridge.isUpscaleActive(mangaId, chapterId)` is
+  that gate, so pass the chapter id wherever it is known.
 - **Download batching keeps page identity.** `BatchPlanner` (pure) packs consecutive
   same-width pages under caps derived from the JNI's native limits (8192 per side, 16 MP on the
   NATIVE output, so a stitched source is at most 16 MP / nativeScale² and 8192 / nativeScale per

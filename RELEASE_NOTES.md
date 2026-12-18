@@ -13,3 +13,4 @@ files moved. See .github/scripts/release_notes.py.
 ### Improve
 
 ### Fix
+- The WebGPU reader now releases a filter's GPU resources when it is switched off or replaced, instead of only when the viewer closes, and drops GPU handles left over from a lost device instead of reusing them. Toggling the LUT, dark mode or e-ink filters no longer leaks GPU memory, and recovery no longer risks re-losing the device by binding a retired handle.

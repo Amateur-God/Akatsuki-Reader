@@ -41,6 +41,8 @@ internal class HyoukanPresentationState {
     var lutKey: String? = null
     var lutGeneration = 0
     var lutJob: Job? = null
+    // Only the compare switch changes which image a translated page selects.
+    var compareTranslation: Boolean? = null
 }
 
 private val presentationStates = WeakHashMap<WebGpuViewer, HyoukanPresentationState>()
@@ -124,7 +126,13 @@ internal fun WebGpuViewer.applyHyoukanPresentation() {
     if (eink) viewerState.transition = if (isVertical) TransitionNoneVertical else TransitionNone
     WebGpuRenderer.offsetX = readerPreferences.webgpuPageOffset().get() / 100f * 0.5f
     WebGpuRenderer.profilingEnabled = readerPreferences.webgpuPerfHud().get() && isDebugBuildType
-    applyTranslationCompare()
+    // Rescanning every translation spread on each preference tick (a slider sends one per step)
+    // is wasted work: only the compare switch changes what those spreads select.
+    val compareTranslation = readerPreferences.webgpuCompareTranslation().get()
+    if (state.compareTranslation != compareTranslation) {
+        state.compareTranslation = compareTranslation
+        applyTranslationCompare()
+    }
 }
 
 internal fun WebGpuViewer.syncArtCnnFilter(state: HyoukanPresentationState = presentationState(this)) {

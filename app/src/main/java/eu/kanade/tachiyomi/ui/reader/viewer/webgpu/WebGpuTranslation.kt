@@ -107,8 +107,13 @@ private fun safeTranslationCleanup(page: ImagePage) {
 
 private fun WebGpuViewer.invalidateTranslationSpreads(page: ViewerReaderPage) {
     replaceSpreadPage(page, null)
-    (page.prev as? ViewerReaderPage)?.let { replaceSpreadPage(it, null) }
-    (page.next as? ViewerReaderPage)?.let { replaceSpreadPage(it, null) }
+    // Cached neighbours only: they are the only ones that can hold a spread over this page, and
+    // page.prev/next would create and evict pages and start chapter preloads as a side effect -
+    // this runs under the adoption lock and on every presentation change.
+    val chapterId = page.page.chapter.chapter.id
+    val index = page.page.index
+    cachedReaderPage(chapterId, index - 1)?.let { replaceSpreadPage(it, null) }
+    cachedReaderPage(chapterId, index + 1)?.let { replaceSpreadPage(it, null) }
 }
 
 /** Selects the translated image, or the original when compare mode is enabled. */

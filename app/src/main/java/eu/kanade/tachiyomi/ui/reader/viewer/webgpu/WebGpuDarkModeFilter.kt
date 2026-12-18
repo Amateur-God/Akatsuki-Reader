@@ -7,6 +7,7 @@ import androidx.webgpu.GPUBuffer
 import androidx.webgpu.GPUBufferDescriptor
 import androidx.webgpu.GPUTextureView
 import ca.mpreg.webgpuviewer.filter.FilterFullscreen
+import ca.mpreg.webgpuviewer.renderer.WebGpuRenderer
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -74,17 +75,33 @@ class WebGpuDarkModeFilter(
     @Volatile
     private var uniformsDirty = true
 
-    private val uniforms: GPUBuffer by lazy {
-        device.createBuffer(
+    // KMK --> The uniform buffer belongs to one device generation. A rebuild retires it, and
+    // writing to or binding one makes Dawn reject the frame - the loss/recover loop
+    // GenerationCache documents. The old buffer is dropped, never destroyed, unless the
+    // generation still matches at cleanup.
+    private var uniforms: GPUBuffer? = null
+    private var uniformsGeneration = Long.MIN_VALUE
+
+    private fun uniforms(): GPUBuffer {
+        val generation = WebGpuRenderer.deviceGeneration
+        uniforms?.takeIf { uniformsGeneration == generation }?.let { return it }
+        // A fresh buffer holds no data yet.
+        uniformsDirty = true
+        return device.createBuffer(
             GPUBufferDescriptor(label = label, size = 16, usage = BufferUsage.Uniform or BufferUsage.CopyDst),
-        )
+        ).also {
+            uniforms = it
+            uniformsGeneration = generation
+        }
     }
+    // KMK <--
 
     private val uniformBytes: ByteBuffer by lazy {
         ByteBuffer.allocateDirect(16).order(ByteOrder.nativeOrder())
     }
 
     override fun prepare(srcWidth: Int, srcHeight: Int) {
+        val buffer = uniforms()
         if (uniformsDirty) {
             uniformsDirty = false
             val b = uniformBytes
@@ -96,17 +113,27 @@ class WebGpuDarkModeFilter(
             // so the shader stays branch-free; see chunkRange KDoc.
             b.putFloat((1f - chunkRange).coerceIn(0.5f, 1f))
             b.flip()
-            device.queue.writeBuffer(uniforms, 0, b)
+            device.queue.writeBuffer(buffer, 0, b)
         }
     }
 
     override fun entries(src: GPUTextureView): Array<GPUBindGroupEntry> = arrayOf(
-        GPUBindGroupEntry(0, buffer = uniforms),
+        GPUBindGroupEntry(0, buffer = uniforms()),
         GPUBindGroupEntry(1, textureView = src),
     )
 
     override fun cleanup() {
         rebind()
+        // KMK --> Only a buffer of the live device may be destroyed; a retired one goes with
+        // its device.
+        uniforms?.takeIf { uniformsGeneration == WebGpuRenderer.deviceGeneration }?.let {
+            it.destroy()
+            it.close()
+        }
+        uniforms = null
+        uniformsGeneration = Long.MIN_VALUE
+        uniformsDirty = true
+        // KMK <--
     }
 
     companion object {

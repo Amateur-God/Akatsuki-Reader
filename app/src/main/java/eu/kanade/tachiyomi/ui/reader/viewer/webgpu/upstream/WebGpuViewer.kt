@@ -251,6 +251,14 @@ open class WebGpuViewer(
     internal fun pageInCache(page: ViewerPage): Boolean = pageCache[pageKey(page)] === page
     // KMK <--
 
+    // KMK --> Cache lookup without the navigation side effects of prev/next, which creates pages,
+    // evicts others and starts chapter preloads. Null when that neighbour is not cached; only a
+    // cached neighbour can hold a spread over the page being asked about.
+    internal fun cachedReaderPage(chapterId: Long?, index: Int): ViewerReaderPage? = synchronized(lock) {
+        pageCache[PageKey.Reader(chapterId, index)] as? ViewerReaderPage
+    }
+    // KMK <--
+
     /**
      * Queue a page for decoding if not already queued/loading/decoded.
      * If prioritize=true and page is already queued, moves it to front.

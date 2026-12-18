@@ -174,6 +174,20 @@ so `TileRenderer` drops its old `PageTiles` instead of retaining abandoned tile 
 pages still own and clean their images. `SpreadLifecycleHarness` and `WebGpuSpreadLifecycleTest` cover
 replacement ordering, identity no-ops, and clearing.
 
+**A filter that leaves the fullscreen chain still owns GPU objects.** `FullscreenFilterChain` retires
+it and releases it on the render thread at the next `beginFrame` (or `cleanup`) - once per filter,
+only if it has not been re-added, and only if its device generation still matches. `FilterLut3d` can
+hold a multi-megabyte 3D texture and every `FilterFullscreen` holds up to four bind groups, and
+nothing else will ever clean them: they are no longer in the chain, so the chain's own `cleanup`
+cannot reach them. Do not clean on the assigning thread (a frame may still read it), and do not
+drop it. `FullscreenFilterChainTest` pins the rule.
+
+Translation invalidation is cache-scoped, never navigation: `invalidateTranslationSpreads` looks a
+page's neighbours up in `pageCache` instead of reading `page.prev`/`page.next`. Those getters create
+and evict pages and start chapter preloads, and this invalidation runs under the adoption lock and,
+for compare mode, from the settings path. Compare invalidation is gated on the switch actually
+changing; every other presentation preference would otherwise rescan every translation per tick.
+
 Normal residency is Mihon's pinned-transition-aware cache. Other on-screen pages and LOADING/DECODING
 pages are protected alongside current/keep/pinned pages, including when a neighbour-walk gap forces the
 fallback victim. Memory eviction uses the same protected rules and an estimated RGBA+mip byte cost;
@@ -223,6 +237,16 @@ transition snapshot textures/deferred views and the font family cache; transitio
 `deviceCache`, and a directly retained `Font` re-uploads its CPU atlas mirror on the new generation.
 `Hdr.resetSurfaceSupportForBackendChange` clears the surface-format/HDR answer so a new backend is
 actually measured. Prewarm is diagnostic only, not a substitute for invalidation.
+
+**A `by lazy` GPU handle is a device-generation bug.** Every process- or viewer-lifetime object that
+caches a `GPUBuffer`, `GPUSampler`, `GPUTexture` or view must follow `WebGpuRenderer.deviceGeneration`
+through `deviceCache`/`GenerationCache`, or drop the handle when the generation moved (never destroy
+it - the retired device owns it). This covers app-layer fullscreen filters too, not just the renderer:
+the dark-mode uniform buffer and the LUT's texture/sampler were `by lazy`, so the first frame after a
+recovery bound handles from the retired device - the exact "associated with [Device], cannot be used
+with [Device]" rejection that loses a PowerVR device again and loops with no image. `Mipmap`'s shared
+1x1 placeholder and `TileRenderer`'s companion samplers, bind-group layouts and pipeline layouts had
+the same shape and are generation-checked now.
 
 `ImageViewerState` initializes `dirty` and `renderWake` before constructing its tile renderer: assigning
 `enabled = false` synchronously calls `invalidate()`, and doing that before those fields exist crashes

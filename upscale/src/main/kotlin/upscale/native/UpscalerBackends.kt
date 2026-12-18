@@ -26,14 +26,15 @@ import upscale.model.UpscaleModelManager
  */
 internal object BackendOps {
 
-    fun runInference(
-        bytes: ByteArray,
-        target: UpscaleTarget,
-        infer: (bitmap: Bitmap, nativeWidth: Int, nativeHeight: Int) -> Bitmap?,
-    ): ByteArray? {
+    /** A native-scale inference result plus the source dimensions it came from. */
+    data class NativeResult(val bitmap: Bitmap, val sourceWidth: Int, val sourceHeight: Int)
+
+    /**
+     * Decodes [bytes], applies the no-op guard against the source size, and runs [infer]. The
+     * returned bitmap is owned by the caller; the decoded source is recycled either way.
+     */
+    fun inferNative(bytes: ByteArray, target: UpscaleTarget, infer: (Bitmap) -> Bitmap?): NativeResult? {
         val bitmap = PageBitmap.decodeBitmap(bytes) ?: return null
-        var nativeBitmap: Bitmap? = null
-        var scaled: Bitmap? = null
         return try {
             val (targetWidth, targetHeight) = SimpleResampler.scaledDimensions(
                 bitmap.width,
@@ -45,24 +46,42 @@ internal object BackendOps {
             // only when a dimension or pixel cap binds: the policy already rejects factors
             // below ~1.02, so an ordinary 2x/4x request never lands here.
             if (targetWidth == bitmap.width && targetHeight == bitmap.height) return null
-            val (nativeWidth, nativeHeight) = SimpleResampler.scaledDimensions(
-                bitmap.width,
-                bitmap.height,
-                target.nativeScale.toFloat(),
+            val output = infer(bitmap) ?: return null
+            NativeResult(output, bitmap.width, bitmap.height)
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    /**
+     * Rescales [result] to the request's target and encodes it, recycling the native bitmap.
+     *
+     * Kept separate from [inferNative] so download batching can split a stitched native output
+     * into pages before each page is rescaled.
+     */
+    fun encodeFinal(result: NativeResult, target: UpscaleTarget): ByteArray? {
+        var scaled: Bitmap? = null
+        return try {
+            val (targetWidth, targetHeight) = SimpleResampler.scaledDimensions(
+                result.sourceWidth,
+                result.sourceHeight,
+                target.scale,
             )
-            val output = infer(bitmap, nativeWidth, nativeHeight) ?: return null
-            nativeBitmap = output
-            scaled = if (output.width == targetWidth && output.height == targetHeight) {
-                output
+            scaled = if (result.bitmap.width == targetWidth && result.bitmap.height == targetHeight) {
+                result.bitmap
             } else {
-                Bitmap.createScaledBitmap(output, targetWidth, targetHeight, true)
+                Bitmap.createScaledBitmap(result.bitmap, targetWidth, targetHeight, true)
             }
             PageBitmap.compressForCache(scaled)
         } finally {
-            if (scaled !== null && scaled !== nativeBitmap) scaled.recycle()
-            nativeBitmap?.recycle()
-            bitmap.recycle()
+            if (scaled !== null && scaled !== result.bitmap) scaled.recycle()
+            result.bitmap.recycle()
         }
+    }
+
+    fun runInference(bytes: ByteArray, target: UpscaleTarget, infer: (Bitmap) -> Bitmap?): ByteArray? {
+        val native = inferNative(bytes, target, infer) ?: return null
+        return encodeFinal(native, target)
     }
 }
 
@@ -110,11 +129,43 @@ abstract class InferenceBackend(
 
     protected abstract fun format(): UpscaleModelFormat
 
-    protected abstract fun runInference(
+    /**
+     * Runs the model on one decoded bitmap and returns its native-scale output. Implementations
+     * own session acquisition, eviction on failure and any backend-specific tiling; the source
+     * bitmap is borrowed, the returned one is owned by the caller.
+     */
+    protected abstract fun inferNativeBitmap(
+        resolved: ResolvedUpscaleModel,
+        sessionKey: String,
+        target: UpscaleTarget,
+        source: Bitmap,
+    ): Bitmap?
+
+    private fun runInference(
         resolved: ResolvedUpscaleModel,
         sessionKey: String,
         request: UpscaleRequest,
-    ): ByteArray?
+    ): ByteArray? = BackendOps.runInference(request.sourceBytes, request.target) { source ->
+        inferNativeBitmap(resolved, sessionKey, request.target, source)
+    }
+
+    /**
+     * Runs one native step on an already-stitched bitmap and returns the native-scale result,
+     * which the caller owns. Used only by download batching; the reader path always goes through
+     * [process]. Shares the same inference gate, session cache and eviction-on-failure rules.
+     */
+    internal suspend fun processNativeBitmap(
+        target: UpscaleTarget,
+        source: Bitmap,
+        background: Boolean,
+    ): Bitmap? {
+        val resolved = modelManager.resolvedModelById(target.modelId, format()) ?: return null
+        val sessionKey = "$sessionCacheKeyPrefix:${resolved.id}:${resolved.nativeScale}"
+        val priority = if (background) InferencePriority.BACKGROUND else InferencePriority.READER
+        return inference.withPermit(priority) {
+            inferNativeBitmap(resolved, sessionKey, target, source)
+        }
+    }
 
     protected fun withSession(key: String, create: () -> AutoCloseable?): AutoCloseable =
         synchronized(sessionLock) {
@@ -183,11 +234,12 @@ class NcnnUpscalerBackend(
         sessions.clear()
     }
 
-    override fun runInference(
+    override fun inferNativeBitmap(
         resolved: ResolvedUpscaleModel,
         sessionKey: String,
-        request: UpscaleRequest,
-    ): ByteArray? {
+        target: UpscaleTarget,
+        source: Bitmap,
+    ): Bitmap? {
         val param = resolved.artifact("param") ?: return null
         val bin = resolved.artifact("bin") ?: return null
         val paramPath = modelManager.fileFor(param).absolutePath
@@ -196,7 +248,7 @@ class NcnnUpscalerBackend(
             NcnnUpscaler.create(
                 paramPath = paramPath,
                 binPath = binPath,
-                backend = if (request.target.backend == BackendPref.VULKAN) {
+                backend = if (target.backend == BackendPref.VULKAN) {
                     NcnnUpscaler.Backend.VULKAN
                 } else {
                     NcnnUpscaler.Backend.CPU
@@ -207,9 +259,12 @@ class NcnnUpscalerBackend(
             )
         }
         session as NcnnSession
-        val output = BackendOps.runInference(request.sourceBytes, request.target) { bitmap, nw, nh ->
-            session.process(bitmap, nw, nh, resolved.tileSize, resolved.padding)
-        }
+        val (nativeWidth, nativeHeight) = SimpleResampler.scaledDimensions(
+            source.width,
+            source.height,
+            resolved.nativeScale.toFloat(),
+        )
+        val output = session.process(source, nativeWidth, nativeHeight, resolved.tileSize, resolved.padding)
         if (output == null) evictSession(sessionKey, session)
         return output
     }
@@ -251,11 +306,12 @@ class OrtUpscalerBackend(
         sessions.clear()
     }
 
-    override fun runInference(
+    override fun inferNativeBitmap(
         resolved: ResolvedUpscaleModel,
         sessionKey: String,
-        request: UpscaleRequest,
-    ): ByteArray? {
+        target: UpscaleTarget,
+        source: Bitmap,
+    ): Bitmap? {
         val model = resolved.artifact("model") ?: return null
         val modelPath = modelManager.fileFor(model).absolutePath
         val session = withSession(sessionKey) {
@@ -268,13 +324,16 @@ class OrtUpscalerBackend(
                     inputOrder = resolved.inputOrder(UpscaleModelFormat.ONNX),
                     outputOrder = resolved.outputOrder(UpscaleModelFormat.ONNX),
                 ),
-                preferNnapi = request.target.backend == BackendPref.NPU,
+                preferNnapi = target.backend == BackendPref.NPU,
             )
         }
         session as OrtUpscaleSession
-        val output = BackendOps.runInference(request.sourceBytes, request.target) { bitmap, nw, nh ->
-            session.process(bitmap, nw, nh)
-        }
+        val (nativeWidth, nativeHeight) = SimpleResampler.scaledDimensions(
+            source.width,
+            source.height,
+            resolved.nativeScale.toFloat(),
+        )
+        val output = session.process(source, nativeWidth, nativeHeight)
         if (output == null) evictSession(sessionKey, session)
         return output
     }

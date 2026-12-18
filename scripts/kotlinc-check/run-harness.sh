@@ -352,6 +352,17 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
     fi
     SOURCES+=("$MAIN")
 
+    # Download batching packs measured pages into stitched runs bounded by the native limits and
+    # splits them back at exact native-scale offsets. Both files are pure - no Android import - so
+    # the planner the app runs is the one asserted here.
+    if [ "$NAME" = "UpscaleBatchPlannerHarness" ]; then
+        SOURCES=(
+            "$REPO_ROOT/upscale/src/main/kotlin/upscale/batch/BatchPlanner.kt"
+            "$REPO_ROOT/upscale/src/main/kotlin/upscale/batch/BatchGeometry.kt"
+            "$REPO_ROOT/upscale/src/main/kotlin/upscale/batch/DownloadResume.kt"
+        )
+    fi
+
     # The MTL spine harness compiles the mtl.* spine and needs kotlinx-coroutines on both
     # the compile and runtime classpaths — the spine's scheduler, lanes and flows are
     # coroutine-native, and runBlocking drives the suspend scenarios.
@@ -393,6 +404,12 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
             "$REPO_ROOT/upscale/src/main/kotlin/upscale/UpscaleConfigSource.kt"
             "$REPO_ROOT/upscale/src/main/kotlin/upscale/sched/PrefetchScheduler.kt"
             "$REPO_ROOT/upscale/src/main/kotlin/upscale/store/UpscalePageCache.kt"
+            "$REPO_ROOT/upscale/src/main/kotlin/upscale/batch/BatchPlanner.kt"
+            "$REPO_ROOT/upscale/src/main/kotlin/upscale/batch/BatchGeometry.kt"
+            "$REPO_ROOT/upscale/src/main/kotlin/upscale/batch/DownloadBatchUpscaler.kt"
+            "$REPO_ROOT/upscale/src/main/kotlin/upscale/native/SimpleResampler.kt"
+            "$REPO_ROOT/scripts/kotlinc-check/stubs/android/graphics/GraphicsStub.kt"
+            "$REPO_ROOT/scripts/kotlinc-check/stubs/android/os/Build.kt"
             "$REPO_ROOT/scripts/kotlinc-check/stubs/logcat/LogPriority.kt"
             "$REPO_ROOT/scripts/kotlinc-check/stubs/tachiyomi/core/common/util/system/LogcatStub.kt"
             "$REPO_ROOT/scripts/kotlinc-check/stubs/tachiyomi/core/common/util/system/ImageUtilStub.kt"

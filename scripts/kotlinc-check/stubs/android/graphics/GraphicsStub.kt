@@ -52,6 +52,8 @@ class Bitmap private constructor() {
         fun createScaledBitmap(src: Bitmap, dstWidth: Int, dstHeight: Int, filter: Boolean): Bitmap = Bitmap()
         @JvmStatic
         fun createBitmap(colors: IntArray, width: Int, height: Int, config: Config): Bitmap = Bitmap()
+        @JvmStatic
+        fun createBitmap(width: Int, height: Int, config: Config): Bitmap = Bitmap()
         fun createBitmap(src: Bitmap, x: Int, y: Int, width: Int, height: Int): Bitmap = Bitmap()
     }
 }
@@ -60,6 +62,7 @@ class Bitmap private constructor() {
 class Canvas(bitmap: Bitmap?) {
     fun drawRoundRect(left: Float, top: Float, right: Float, bottom: Float, rx: Float, ry: Float, paint: Paint) { }
     fun drawText(text: String, x: Float, y: Float, paint: Paint) { }
+    fun drawBitmap(bitmap: Bitmap, left: Float, top: Float, paint: Paint?) { }
 }
 
 /** Offline stub for check.sh: only the surface the mtl.* render path touches. */

@@ -72,6 +72,19 @@ backends it drives.
   cache-key single-flight map: joining a reader's deferred let a reader cancellation abort the
   durable worker mid-chapter. Ordinary reader/prefetch sharing stays intact.
   `UpscaleDownloadCacheHarness` and `UpscaleControllerConcurrencyTest` pin all three boundaries.
+- **Download batching keeps page identity.** `BatchPlanner` (pure) packs consecutive
+  same-width pages under caps derived from the JNI's native limits (8192 per side, 16 MP on the
+  NATIVE output, so a stitched source is at most 16 MP / nativeScale² and 8192 / nativeScale per
+  side), and `DownloadBatchUpscaler` stitches them, runs one native step through
+  `InferenceBackend.processNativeBitmap`, splits the native output at exact page offsets, then
+  rescales and encodes each page exactly as the single-page path does. De-chunking is mandatory:
+  `DownloadUpscaleWork` preserves entry names and order. A batch that fails falls back to the
+  per-page chain, and a page that cannot decode or is animated never joins one. The reader,
+  prefetch and page cache are untouched - batching exists only behind `ReaderKind.DOWNLOAD`.
+  Download upscaling is **resumable**: the scratch chapter is a directory of loose pages
+  fingerprinted against the chapter content and the resolved upscale identity, so a run the OS
+  stops continues where it left off, while a re-download or a model change wipes it instead of
+  mixing pages. `UpscaleBatchPlannerHarness` pins the packing, caps and split arithmetic.
 - **MTL is decoupled by design.** `UpscalePreferences` has no `TranslationPreferences`
   dependency and no MTL gate; the per-manga toggle on MangaScreen shows whenever the global
   switch is on. Do not reintroduce the gate.

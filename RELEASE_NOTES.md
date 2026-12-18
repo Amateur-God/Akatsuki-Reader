@@ -16,6 +16,7 @@ files moved. See .github/scripts/release_notes.py.
 
 ### Improve
 - Download-time upscaling now steps out of the reader's way: a reader page is served before any queued download page, and the background rewrite pauses entirely while the reader is open instead of competing for the same compute (and racing the files it would replace).
+- Downloaded chapters with many short pages now upscale in batches: consecutive pages of the same width are processed in one pass, so a chapter takes fewer inference rounds and page-to-page seams get real neighbour context instead of being treated as page edges.
 - Turning off **Upscale downloads** now cancels the background upscales already queued or running, and a chapter is only remembered as upscaled when at least one of its pages actually was.
 - Added per-account controls inside the unified tracking card, readable AniList score scale labels, account summary in Tracking settings, and delete confirmation in AniList Accounts
 

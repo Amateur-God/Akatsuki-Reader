@@ -21,6 +21,44 @@ object PageBitmap {
         if (opts.outWidth <= 0 || opts.outHeight <= 0) null else opts.outWidth to opts.outHeight
     }.getOrNull()
 
+    /**
+     * Header-only bounds of an encoded image on [stream], so a chapter entry can be measured
+     * without reading it whole. The stream is not closed here; the caller owns it.
+     *
+     * Deliberately reads a bounded header into a byte array instead of handing the stream to
+     * `BitmapFactory.decodeStream`: on a 16 KB-page device the platform's stream adapter
+     * segfaulted inside `GetByteArrayRegion` while peeking a libarchive-backed entry, which
+     * crashed the whole download worker. Small bounded reads through the same stream are the
+     * path the reader already uses safely.
+     *
+     * Some formats (WebP among them) refuse a truncated container, so a header that yields no
+     * bounds falls back to finishing the entry - correctness first, and only the formats that
+     * need it pay the extra read.
+     */
+    fun decodeBounds(stream: java.io.InputStream): Pair<Int, Int>? = runCatching {
+        val collected = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(8 * 1024)
+        while (collected.size() < MAX_BOUNDS_HEADER_BYTES) {
+            val read = stream.read(buffer, 0, minOf(buffer.size, MAX_BOUNDS_HEADER_BYTES - collected.size()))
+            if (read <= 0) break
+            collected.write(buffer, 0, read)
+        }
+        decodeBounds(collected.toByteArray()) ?: run {
+            while (collected.size() < MAX_BOUNDS_BYTES) {
+                val read = stream.read(buffer)
+                if (read <= 0) break
+                collected.write(buffer, 0, read)
+            }
+            decodeBounds(collected.toByteArray())
+        }
+    }.getOrNull()
+
+    /** Enough of an image for its dimensions: every supported format declares them early. */
+    private const val MAX_BOUNDS_HEADER_BYTES = 64 * 1024
+
+    /** The truncated-header fallback's ceiling; one page, never an unbounded entry. */
+    private const val MAX_BOUNDS_BYTES = 64 * 1024 * 1024
+
     fun decodeBitmap(bytes: ByteArray, maxInputPixels: Long = SimpleResampler.MAX_PIXELS): Bitmap? {
         val (width, height) = decodeBounds(bytes) ?: return null
         if (width.toLong() * height > maxInputPixels) {

@@ -8,6 +8,12 @@ import kotlinx.coroutines.sync.Semaphore
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.ImageUtil
 import tachiyomi.core.common.util.system.logcat
+import upscale.batch.BatchCaps
+import upscale.batch.BatchPlanner
+import upscale.batch.DownloadBatchUpscaler
+import upscale.batch.PageBatch
+import upscale.batch.PageGeometry
+import upscale.batch.UpscalePage
 import upscale.core.ReaderKind
 import upscale.core.Readiness
 import upscale.core.UpscaleOutcome
@@ -19,6 +25,7 @@ import upscale.identity.UpscaleIdentity
 import upscale.model.UpscaleModelFormat
 import upscale.model.UpscaleModelManager
 import upscale.native.DeviceProbe
+import upscale.native.InferenceBackend
 import upscale.policy.ModelCandidate
 import upscale.policy.PolicyInput
 import upscale.policy.UpscaleConfig
@@ -190,6 +197,161 @@ class UpscaleController(
         readerKind: ReaderKind,
     ): Deferred<ByteArray?> = scope.async {
         upscaleDisplayBytes(mangaId, chapterId, pageIndex, bytes, readerKind)
+    }
+
+    // ---- download batching ----
+
+    /**
+     * A stable identity for one download batch run: the model, native scale, plan scale and
+     * backend preference the current config resolves to. `DownloadUpscaleWork` persists it beside
+     * a resumed scratch chapter so pages upscaled under one setting can never be mixed with
+     * pages upscaled under another.
+     */
+    fun downloadBatchIdentity(sampleBytes: ByteArray): String {
+        val config = configSource.current()
+        val plan = UpscalePolicy.plan(config, buildPolicyInput(config, sampleBytes, ReaderKind.DOWNLOAD))
+        val step = plan.steps.filterIsInstance<UpscalePlan.Step.Native>().firstOrNull()
+            ?: return "simple:${plan.scale}"
+        return "${step.modelId}:${step.nativeScale}:${plan.scale}:${step.backendPref.name}"
+    }
+
+    /**
+     * Plans a downloaded chapter's stitched batches from measured page geometry.
+     *
+     * [sampleBytes] is one image's original bytes (the caller's first page); it resolves the
+     * native scale the plan will run at, which fixes the caps. Without it there is no batching:
+     * an unknown native scale could only be bounded pessimistically, and a batch that exceeds the
+     * native limits fails wholesale.
+     */
+    fun planDownloadBatches(entries: List<PageGeometry>, sampleBytes: ByteArray?): List<PageBatch> {
+        if (entries.size < 2 || sampleBytes == null) {
+            logcat(LogPriority.DEBUG) {
+                "Upscale batch plan skipped pages=${entries.size} sample=${sampleBytes?.size ?: 0}"
+            }
+            return emptyList()
+        }
+        val config = configSource.current()
+        if (!config.enabled) return emptyList()
+        val plan = UpscalePolicy.plan(config, buildPolicyInput(config, sampleBytes, ReaderKind.DOWNLOAD))
+        val nativeScale = plan.steps.filterIsInstance<UpscalePlan.Step.Native>().firstOrNull()?.nativeScale
+            ?: run {
+                logcat(LogPriority.DEBUG) {
+                    "Upscale batch plan has no native step pages=${entries.size} sample=${sampleBytes.size}"
+                }
+                return emptyList()
+            }
+        val batches = BatchPlanner.plan(
+            entries,
+            BatchCaps.forNativeScale(nativeScale, UpscalePolicy.MAX_INPUT_BYTES.toLong()),
+        )
+        logcat(LogPriority.DEBUG) {
+            "Upscale batch plan pages=${entries.size} sample=${sampleBytes.size} nativeScale=$nativeScale " +
+                "batches=${batches.size} sizes=${batches.map { it.size }}"
+        }
+        return batches
+    }
+
+    /**
+     * Upscales one planned batch at download time: stitches the pages, runs one native step and
+     * splits the result. Returns one entry per page - the upscaled bytes, or null to keep the
+     * original.
+     *
+     * Pages that cannot join the batch, and every page of a batch whose inference fails, run
+     * through [upscaleDisplayBytes] singly, so batching is never worse than the per-page path.
+     */
+    suspend fun upscaleDownloadBatch(
+        mangaId: Long,
+        chapterId: Long,
+        pages: List<UpscalePage>,
+    ): List<ByteArray?> {
+        if (pages.isEmpty()) return emptyList()
+        val results = arrayOfNulls<ByteArray>(pages.size)
+        if (isEnabledForManga(mangaId)) {
+            runBatch(mangaId, chapterId, pages, results)
+        }
+        // Anything the batch did not serve - including every page of a failed batch - takes the
+        // ordinary single-page path, exactly as before batching existed.
+        for (i in pages.indices) {
+            if (results[i] != null) continue
+            val page = pages[i]
+            results[i] = upscaleDisplayBytes(mangaId, chapterId, page.pageIndex, page.bytes, ReaderKind.DOWNLOAD)
+        }
+        return results.toList()
+    }
+
+    /** Runs the stitched inference for [pages] and fills [results] with the pages it served. */
+    private suspend fun runBatch(
+        mangaId: Long,
+        chapterId: Long,
+        pages: List<UpscalePage>,
+        results: Array<ByteArray?>,
+    ) {
+        val config = configSource.current()
+        val candidates = pages.filter {
+            it.bytes.isNotEmpty() &&
+                !runCatching { ImageUtil.isAnimatedAndSupported(it.bytes) }.getOrDefault(false)
+        }
+        if (candidates.size < 2) return
+        val plan = UpscalePolicy.plan(config, buildPolicyInput(config, candidates.first().bytes, ReaderKind.DOWNLOAD))
+        val step = plan.steps.filterIsInstance<UpscalePlan.Step.Native>().firstOrNull() ?: return
+        val backend = backendFor(step) ?: return
+        if (backend.readiness.value is Readiness.Unavailable) return
+
+        val positions = pages.withIndex().associate { (i, page) -> page.pageIndex to i }
+        status.markRunning(mangaId, chapterId, candidates.first().pageIndex, backend.id)
+        val start = System.currentTimeMillis()
+        val outcome = try {
+            DownloadBatchUpscaler.upscale(
+                pages = candidates,
+                nativeScale = step.nativeScale,
+                scale = plan.scale,
+            ) { stitched ->
+                (backend as? InferenceBackend)?.processNativeBitmap(
+                    target = step.toTarget(plan),
+                    source = stitched,
+                    background = true,
+                )
+            }
+        } catch (error: Throwable) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            logcat(LogPriority.WARN) { "Upscale batch failed: ${error.message}" }
+            DownloadBatchUpscaler.Outcome(emptyMap(), ran = true)
+        }
+        val elapsed = System.currentTimeMillis() - start
+        // One line per batch: which pages went through a single stitched inference, at which
+        // scale, and how long it took. Field reports of a stuck download need this.
+        logcat(LogPriority.DEBUG) {
+            "Upscale batch served=${outcome.outputs.size}/${candidates.size} pages " +
+                "in ${elapsed}ms (nativeScale=${step.nativeScale}, model=${step.modelId})"
+        }
+        if (outcome.outputs.isEmpty()) {
+            if (outcome.ran) {
+                logcat(LogPriority.WARN) {
+                    "Upscale batch served nothing (pages=${candidates.size}); falling back per page"
+                }
+            }
+            return
+        }
+        val perPageMs = elapsed / outcome.outputs.size
+        for ((pageIndex, bytes) in outcome.outputs) {
+            val i = positions[pageIndex] ?: continue
+            val source = pages[i].bytes
+            results[i] = bytes
+            status.markDone(mangaId, chapterId, pageIndex, backend.id, step.modelId, perPageMs, fromCache = false)
+            status.tryEmit(
+                UpscaleStatusHub.Event.Served(
+                    mangaId = mangaId,
+                    chapterId = chapterId,
+                    pageIndex = pageIndex,
+                    backendId = backend.id,
+                    modelId = step.modelId,
+                    cacheKey = cacheKeyFor(source, step, plan),
+                    elapsedMs = perPageMs,
+                    prefetched = false,
+                    backendPref = step.backendPref.name,
+                ),
+            )
+        }
     }
 
     // ---- prefetch ----

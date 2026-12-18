@@ -284,22 +284,24 @@ class PagePipeline(
     ): PageOutcome {
         // Vision stages are the spine's business for text-shaped providers.
         val scan = scanOnce() ?: return skipped(work, "no text detected")
-        val request = TranslationRequest.TextLines(
-            sourceLang = config.sourceLang,
-            targetLang = config.targetLang,
-            context = context,
-            policy = config.promptPolicy,
-            lines = scan.readable.map { it.sourceText },
-        )
-        return when (val result = withTimeoutOrNull(budgets.translateMs) { session.translate(request) }) {
-            null -> failedOutcome(work, MtlException.StageTimeout("translate", budgets.translateMs), provider)
-            is TranslationResult.Lines -> renderRegions(work, config, provider, image, scan, result.translations)
-            is TranslationResult.NothingToTranslate -> skipped(work, result.reason)
-            else -> failedOutcome(
+        val result = translateInChunks(provider, session, scan.readable) { chunk ->
+            TranslationRequest.TextLines(
+                sourceLang = config.sourceLang,
+                targetLang = config.targetLang,
+                context = context,
+                policy = config.promptPolicy,
+                lines = chunk.map { it.sourceText },
+            )
+        }
+        return when (result) {
+            is Chunked.Ok -> renderRegions(work, config, provider, image, scan, result.texts)
+            is Chunked.Nothing -> skipped(work, result.reason)
+            Chunked.Timeout -> failedOutcome(
                 work,
-                MtlException.QualityRejected("${provider.displayName} answered a text request with ${result::class.simpleName}"),
+                MtlException.StageTimeout("translate", budgets.translateMs),
                 provider,
             )
+            is Chunked.Rejected -> failedOutcome(work, MtlException.QualityRejected(result.reason), provider)
         }
     }
 
@@ -313,24 +315,84 @@ class PagePipeline(
         scanOnce: suspend () -> Scan?,
     ): PageOutcome {
         val scan = scanOnce() ?: return skipped(work, "no text detected")
-        val request = TranslationRequest.VisionPage(
-            sourceLang = config.sourceLang,
-            targetLang = config.targetLang,
-            context = context,
-            policy = config.promptPolicy,
-            image = image,
-            regions = scan.readable,
-        )
-        return when (val result = withTimeoutOrNull(budgets.translateMs) { session.translate(request) }) {
-            null -> failedOutcome(work, MtlException.StageTimeout("translate", budgets.translateMs), provider)
-            is TranslationResult.Lines -> renderRegions(work, config, provider, image, scan, result.translations)
-            is TranslationResult.NothingToTranslate -> skipped(work, result.reason)
-            else -> failedOutcome(
-                work,
-                MtlException.QualityRejected("${provider.displayName} answered a vision request with ${result::class.simpleName}"),
-                provider,
+        val result = translateInChunks(provider, session, scan.readable) { chunk ->
+            TranslationRequest.VisionPage(
+                sourceLang = config.sourceLang,
+                targetLang = config.targetLang,
+                context = context,
+                policy = config.promptPolicy,
+                image = image,
+                regions = chunk,
             )
         }
+        return when (result) {
+            is Chunked.Ok -> renderRegions(work, config, provider, image, scan, result.texts)
+            is Chunked.Nothing -> skipped(work, result.reason)
+            Chunked.Timeout -> failedOutcome(
+                work,
+                MtlException.StageTimeout("translate", budgets.translateMs),
+                provider,
+            )
+            is Chunked.Rejected -> failedOutcome(work, MtlException.QualityRejected(result.reason), provider)
+        }
+    }
+
+    /** What a page's translation requests came back as, across every chunk. */
+    private sealed interface Chunked {
+        /** One translation per readable region, in region order. */
+        data class Ok(val texts: List<String>) : Chunked
+        /** Every chunk declined: there is nothing worth typesetting. */
+        data class Nothing(val reason: String) : Chunked
+        /** The page's shared translate deadline ran out. */
+        data object Timeout : Chunked
+        /** A provider answered with a shape this request cannot use. */
+        data class Rejected(val reason: String) : Chunked
+    }
+
+    /**
+     * Translates [groups] in bounded chunks against one shared page deadline.
+     *
+     * The prompt protocol keeps at most 30 lines and a bounded character budget, so a dense
+     * page sent as a single request silently lost everything past the cap - the model never
+     * saw it and the page re-typeset the source. The old engine chunked at 22 regions /
+     * 2800 characters for the same reason; [chunkRegions] keeps that policy.
+     *
+     * A chunk that declines keeps its source text, exactly as a failed region did before.
+     * Only a page where *every* chunk declined is reported as nothing to translate.
+     */
+    private suspend fun translateInChunks(
+        provider: MtlProvider,
+        session: ProviderSession,
+        groups: List<RegionGroup>,
+        requestFor: (List<RegionGroup>) -> TranslationRequest,
+    ): Chunked {
+        if (groups.isEmpty()) return Chunked.Nothing("no text detected")
+        val deadline = System.currentTimeMillis() + budgets.translateMs
+        val texts = ArrayList<String>(groups.size)
+        var anyTranslated = false
+        var lastReason = "nothing to translate"
+        for (chunk in chunkRegions(groups)) {
+            val remaining = deadline - System.currentTimeMillis()
+            if (remaining <= 0) return Chunked.Timeout
+            val result = withTimeoutOrNull(remaining) { session.translate(requestFor(chunk)) }
+                ?: return Chunked.Timeout
+            when (result) {
+                is TranslationResult.Lines -> {
+                    anyTranslated = true
+                    val sources = chunk.map { it.sourceText }
+                    val aligned = align(result.translations, sources)
+                    texts += sources.indices.map { i -> guardHallucination(sources[i], aligned[i]) }
+                }
+                is TranslationResult.NothingToTranslate -> {
+                    lastReason = result.reason
+                    texts += chunk.map { it.sourceText }
+                }
+                else -> return Chunked.Rejected(
+                    "${provider.displayName} answered with ${result::class.simpleName}",
+                )
+            }
+        }
+        return if (anyTranslated) Chunked.Ok(texts) else Chunked.Nothing(lastReason)
     }
 
     // ---- vision stages ----
@@ -357,21 +419,39 @@ class PagePipeline(
             } catch (_: Exception) { }
         }
         if (detected == null) throw MtlException.StageTimeout("detect", budgets.detectMs)
-        if (detected.lines.isEmpty()) return null
 
-        status.pagePhase(mangaId, chapterId, work.pageIndex, PagePhase.RECOGNIZING)
-        val ocrHandle = ocr.open(resolveModels(ocr))
-        val recognized: List<OcrLine>? = try {
-            withTimeoutOrNull(budgets.ocrMs) { ocrHandle.recognize(image, detected.lines) }
+        // The detector's stroke mask is owned here until the returned Scan takes it over.
+        // Every early exit below - no lines, OCR failed or timed out, nothing readable - must
+        // release it, or each failed page leaks a full-page bitmap.
+        var maskToRelease: PageImage? = detected.textMask
+        try {
+            if (detected.lines.isEmpty()) return null
+
+            status.pagePhase(mangaId, chapterId, work.pageIndex, PagePhase.RECOGNIZING)
+            val ocrHandle = ocr.open(resolveModels(ocr))
+            val recognized: List<OcrLine>? = try {
+                withTimeoutOrNull(budgets.ocrMs) { ocrHandle.recognize(image, detected.lines) }
+            } finally {
+                try {
+                    ocrHandle.close()
+                } catch (_: Exception) { }
+            }
+            if (recognized == null) throw MtlException.StageTimeout("ocr", budgets.ocrMs)
+
+            // One region index per ungrouped line. A stage that did not group answers -1 for
+            // every line; sharing that index would collapse all of them into one removal region
+            // spanning the page, and map every ungrouped readable group to the first translation.
+            // The documented fallback is one region per line, so give each its own index.
+            val indexed = recognized.mapIndexed { index, line ->
+                if (line.regionIndex >= 0) line else line.copy(regionIndex = -(index + 1))
+            }
+            val readable = indexed.filter { it.text.isNotBlank() }
+            if (readable.isEmpty()) return null
+            return Scan(allLines = indexed, textMask = maskToRelease, readable = groupLines(readable))
+                .also { maskToRelease = null }
         } finally {
-            try {
-                ocrHandle.close()
-            } catch (_: Exception) { }
+            runCatching { maskToRelease?.close() }
         }
-        if (recognized == null) throw MtlException.StageTimeout("ocr", budgets.ocrMs)
-        val readable = recognized.filter { it.text.isNotBlank() }
-        if (readable.isEmpty()) return null
-        return Scan(allLines = recognized, textMask = detected.textMask, readable = groupLines(readable))
     }
 
     /**
@@ -545,7 +625,10 @@ class PagePipeline(
 
     /** Cache-time identity: the value the serving provider will stamp, readiness ignored. */
     private fun cacheIdentityFor(config: MtlConfig): CacheIdentity? {
+        // Same kind order the serving chain walks; a VISION_PAGE provider is a real server too,
+        // and leaving it out failed its pages as provider-unavailable before they were tried.
         val anyText = selector.chain(requirementFor(ProviderKind.TEXT_LINES, config), ignoreReadiness = true).firstOrNull()
+            ?: selector.chain(requirementFor(ProviderKind.VISION_PAGE, config), ignoreReadiness = true).firstOrNull()
             ?: selector.chain(requirementFor(ProviderKind.FULL_PAGE_IMAGE, config), ignoreReadiness = true).firstOrNull()
             ?: return null
         return identityOf(anyText, config)
@@ -633,3 +716,53 @@ private data class Scan(
     val textMask: PageImage?,
     val readable: List<RegionGroup>,
 )
+
+/**
+ * Splits regions into requests the prompt protocol can carry.
+ *
+ * The old engine's policy, kept here because the spine replaced that engine's orchestration:
+ * 22 regions or 2800 characters per request, whichever comes first. The +6 per region is the
+ * `<|n|>` framing overhead the budget has to account for. Nothing is dropped - every region
+ * lands in exactly one chunk.
+ */
+internal fun chunkRegions(
+    groups: List<RegionGroup>,
+    maxRegions: Int = 22,
+    maxChars: Int = 2800,
+): List<List<RegionGroup>> {
+    if (groups.isEmpty()) return emptyList()
+    if (groups.size <= maxRegions && groups.sumOf { it.sourceText.length } <= maxChars) {
+        return listOf(groups)
+    }
+    val out = mutableListOf<List<RegionGroup>>()
+    var current = mutableListOf<RegionGroup>()
+    var chars = 0
+    for (group in groups) {
+        val len = group.sourceText.length.coerceAtLeast(1)
+        if (current.isNotEmpty() && (current.size >= maxRegions || chars + len > maxChars)) {
+            out += current
+            current = mutableListOf()
+            chars = 0
+        }
+        current += group
+        chars += len + 6
+    }
+    if (current.isNotEmpty()) out += current
+    return out
+}
+
+/**
+ * Drops a translation that expanded far past anything a faithful translation could be - the
+ * model echoing the prompt, or rambling past the line it was given. The old engine applied
+ * the same rule (4x the source plus 20, and at least 60 characters) before typesetting.
+ */
+internal fun guardHallucination(
+    source: String,
+    translated: String,
+    ratio: Float = 4f,
+    minLen: Int = 60,
+): String {
+    if (translated.isBlank()) return source
+    val runaway = translated.length > source.length * ratio + 20 && translated.length > minLen
+    return if (runaway) source else translated
+}

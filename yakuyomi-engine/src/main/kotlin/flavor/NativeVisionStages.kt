@@ -1,6 +1,9 @@
 package mtl.provider
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Rect
+import exh.yakuyomi.LongPageSlicer
 import exh.yakuyomi.YakuyomiEngine
 import kotlinx.coroutines.flow.MutableStateFlow
 import li.joye.yakuyomi.engine.Grouping
@@ -28,6 +31,7 @@ import mtl.core.RenderHandle
 import mtl.core.RenderStageProvider
 import mtl.core.TranslatedRegion
 import mtl.core.VisionStage
+import tachiyomi.core.common.util.system.logcat
 
 /**
  * The existing native pipeline (`li.joye.yakuyomi.engine.*`, one shared [YakuyomiEngine])
@@ -52,6 +56,8 @@ import mtl.core.VisionStage
 class NativeDetectStage(
     private val engine: YakuyomiEngine,
     override val models: List<ModelRequirement>,
+    /** Long-page slicing toggle, read per page (the preference can change while reading). */
+    private val slicingEnabled: () -> Boolean = { true },
 ) : DetectStageProvider {
 
     override val stage = VisionStage.DETECT
@@ -59,30 +65,115 @@ class NativeDetectStage(
     override val displayName = "Text detection (native)"
     override val readiness = MutableStateFlow<Readiness>(Readiness.Ready)
 
-    override suspend fun open(models: ModelFiles): DetectHandle = NativeDetectHandle(engine.visionOrThrow())
+    override suspend fun open(models: ModelFiles): DetectHandle =
+        NativeDetectHandle(engine.visionOrThrow(), slicingEnabled)
 
-    private class NativeDetectHandle(private val vision: YakuyomiEngine.NativeVision) : DetectHandle {
+    private class NativeDetectHandle(
+        private val vision: YakuyomiEngine.NativeVision,
+        private val slicingEnabled: () -> Boolean,
+    ) : DetectHandle {
         override val stage = VisionStage.DETECT
         override val modelId = "native-detect"
 
         override suspend fun detect(image: PageImage): DetectResult {
             val page = image.platform as? Bitmap
                 ?: throw MtlException.QualityRejected("native detect needs a Bitmap page")
-            val detection = try {
-                vision.components.detector.detect(page)
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                throw MtlException.PipelineCrash("native detect failed", e)
+            val slices = if (slicingEnabled()) {
+                LongPageSlicer.buildSlices(page.height, LongPageSlicer.planCuts(page))
+            } else {
+                emptyList()
             }
-            val lines = detection.lines.map { it.toOcrLine() }
-            val mask = detection.textMask?.let { BitmapPageImage(it, ownsBitmap = true) }
-            return DetectResult(lines = lines, textMask = mask)
+            return if (slices.size <= 1) detectWhole(page) else detectSliced(page, slices)
+        }
+
+        private fun detectWhole(page: Bitmap): DetectResult {
+            val detection = detectOrThrow(page)
+            return DetectResult(
+                lines = detection.lines.map { it.toOcrLine() },
+                textMask = detection.textMask?.let { BitmapPageImage(it, ownsBitmap = true) },
+            )
+        }
+
+        /**
+         * Detects a tall page slice by slice and merges the results back into page coordinates.
+         *
+         * The detector resizes its input to a fixed size, so a 12000px strip is crushed to a
+         * sliver and its text is gone before OCR sees it; the tall-page gate in the spine hands
+         * such pages over at full resolution precisely so they can be re-sliced, and the old
+         * whole-pipeline path did. Every slice keeps the full page width, so a line and its
+         * stroke mask only need a y offset to be in page space again.
+         *
+         * The overlap between neighbours is attributed to the upper slice (the rule
+         * [LongPageSlicer.ownsCenter] defines) or the same bubble would be detected twice.
+         */
+        private fun detectSliced(page: Bitmap, slices: List<LongPageSlicer.Slice>): DetectResult {
+            val lines = mutableListOf<OcrLine>()
+            var mergedMask: Bitmap? = null
+            var canvas: Canvas? = null
+            try {
+                slices.forEachIndexed { index, slice ->
+                    val sliceBitmap = Bitmap.createBitmap(page, 0, slice.y, page.width, slice.height)
+                    val detection = try {
+                        detectOrThrow(sliceBitmap)
+                    } finally {
+                        sliceBitmap.recycle()
+                    }
+                    val ownedStart = LongPageSlicer.ownedStart(index, slices)
+                    val ownedEnd = LongPageSlicer.ownedEndExclusive(index, slices)
+                    for (line in detection.lines) {
+                        val ocrLine = line.toOcrLine().offsetY(slice.y)
+                        val centerY = (ocrLine.top + ocrLine.bottom) / 2f
+                        if (LongPageSlicer.ownsCenter(index, slices, centerY)) lines += ocrLine
+                    }
+                    detection.textMask?.let { mask ->
+                        val drawing = canvas ?: Canvas(
+                            Bitmap.createBitmap(page.width, page.height, Bitmap.Config.ARGB_8888)
+                                .also { mergedMask = it },
+                        ).also { canvas = it }
+                        // Draw only the rows this slice owns, so the overlap is not repainted
+                        // by the lower slice's own detector pass.
+                        val srcTop = (ownedStart - slice.y).coerceIn(0, mask.height)
+                        val srcBottom = (ownedEnd - slice.y).coerceIn(srcTop, mask.height)
+                        if (srcBottom > srcTop) {
+                            drawing.drawBitmap(
+                                mask,
+                                Rect(0, srcTop, mask.width, srcBottom),
+                                Rect(0, ownedStart, page.width, ownedStart + (srcBottom - srcTop)),
+                                null,
+                            )
+                        }
+                        mask.recycle()
+                    }
+                }
+            } catch (e: Throwable) {
+                mergedMask?.recycle()
+                throw e
+            }
+            return DetectResult(
+                lines = lines,
+                textMask = mergedMask?.let { BitmapPageImage(it, ownsBitmap = true) },
+            )
+        }
+
+        private fun detectOrThrow(page: Bitmap): li.joye.yakuyomi.engine.Detection = try {
+            vision.components.detector.detect(page)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            throw MtlException.PipelineCrash("native detect failed", e)
         }
 
         override fun close() { }
     }
 }
+
+/** Same line, shifted back into page coordinates after a slice-local detection. */
+private fun OcrLine.offsetY(dy: Int): OcrLine = copy(
+    top = top + dy,
+    bottom = bottom + dy,
+    quad = quad.map { it.copy(y = it.y + dy) },
+    tightQuad = tightQuad?.map { it.copy(y = it.y + dy) },
+)
 
 class NativeOcrStage(
     private val engine: YakuyomiEngine,
@@ -122,6 +213,10 @@ class NativeOcrStage(
             } catch (e: Exception) {
                 throw MtlException.PipelineCrash("native grouping failed", e)
             }
+            // One line per page: the read count is the only field-level signal that OCR
+            // actually produced text, and an empty read is otherwise indistinguishable
+            // from a page that simply had no text.
+            logcat { "native OCR read ${nativeLines.count { it.text.isNotBlank() }}/${nativeLines.size} lines -> ${grouped.size} regions" }
             val lineToRegion = HashMap<TextLine, TextRegion>(nativeLines.size)
             for (region in grouped) for (line in region.lines) lineToRegion[line] = region
             return regions.mapIndexed { index, ocrLine ->

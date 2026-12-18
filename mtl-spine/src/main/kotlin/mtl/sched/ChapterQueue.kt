@@ -63,7 +63,9 @@ class ChapterQueue(private val pendingCap: Int = DEFAULT_PENDING_CAP) {
         }
     }
 
-    private val buffers = HashMap<ChapterKey, ChapterBuffer>()
+    // Insertion-ordered: [pollNext] promises chapter-submission order, and a plain HashMap
+    // dispatches by bucket order instead - a later chapter could jump ahead of the one on screen.
+    private val buffers = LinkedHashMap<ChapterKey, ChapterBuffer>()
 
     val pendingCount: Int get() = synchronizedAll { buffers.values.sumOf { it.size } }
 

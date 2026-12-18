@@ -41,7 +41,7 @@ class RealMtlComponents(
     }
 
     override fun detectStages(): List<DetectStageProvider> =
-        listOf(NativeDetectStage(engine, NATIVE_MODELS))
+        listOf(NativeDetectStage(engine, NATIVE_MODELS) { prefs.longPageSlicingEnabled().get() })
 
     override fun ocrStages(): List<OcrStageProvider> =
         listOf(NativeOcrStage(engine, NATIVE_MODELS))

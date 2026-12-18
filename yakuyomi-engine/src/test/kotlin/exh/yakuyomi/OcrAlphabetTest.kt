@@ -1,5 +1,6 @@
 package exh.yakuyomi
 
+import io.kotest.matchers.comparables.shouldBeGreaterThan
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.parallel.Execution
@@ -79,6 +80,24 @@ class OcrAlphabetTest {
     fun `ppocrv5 has no duplicate entries`() {
         // A duplicate leaves one dictionary entry unreachable and renders two ids as the same glyph.
         ppocr.size shouldBe ppocr.distinct().size
+    }
+
+    @Test
+    fun `the preferred OCR model has the wider kanji vocabulary`() {
+        // ModelSet prefers PP-OCRv5 when both are installed, and coverage is the reason: a CTC
+        // model cannot emit a character outside its dictionary, so the model with more kanji
+        // reads the wider range of text. The one hand-lettered accuracy fixture favours the
+        // bundled model, but that page's own notes say a single page is not grounds for the
+        // choice - vocabulary is a hard capability, accuracy on one sample is not.
+        // Measured when this was written: PP-OCRv5 15702 kanji vs bundled 12821 (URO+extensions).
+        fun kanji(entries: List<String>): Set<String> = entries
+            .filter { it.isNotEmpty() && it.codePointCount(0, it.length) == 1 }
+            .filter { Character.UnicodeScript.of(it.codePointAt(0)) == Character.UnicodeScript.HAN }
+            .toSet()
+        val pp = kanji(ppocr)
+        val bundled = kanji(bundled)
+        pp.size shouldBeGreaterThan bundled.size
+        (pp - bundled).size shouldBeGreaterThan (bundled - pp).size
     }
 
     private companion object {

@@ -93,8 +93,16 @@ class YakuyomiEngine(
     private fun libModelSet(): ModelSet? {
         val dir = modelsDir()
         if (!dir.exists() || !dir.isDirectory) return null
-        val files = dir.listFiles()?.filter { it.isFile && it.length() > 1024 }?.map { it.name to it.absolutePath } ?: return null
-        if (files.isEmpty()) return null
+        val all = dir.listFiles()?.filter { it.isFile && it.length() > 1024 }?.map { it.name to it.absolutePath } ?: return null
+        if (all.isEmpty()) return null
+        // A custom OCR URL means the user chose their own model. The multilingual add-on would
+        // otherwise outrank it purely by file name (ModelSet prefers PP-OCRv5), so the custom
+        // model would download and then never be used.
+        val files = if (modelManager.customOcrActive()) {
+            all.filterNot { (name, _) -> isPpOcrModel(name) }
+        } else {
+            all
+        }
         val set = ModelSet.resolve(files) ?: return null
         val params = listOfNotNull(set.detectorNcnn, set.aotInpainterNcnn)
         if (params.any { p ->
@@ -163,6 +171,13 @@ class YakuyomiEngine(
     }
 
     /**
+     * Whether [name] is the optional multilingual OCR model. One predicate decides both which
+     * vocabulary to load and whether a custom OCR URL may displace it, so the two cannot drift.
+     */
+    private fun isPpOcrModel(name: String): Boolean =
+        Regex("ppocr|ocrv5", RegexOption.IGNORE_CASE).containsMatchIn(name.substringAfterLast('/'))
+
+    /**
      * Loads the CTC alphabet for whichever OCR model is installed.
      *
      * The two models disagree on vocabulary, and the dictionary is matched to the logits by index,
@@ -174,7 +189,9 @@ class YakuyomiEngine(
      * index 2 and shift every later character by one.
      */
     private fun loadAlphabet(ocrModelPath: String?): List<String> {
-        val asset = if (ocrModelPath != null && Regex("ppocr|ocrv5", RegexOption.IGNORE_CASE).containsMatchIn(ocrModelPath)) {
+        // Match the file name, not the whole path: a directory that happens to contain
+        // "ppocr" must not switch the vocabulary under a bundled model.
+        val asset = if (ocrModelPath != null && isPpOcrModel(ocrModelPath)) {
             "yakuyomi_alphabet_ppocrv5.txt"
         } else {
             "yakuyomi_alphabet.txt"

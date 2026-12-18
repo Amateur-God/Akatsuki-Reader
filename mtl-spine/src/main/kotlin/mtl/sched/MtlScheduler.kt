@@ -123,9 +123,16 @@ class MtlScheduler(
         while (running.size < maxConcurrentJobs) {
             val work = queue.pollNext { running.size < maxConcurrentJobs } ?: return
             val key = WorkKey(work.key.mangaId, work.key.chapterId, work.pageIndex)
-            if (running.putIfAbsent(key, scope.launch { execute(work, key) }) != null) {
+            // LAZY then start: a job launched eagerly can finish - and run its `running.remove`
+            // in finally - before it is registered below, and the registration would then keep a
+            // completed job forever. Four of those exhaust the cap and the pump stops for good.
+            val job = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) { execute(work, key) }
+            if (running.putIfAbsent(key, job) != null) {
                 // Already running (a submit raced past the queue); drop this duplicate poll.
+                job.cancel()
                 queue.complete(work.key, work.pageIndex)
+            } else {
+                job.start()
             }
         }
     }

@@ -150,33 +150,58 @@ private class FakeSession(private val behavior: SessionBehavior) : ProviderSessi
     override fun close() { }
 }
 
-private class FakeDetectHandle(private val regions: List<OcrLine>) :
-    mtl.core.DetectHandle {
+/** A stage-produced image that records whether the pipeline released it. */
+private class TrackedPageImage : PageImage {
+    var closed = false
+    override val width: Int = 100
+    override val height: Int = 100
+    override val platform: Any = Unit
+    override fun close() {
+        closed = true
+    }
+}
+
+private class FakeDetectHandle(
+    private val regions: List<OcrLine>,
+    private val mask: PageImage? = null,
+) : mtl.core.DetectHandle {
     override val stage = mtl.core.VisionStage.DETECT
     override val modelId = "fake-detect"
-    override suspend fun detect(image: PageImage) = mtl.core.DetectResult(lines = regions, textMask = null)
+    override suspend fun detect(image: PageImage) = mtl.core.DetectResult(lines = regions, textMask = mask)
     override fun close() { }
 }
 
-private class FakeOcrHandle : mtl.core.OcrHandle {
+private class FakeOcrHandle(
+    private val ungrouped: Boolean = false,
+    private val text: (Int) -> String = { "src-$it" },
+) : mtl.core.OcrHandle {
     override val stage = mtl.core.VisionStage.OCR
     override val modelId = "fake-ocr"
     override suspend fun recognize(image: PageImage, regions: List<OcrLine>): List<OcrLine> =
-        regions.map { it.copy(text = "src-${it.regionIndex}") }
+        regions.mapIndexed { index, line ->
+            line.copy(text = text(index), regionIndex = if (ungrouped) -1 else line.regionIndex)
+        }
     override fun close() { }
 }
 
-private class FakeInpaintHandle : mtl.core.InpaintHandle {
+private class FakeInpaintHandle(private val received: MutableList<List<TranslatedRegion>>? = null) :
+    mtl.core.InpaintHandle {
     override val stage = mtl.core.VisionStage.INPAINT
     override val modelId = "fake-inpaint"
-    override suspend fun inpaint(image: PageImage, regions: List<TranslatedRegion>, textMask: PageImage?) { }
+    override suspend fun inpaint(image: PageImage, regions: List<TranslatedRegion>, textMask: PageImage?) {
+        received?.add(regions)
+    }
     override fun close() { }
 }
 
-private class FakeRenderHandle : mtl.core.RenderHandle {
+private class FakeRenderHandle(private val received: MutableList<List<TranslatedRegion>>? = null) :
+    mtl.core.RenderHandle {
     override val stage = mtl.core.VisionStage.RENDER
     override val modelId = "fake-render"
-    override suspend fun render(image: PageImage, regions: List<TranslatedRegion>): PageImage = FakePageImage()
+    override suspend fun render(image: PageImage, regions: List<TranslatedRegion>): PageImage {
+        received?.add(regions)
+        return FakePageImage()
+    }
     override fun close() { }
 }
 
@@ -190,21 +215,28 @@ private abstract class FakeStageProviderBase(
     override val readiness = MutableStateFlow<Readiness>(Readiness.Ready)
 }
 
-private class FakeDetectStageProvider(private val regionsProvider: () -> List<OcrLine>) :
-    FakeStageProviderBase(mtl.core.VisionStage.DETECT, "fake-detect"), mtl.core.DetectStageProvider {
-    override suspend fun open(models: ModelFiles): FakeDetectHandle = FakeDetectHandle(regionsProvider())
+private class FakeDetectStageProvider(
+    private val regionsProvider: () -> List<OcrLine>,
+    private val mask: PageImage? = null,
+) : FakeStageProviderBase(mtl.core.VisionStage.DETECT, "fake-detect"), mtl.core.DetectStageProvider {
+    override suspend fun open(models: ModelFiles): FakeDetectHandle = FakeDetectHandle(regionsProvider(), mask)
 }
 
-private class FakeOcrStageProvider : FakeStageProviderBase(mtl.core.VisionStage.OCR, "fake-ocr"), mtl.core.OcrStageProvider {
-    override suspend fun open(models: ModelFiles): FakeOcrHandle = FakeOcrHandle()
+private class FakeOcrStageProvider(
+    private val ungrouped: Boolean = false,
+    private val text: (Int) -> String = { "src-$it" },
+) : FakeStageProviderBase(mtl.core.VisionStage.OCR, "fake-ocr"), mtl.core.OcrStageProvider {
+    override suspend fun open(models: ModelFiles): FakeOcrHandle = FakeOcrHandle(ungrouped, text)
 }
 
-private class FakeInpaintStageProvider : FakeStageProviderBase(mtl.core.VisionStage.INPAINT, "fake-inpaint"), mtl.core.InpaintStageProvider {
-    override suspend fun open(models: ModelFiles): FakeInpaintHandle = FakeInpaintHandle()
+private class FakeInpaintStageProvider(private val received: MutableList<List<TranslatedRegion>>? = null) :
+    FakeStageProviderBase(mtl.core.VisionStage.INPAINT, "fake-inpaint"), mtl.core.InpaintStageProvider {
+    override suspend fun open(models: ModelFiles): FakeInpaintHandle = FakeInpaintHandle(received)
 }
 
-private class FakeRenderStageProvider : FakeStageProviderBase(mtl.core.VisionStage.RENDER, "fake-render"), mtl.core.RenderStageProvider {
-    override suspend fun open(models: ModelFiles): FakeRenderHandle = FakeRenderHandle()
+private class FakeRenderStageProvider(private val received: MutableList<List<TranslatedRegion>>? = null) :
+    FakeStageProviderBase(mtl.core.VisionStage.RENDER, "fake-render"), mtl.core.RenderStageProvider {
+    override suspend fun open(models: ModelFiles): FakeRenderHandle = FakeRenderHandle(received)
 }
 
 /** One detected region at a fixed box. */
@@ -216,11 +248,16 @@ private fun regions(): List<OcrLine> = listOf(
 private class TestRig(
     val providers: List<FakeProvider>,
     val offlineFallback: Boolean = false,
+    ocrUngrouped: Boolean = false,
+    ocrText: (Int) -> String = { "src-$it" },
+    detectMask: PageImage? = null,
 ) {
     val status = StatusHub()
     val store = InMemoryPageStore()
     val context = InMemoryContextStore()
     val codec = FakeCodec()
+    val inpainted = mutableListOf<List<TranslatedRegion>>()
+    val rendered = mutableListOf<List<TranslatedRegion>>()
 
     val config = MtlConfig(
         enabled = true,
@@ -237,10 +274,10 @@ private class TestRig(
     )
 
     val stages: VisionStageRegistry = VisionStageRegistry(
-        detect = listOf(FakeDetectStageProvider { detectRegions }),
-        ocr = listOf(FakeOcrStageProvider()),
-        inpaint = listOf(FakeInpaintStageProvider()),
-        render = listOf(FakeRenderStageProvider()),
+        detect = listOf(FakeDetectStageProvider({ detectRegions }, detectMask)),
+        ocr = listOf(FakeOcrStageProvider(ocrUngrouped, ocrText)),
+        inpaint = listOf(FakeInpaintStageProvider(inpainted)),
+        render = listOf(FakeRenderStageProvider(rendered)),
     )
 
     /** Mutable so a scenario can empty the detector without rebuilding the pipeline. */
@@ -333,6 +370,15 @@ private fun runQueueScenarios() {
         expectEquals(listOf(1, 2), dropped.sorted(), "dropped pages")
         expectEquals(0, queue.pendingCount, "queue empty")
         expectTrue(queue.cancelAll().isEmpty(), "cancelAll after cancel is empty")
+    }
+
+    scenario("queue: chapters dispatch in submission order, not hash order") {
+        // These two keys land in different HashMap buckets whose order is the reverse of
+        // submission, so a plain HashMap dispatches the later chapter first.
+        val queue = ChapterQueue()
+        queue.submit(PageWork(ChapterKey(3, 0), 1, ByteArray(10), "JA"))
+        queue.submit(PageWork(ChapterKey(1, 1), 1, ByteArray(10), "JA"))
+        expectEquals(3L, queue.pollNext()?.key?.mangaId, "first submitted chapter first")
     }
 }
 
@@ -547,6 +593,116 @@ private fun runPipelineScenarios() = runBlocking {
         val outcome = rig.run()
         expectTrue(outcome is mtl.sched.PageOutcome.Failed && !(outcome as mtl.sched.PageOutcome.Failed).retryable, "not-actionable, got $outcome")
     }
+
+    scenario("pipeline: ungrouped OCR lines stay one region each") {
+        // A stage that did not group answers -1 for every line. Sharing that index merged
+        // every removal region into one page-spanning box and mapped both translations to
+        // the first one, so the second bubble was erased with the first's text drawn over it.
+        val rig = TestRig(
+            listOf(FakeProvider("local", ProviderKind.TEXT_LINES, { TranslationResult.Lines(listOf("A", "B")) })),
+            ocrUngrouped = true,
+            ocrText = { "line-$it" },
+        )
+        rig.detectRegions = listOf(
+            OcrLine(regionIndex = 0, left = 10, top = 10, right = 90, bottom = 30, text = "", confidence = 0.9f),
+            OcrLine(regionIndex = 0, left = 10, top = 50, right = 90, bottom = 70, text = "", confidence = 0.9f),
+        )
+        val outcome = rig.run()
+        expectTrue(outcome is mtl.sched.PageOutcome.Done, "done, got $outcome")
+        expectEquals(2, rig.inpainted.last().size, "removal keeps one region per line")
+        expectEquals(
+            listOf("A", "B"),
+            rig.inpainted.last().map { it.translatedText },
+            "each removal region keeps its own translation",
+        )
+        expectEquals(
+            listOf("A", "B"),
+            rig.rendered.last().map { it.translatedText },
+            "both regions rendered",
+        )
+    }
+
+    scenario("pipeline: a VISION_PAGE provider is a real server for the cache identity") {
+        // The identity probe asked only TEXT_LINES and FULL_PAGE_IMAGE, so a VISION_PAGE-only
+        // setup answered "no provider" before the page was ever attempted.
+        val rig = TestRig(listOf(FakeProvider("vision", ProviderKind.VISION_PAGE, { TranslationResult.Lines(listOf("Hello")) })))
+        val outcome = rig.run()
+        expectTrue(outcome is mtl.sched.PageOutcome.Done, "done, got $outcome")
+    }
+
+    scenario("pipeline: dense pages are split into carryable requests") {
+        fun group(i: Int, len: Int = 10) = mtl.core.RegionGroup(
+            regionIndex = i,
+            lines = emptyList(),
+            sourceText = "x".repeat(len),
+            left = 0,
+            top = i,
+            right = 1,
+            bottom = i + 1,
+        )
+        val chunks = mtl.sched.chunkRegions((0 until 45).map { group(it) })
+        expectEquals(listOf(22, 22, 1), chunks.map { it.size }, "22-region chunks, nothing lost")
+        expectTrue(mtl.sched.chunkRegions((0 until 10).map { group(it, 500) }).size > 1, "char budget also splits")
+        expectTrue(mtl.sched.chunkRegions(emptyList()).isEmpty(), "empty stays empty")
+    }
+
+    scenario("pipeline: a dense page sends one request per chunk and renders them all") {
+        // The prompt protocol carries at most 30 lines; one request per page silently lost
+        // everything past the cap and re-typeset the source for it.
+        val spy = FakeProvider("local", ProviderKind.TEXT_LINES, { request ->
+            TranslationResult.Lines((request as TranslationRequest.TextLines).lines.map { "T($it)" })
+        })
+        val rig = TestRig(listOf(spy), ocrText = { "src-$it" })
+        rig.detectRegions = (0 until 45).map { i ->
+            OcrLine(regionIndex = i, left = 10, top = i * 10, right = 90, bottom = i * 10 + 8, text = "", confidence = 0.9f)
+        }
+        val outcome = rig.run()
+        expectTrue(outcome is mtl.sched.PageOutcome.Done, "done, got $outcome")
+        expectEquals(3, spy.opened.single().requests.size, "45 regions -> 3 requests")
+        val rendered = rig.rendered.last()
+        expectEquals(45, rendered.size, "every region rendered")
+        expectTrue(rendered.all { it.translatedText.startsWith("T(") }, "every region translated")
+    }
+
+    scenario("pipeline: a runaway translation falls back to its source") {
+        expectEquals("short", mtl.sched.guardHallucination("short", "x".repeat(200)), "runaway dropped")
+        expectEquals("訳", mtl.sched.guardHallucination("原文", "訳"), "faithful kept")
+    }
+
+    scenario("pipeline: the detector mask is released when OCR reads nothing") {
+        // The scan owned the detector's mask and returned null on an empty read; nothing
+        // closed it, so every page whose OCR missed leaked a full-page bitmap.
+        val mask = TrackedPageImage()
+        val rig = TestRig(
+            listOf(FakeProvider("local", ProviderKind.TEXT_LINES, { TranslationResult.Lines(listOf("Hello")) })),
+            ocrText = { "" },
+            detectMask = mask,
+        )
+        val outcome = rig.run()
+        expectTrue(outcome is mtl.sched.PageOutcome.Skipped, "skipped, got $outcome")
+        expectTrue(mask.closed, "the mask was released")
+    }
+}
+
+private fun runStoreScenarios() = runBlocking {
+    scenario("store: keys that differ past the filename limit stay distinct") {
+        // The identity rides at the tail of every key. Truncating the filename to 160 chars
+        // dropped it, so two translations of one page under different models shared a file
+        // and the second silently overwrote the first.
+        val dir = java.nio.file.Files.createTempDirectory("mtl-store").toFile()
+        try {
+            val store = mtl.store.DiskPageStore(dir)
+            val shared = "provider|" + "m".repeat(160)
+            val keyA = "page-hash|$shared-A|JA>en|fp"
+            val keyB = "page-hash|$shared-B|JA>en|fp"
+            store.storeContent(keyA, byteArrayOf(1))
+            store.storeContent(keyB, byteArrayOf(2))
+            expectEquals(1, store.lookupContent(keyA)?.first()?.toInt(), "first key intact")
+            expectEquals(2, store.lookupContent(keyB)?.first()?.toInt(), "second key intact")
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }
 
 private fun runSchedulerScenarios() = runBlocking {
@@ -650,6 +806,7 @@ fun main() {
     runDecisionScenarios()
     runUtilityScenarios()
     runPipelineScenarios()
+    runStoreScenarios()
     runSchedulerScenarios()
     println()
     if (failures.isNotEmpty()) {

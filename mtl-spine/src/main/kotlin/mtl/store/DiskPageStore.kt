@@ -95,7 +95,13 @@ class DiskPageStore(
 
     private fun safeKey(key: String): String {
         // Keys are hex/base64-ish today; this guards future formats and path traversal.
-        return key.replace(Regex("[^A-Za-z0-9._-]"), "_").take(160)
+        val sanitized = key.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        if (sanitized.length <= MAX_KEY_LENGTH) return sanitized
+        // Truncating is not safe: the tail of a key carries the cache identity, so two
+        // translations of the same page under different models would share one file and the
+        // second would silently overwrite the first. Fold the whole key instead.
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(sanitized.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
     }
 
     /**
@@ -112,6 +118,8 @@ class DiskPageStore(
     }
 
     private companion object {
+        /** Longest filename [safeKey] keeps verbatim; longer keys are folded to a digest. */
+        const val MAX_KEY_LENGTH = 160
         const val TMP_SUFFIX = ".tmp"
         const val TITLE_SUFFIX = ".title"
 

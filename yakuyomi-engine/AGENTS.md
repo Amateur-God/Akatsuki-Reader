@@ -154,6 +154,11 @@ are each already single-concern; do not split them for line count alone.
 
 ## Gotchas
 
+- OCR output convention is per model, not per engine: the bundled `ocr_int8.onnx` emits raw
+  logits, PP-OCRv5's graph ends in `Softmax` and emits probabilities. `CtcDecode` recognises a
+  normalised row and decodes both; anything that assumes one convention silently rejects every
+  line of the other (a log-softmax over probabilities gives ~1/d confidence, below `minProb`).
+  Check a new OCR model's last ONNX op before wiring it.
 - ML Kit beta4 API differs from docs: `Generation.getClient()` → `GenerativeModel`;
   `checkStatus(): Int` (0–3); `download(): Flow<DownloadStatus>`; request via
   `generateContentRequest(ImagePart, TextPart) { temperature; maxOutputTokens }`.

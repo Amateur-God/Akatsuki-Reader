@@ -377,6 +377,14 @@ class ModelManager(
             sanitizeCustomUrl(p.customDetectorModelUrl().get()).isNotBlank()
     }
 
+    /**
+     * True when a usable custom OCR model URL is set. The multilingual add-on must not
+     * outrank that model by file name, or the custom model downloads and is never used.
+     * Same sanitisation as [applyCustomModelUrls], so an unusable URL changes nothing.
+     */
+    fun customOcrActive(): Boolean =
+        sanitizeCustomUrl(prefs?.customOcrModelUrl()?.get().orEmpty()).isNotBlank()
+
     // KMK -->
     /**
      * True when the optional multilingual OCR add-on ([PP_OCR_V5], English + more) is present and

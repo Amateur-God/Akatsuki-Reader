@@ -112,7 +112,7 @@ for MAIN in "$HARNESS_DIR"/*Harness.kt; do
     # UpdateTimings is the Android-free accumulator behind the per-source update report
     # (issue #181): its arithmetic and concurrent recording are asserted directly.
     if [ "$NAME" = "LibraryUpdateTimingsHarness" ]; then
-        SOURCES=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/data/library/LibraryUpdateTimings.kt")
+        SOURCES=("$REPO_ROOT/app/src/main/java/eu/kanade/tachiyomi/data/library/UpdateTimings.kt")
     fi
     # Issue #174: the rule that decides whether a library badge may resolve a source yet. It is
     # the only thing left waiting for the extension scan, so it is pinned here: resolving early

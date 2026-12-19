@@ -9,11 +9,26 @@ internal fun WebGpuViewer.noteFeatureScrollDirection(delta: Int) {
     if (delta != 0) synchronized(scrollDirections) { scrollDirections[this] = if (delta > 0) 1 else -1 }
 }
 
-/** Signed distance in the current chapter; cross-chapter shells stay in the OTHER band. */
+/**
+ * Signed distance to [page], measured across the seam into the adjacent chapter.
+ *
+ * A page in the chapter the reader is scrolling into is the nearest content ahead, not an
+ * unrelated shell: measuring only inside the current chapter put a new chapter's whole preload
+ * window below pages far behind in the one already read, which is the boundary where the
+ * workers should be filling ahead. See [crossChapterDecodeDistance].
+ */
 internal fun WebGpuViewer.featureDecodeDistance(page: ViewerReaderPage): Int? {
     val current = currentPage as? ViewerReaderPage ?: return null
-    if (current.page.chapter.chapter.id != page.page.chapter.chapter.id) return null
-    return page.page.index - current.page.index
+    return crossChapterDecodeDistance(
+        currentChapterId = current.page.chapter.chapter.id,
+        currentIndex = current.page.index,
+        currentChapterSize = current.page.chapter.pages?.size,
+        pageChapterId = page.page.chapter.chapter.id,
+        pageIndex = page.page.index,
+        nextChapterId = current.nextChapter?.chapter?.id,
+        prevChapterId = current.prevChapter?.chapter?.id,
+        prevChapterSize = current.prevChapter?.pages?.size,
+    )
 }
 
 internal fun WebGpuViewer.decodePriorityOf(page: ViewerReaderPage, rendererDemanded: Boolean): Int {

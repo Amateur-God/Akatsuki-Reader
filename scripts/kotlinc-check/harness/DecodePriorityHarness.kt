@@ -16,6 +16,7 @@ import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.DECODE_PRIORITY_DISTANCE_CAP
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.DECODE_PRIORITY_ON_SCREEN
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.DECODE_PRIORITY_OTHER
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.PriorityDecodeQueue
+import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.crossChapterDecodeDistance
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.decodePriorityFor
 
 private class FakePage(val name: String)
@@ -160,6 +161,52 @@ fun main() {
     q4.enqueue(other, priority(null), lifoTies = false)
     q4.enqueue(farPreload, priority(64), lifoTies = false)
     check("a far preload outranks an unrelated shell", q4.pop() === farPreload && q4.pop() === other)
+
+    // --- across a chapter boundary ----------------------------------------------------------
+    // The reader is on page 15 of a 20-page chapter; the next chapter has a preload window and
+    // the previous one sits behind.
+    fun distance(
+        pageChapterId: Long?,
+        pageIndex: Int,
+        currentSize: Int? = 20,
+        prevSize: Int? = 12,
+    ): Int? = crossChapterDecodeDistance(
+        currentChapterId = 1L,
+        currentIndex = 15,
+        currentChapterSize = currentSize,
+        pageChapterId = pageChapterId,
+        pageIndex = pageIndex,
+        nextChapterId = 2L,
+        prevChapterId = 0L,
+        prevChapterSize = prevSize,
+    )
+
+    check("same chapter keeps the plain index distance", distance(1L, 16) == 1 && distance(1L, 5) == -10)
+    check("first page of the next chapter is the pages left ahead", distance(2L, 0) == 5)
+    check("next chapter continues from there", distance(2L, 3) == 8)
+    check("last page of the previous chapter is one step back", distance(0L, 11) == -16)
+    check("previous chapter continues from there", distance(0L, 0) == -27)
+    check("an unrelated chapter has no measurable distance", distance(9L, 0) == null)
+    check("no current chapter id falls back to unmeasured", crossChapterDecodeDistance(
+        currentChapterId = null, currentIndex = 15, currentChapterSize = 20,
+        pageChapterId = 2L, pageIndex = 0, nextChapterId = 2L, prevChapterId = 0L, prevChapterSize = 12,
+    ) == null)
+    check("an unknown next-chapter size still treats it as adjacent", distance(2L, 3, currentSize = null) == 4)
+    check("an unknown previous-chapter size cannot place it", distance(0L, 3, prevSize = null) == null)
+
+    // The regression this exists for: unmeasured pages fell to OTHER, below a page far behind in
+    // the chapter already read, so entering a chapter decoded its window last.
+    val nextChapterFirst = priority(distance(2L, 0)!!, scrollDirection = 1)
+    val farBehind = priority(-64, scrollDirection = 1)
+    check("the next chapter outranks a far-behind page", nextChapterFirst > farBehind)
+    check("without the measurement it would not", priority(null) < farBehind)
+
+    val boundaryQueue = PriorityDecodeQueue<FakePage> { it.name }
+    val entering = FakePage("entering")
+    val behind = FakePage("behind")
+    boundaryQueue.enqueue(behind, priority(-64, scrollDirection = 1), lifoTies = false)
+    boundaryQueue.enqueue(entering, priority(distance(2L, 0)!!, scrollDirection = 1), lifoTies = false)
+    check("the queue decodes the entering page first", boundaryQueue.pop() === entering)
 
     // --- negative and degenerate inputs -----------------------------------------------------
     // Int.MIN_VALUE is negative, so it lands in the behind band; what matters is that it clamps to

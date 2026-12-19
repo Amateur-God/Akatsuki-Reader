@@ -149,7 +149,11 @@ evict bad bytes.
 
 `PriorityDecodeQueue` uses `decodePriorityFor`: current > on-screen > renderer demand > directional
 preload, with distance capped and LIFO/FIFO tie rules intact. `HyoukanWebGpuScheduling` computes the
-chapter-local signed distance and last travel direction. `WebGpuViewer` uses the tested queue and a
+signed distance and last travel direction, and the distance continues across the seam into the
+adjacent chapter (`crossChapterDecodeDistance`): a page in the chapter being scrolled into is the
+nearest content ahead, so it must never fall to the OTHER band below pages far behind in the chapter
+already read. `DecodePriorityHarness` and `WebGpuDecodePriorityTest` pin the cross-chapter scale and
+ordering. `WebGpuViewer` uses the tested queue and a
 pool sized by `decodeParallelismFor`, not an unbounded executor. Every renderer `fetchPage` is also
 decode demand: a tall viewport or zoom can expose shells beyond the previous preload window, and those
 must not remain IDLE. Identical queue re-offers are no-ops; genuine priority changes still reorder.
@@ -537,6 +541,7 @@ nested class through a type alias - so `PageKey.Reader` does not compile.
 | A tall/zoomed-out viewport leaves later placeholders unloaded | `RenderDemandHarness`; renderer fetch must queue shells beyond the old preload window |
 | Repeated same-page placeholders | `DecodeTrace` stage, `recordEviction` churn, `ResidencyHarness`, cache resets and queue priority |
 | Tiles blur/reload every polling interval | `MemoryBudgetHarness`: steady pressure must not repeat `onLowMemory`; check `actedAtPressure` and recovery re-arming |
+| Stutter for a few seconds when scrolling into a new chapter | The adjacent chapter's preload window must be measured, not OTHER: `crossChapterDecodeDistance` continues the signed distance across the seam, and `DecodePriorityHarness` asserts that the entering chapter outranks a far-behind page. A chapter-local distance puts the whole new chapter below everything already read. |
 | Continuous scrolling latency on every device | `ContinuousPageFetchHarness`: the two ordinary render walks cost 24 first-frame navigation steps, not 600, and zero additional steps when unchanged; cache validation must stay scoped (98, not 1,300, on that unchanged pair), and evicted shells must fail the identity check |
 | Continuous frames rejected for a Stencil8 attachment mismatch | `ContinuousRenderPassHarness`; cache-off passes and every page/fade pipeline must agree |
 | Thin flickering black line between continuous pages | `ContinuousPageSeamHarness`; fast and cached pages must share the snapped camera and original-input page band, including long-document offsets. During entry animation, `continuousPageDrawPlan` must suppress static tiles entirely and the fade veil must use the same transformed band; drawing both paths causes a stationary/animated double image and doubles GPU work |

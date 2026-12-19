@@ -73,4 +73,43 @@ internal fun decodePriorityFor(
     val magnitude = minOf(kotlin.math.abs(distance.toLong()), DECODE_PRIORITY_DISTANCE_CAP.toLong()).toInt()
     return base + boost - magnitude
 }
+
+/**
+ * Signed page distance to [pageIndex], on the same scale as an in-chapter distance, when the page
+ * may sit in the chapter before or after the anchor's.
+ *
+ * The chapter-local distance answers null for every page outside the anchor's chapter, which
+ * conflated "the chapter the reader is scrolling into" with "an unrelated shell": on entering a
+ * new chapter its whole preload window fell to [DECODE_PRIORITY_OTHER], below pages far behind in
+ * the chapter already read, so the workers finished the pages behind before touching the ones
+ * ahead. That is exactly the boundary where the reader needs them.
+ *
+ * The scale continues the in-chapter one across the seam: the first page of the next chapter is
+ * `currentChapterSize - currentIndex` steps ahead (the pages left in this chapter, then the gap),
+ * and the last page of the previous chapter is `currentIndex + 1` steps behind. An unknown size
+ * degrades to the adjacent page rather than to null, because the neighbour is still nearer than
+ * anything unrelated. Null only when the page belongs to neither adjacent chapter.
+ */
+internal fun crossChapterDecodeDistance(
+    currentChapterId: Long?,
+    currentIndex: Int,
+    currentChapterSize: Int?,
+    pageChapterId: Long?,
+    pageIndex: Int,
+    nextChapterId: Long?,
+    prevChapterId: Long?,
+    prevChapterSize: Int?,
+): Int? {
+    if (currentChapterId == null || pageChapterId == null) return null
+    if (pageChapterId == currentChapterId) return pageIndex - currentIndex
+    if (pageChapterId == nextChapterId) {
+        val remaining = currentChapterSize?.let { (it - currentIndex).coerceAtLeast(1) } ?: 1
+        return remaining + pageIndex
+    }
+    if (pageChapterId == prevChapterId) {
+        val previous = prevChapterSize ?: return null
+        return -(currentIndex + previous - pageIndex)
+    }
+    return null
+}
 // KMK <--

@@ -80,7 +80,7 @@ jobs:
 
           \`$FILES\`
 
-          Nothing was released. Resolve it locally:
+          Nothing was rebased; pushes to akatsuki still release on the current base. Resolve it locally:
           \`\`\`
           git fetch https://github.com/PineappleTwilight/hyoukan.git --tags
           git rebase --onto $TAG \$(cut -d' ' -f1 .akatsuki/upstream-base) akatsuki
@@ -97,7 +97,8 @@ jobs:
             echo "::warning::Issues are turned off in this repository, so no issue was opened. Turn them on in Settings > General > Features to get one."
           fi
           echo "::error::Rebase onto $TAG conflicted in: $FILES"
-          exit 1
+          # A push of Akatsuki changes still releases, on the Hyoukan release the branch is on now.
+          if [ "$GITHUB_EVENT_NAME" != "push" ]; then exit 1; fi
   release:
     needs: sync
     # A push made with SYNC_TOKEN starts its own run (event "push"), which releases; without the PAT the push

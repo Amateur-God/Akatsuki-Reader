@@ -25,6 +25,7 @@ object AkatsukiPreferences {
     const val KEY_LIBRARY_BASELINE = "akatsuki_library_baseline"
     const val KEY_LIBRARY_BASELINE_SERVER = "akatsuki_library_baseline_server"
     const val KEY_DUPLICATE_REPAIR_DONE = "akatsuki_duplicate_repair_v3_done"
+    const val KEY_MIGRATION_SEQ = "akatsuki_migration_seq"
 
     val prefs: SharedPreferences by lazy { sourcePreferences("source_$AKATSUKI_SERVER_SOURCE_ID") }
 
@@ -104,6 +105,19 @@ object AkatsukiPreferences {
             putString(KEY_LIBRARY_BASELINE_SERVER, serverUrl)
         }
     }
+
+    /**
+     * The last server migration (its seq) the app applied, as `server url\tseq`; null before the first, or for
+     * another server.
+     */
+    var migrationSeq: Long?
+        get() = prefs.getString(KEY_MIGRATION_SEQ, null)
+            ?.takeIf { it.substringBefore('\t') == serverUrl }
+            ?.substringAfter('\t')
+            ?.toLongOrNull()
+        set(value) = prefs.edit {
+            if (value == null) remove(KEY_MIGRATION_SEQ) else putString(KEY_MIGRATION_SEQ, "$serverUrl\t$value")
+        }
 
     /** Whether the one-time merge of empty copies made by v2.0.7.3's first library sync has run. */
     var duplicateRepairDone: Boolean

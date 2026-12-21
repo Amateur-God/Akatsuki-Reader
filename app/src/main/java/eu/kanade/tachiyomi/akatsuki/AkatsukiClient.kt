@@ -119,7 +119,7 @@ object AkatsukiClient {
         response.request.newBuilder().header("Authorization", Credentials.basic(user, pass)).build()
     }
 
-    private val graphqlUrl: String
+    internal val graphqlUrl: String
         get() {
             val base = AkatsukiPreferences.serverUrl
             if (base.isBlank()) throw AkatsukiException("Set the Akatsuki server address in Browse → Akatsuki Server → settings")

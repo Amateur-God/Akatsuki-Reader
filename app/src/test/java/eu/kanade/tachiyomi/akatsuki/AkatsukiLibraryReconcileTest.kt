@@ -2,6 +2,9 @@ package eu.kanade.tachiyomi.akatsuki
 
 import eu.kanade.tachiyomi.akatsuki.AkatsukiLibrarySync.Candidate
 import eu.kanade.tachiyomi.akatsuki.AkatsukiLibrarySync.Key
+import eu.kanade.tachiyomi.akatsuki.AkatsukiLibrarySync.ServerMigration
+import eu.kanade.tachiyomi.akatsuki.AkatsukiLibrarySync.migrationTarget
+import eu.kanade.tachiyomi.akatsuki.AkatsukiLibrarySync.migrationsToApply
 import eu.kanade.tachiyomi.akatsuki.AkatsukiLibrarySync.reconcile
 import eu.kanade.tachiyomi.akatsuki.AkatsukiLibrarySync.repairPairs
 import eu.kanade.tachiyomi.akatsuki.AkatsukiLibrarySync.settledBaseline
@@ -198,5 +201,42 @@ class AkatsukiLibraryReconcileTest {
                 Candidate(2, "Series", onServerSource = false, empty = false, inLibrary = false, lastRead = 500),
             ),
         ) shouldBe listOf(2L to 1L)
+    }
+
+    @Test
+    fun `a migration caught halfway moves the old entry onto the new empty copy`() {
+        val old = Candidate(1, "Zig the Blacksmith", onServerSource = true, empty = false, addedAt = 100, lastRead = 900)
+        val copy = Candidate(2, "Zig the Blacksmith", onServerSource = true, empty = false, addedAt = 200, noHistory = true)
+        migrationTarget(listOf(old, copy), old.title, old)?.id shouldBe 2L
+    }
+
+    @Test
+    fun `no move when the other entry has its own history, is older, or is not the only one`() {
+        val old = Candidate(1, "Series", onServerSource = true, empty = false, addedAt = 100, lastRead = 900)
+        val read = Candidate(2, "Series", onServerSource = true, empty = false, addedAt = 200, lastRead = 50, noHistory = false)
+        migrationTarget(listOf(old, read), "Series", old).shouldBeNull()
+        val older = Candidate(3, "Series", onServerSource = true, empty = true, addedAt = 10)
+        migrationTarget(listOf(old, older), "Series", old).shouldBeNull()
+        val copyA = Candidate(4, "Series", onServerSource = true, empty = true, addedAt = 200)
+        val copyB = Candidate(5, "Series", onServerSource = true, empty = true, addedAt = 300)
+        migrationTarget(listOf(old, copyA, copyB), "Series", old).shouldBeNull()
+        val appExtension = Candidate(6, "Series", onServerSource = false, empty = true, addedAt = 200)
+        migrationTarget(listOf(old, appExtension), "Series", old).shouldBeNull()
+        val notInLibrary = Candidate(7, "Series", onServerSource = true, empty = true, addedAt = 200, inLibrary = false)
+        migrationTarget(listOf(old, notInLibrary), "Series", old).shouldBeNull()
+    }
+
+    @Test
+    fun `server migrations apply to entries the app has, once each`() {
+        val old = Key(1, "/old")
+        val other = Key(1, "/other")
+        val events = listOf(
+            ServerMigration(10, old, Key(2, "/first")),
+            ServerMigration(11, Key(1, "/not-here"), Key(2, "/x")),
+            ServerMigration(12, old, Key(2, "/second")),
+            ServerMigration(13, other, Key(99, "/not-a-server-source")),
+        )
+        migrationsToApply(events, app = setOf(old, other), ids = setOf(1, 2)) shouldBe
+            listOf(ServerMigration(12, old, Key(2, "/second")))
     }
 }

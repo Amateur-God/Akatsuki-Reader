@@ -198,6 +198,8 @@ class MigrateMangaUseCase(
             )
 
             updateManga.awaitAll(listOfNotNull(currentMangaUpdate, targetMangaUpdate))
+            // Akatsuki: a move between server sources goes to the server at once (and from there to the web UI and other apps)
+            if (replace) eu.kanade.tachiyomi.akatsuki.AkatsukiLibrarySync.onAppMigrated(current, target)
             // KMK -->
             // A migrated source inside a merged entry must replace that source in the merge
             // instead of leaving the merged entry pointing at the old entry. (Merged entries

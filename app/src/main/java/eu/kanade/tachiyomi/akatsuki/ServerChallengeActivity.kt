@@ -87,6 +87,8 @@ class ServerChallengeActivity : BaseActivity() {
                 webView = page,
                 host = host,
                 widget = null,
+                // the server's browser page is always the check itself
+                challengePage = true,
                 onCancel = { cancel() },
                 onRetry = { page.reload() },
                 note = "This runs in your Akatsuki server's browser and closes by itself once it's done.",

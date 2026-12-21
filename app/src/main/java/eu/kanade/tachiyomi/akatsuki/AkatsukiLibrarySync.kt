@@ -105,6 +105,10 @@ object AkatsukiLibrarySync {
 
     internal data class Entry(val manga: Manga, val categories: Set<String>, val readCount: Long)
 
+    /** What of a library snapshot the sync acts on: membership, categories and read counts. */
+    internal fun syncedView(entries: Map<Key, Entry>): Map<Key, Pair<Set<String>, Long>> =
+        entries.mapValues { (_, entry) -> entry.categories to entry.readCount }
+
     /** What changed between two library snapshots. Pure, so it is unit-tested. */
     internal data class Diff(
         val added: List<Entry>,
@@ -180,7 +184,9 @@ object AkatsukiLibrarySync {
                 }
             }
                 .filterNotNull()
-                .distinctUntilChanged()
+                // A library update rewrites every manga row (new chapters, last update): that changes nothing the sync
+                // looks at, and re-reading the server's whole library for it every few seconds slowed everything down.
+                .distinctUntilChanged { old, new -> old.first == new.first && syncedView(old.second) == syncedView(new.second) }
                 .collectLatest { (ids, current) ->
                     // Let bursts (bulk add, migration, reading) settle into one sync.
                     delay(3.seconds)
@@ -206,6 +212,7 @@ object AkatsukiLibrarySync {
                     }
                 }
         }
+        AkatsukiMigrationFeed.start(scope)
         if (pullJob?.isActive != true) {
             pullJob = scope.launch {
                 while (true) {
@@ -213,6 +220,11 @@ object AkatsukiLibrarySync {
                     if (syncedAt > 0 && AkatsukiPreferences.isConfigured &&
                         eu.kanade.tachiyomi.network.interceptor.CloudflareChallenge.isAppInForeground()
                     ) {
+                        try {
+                            applyServerMigrations()
+                        } catch (e: Exception) {
+                            logcat(throwable = e) { "Akatsuki: could not read the server's migrations" }
+                        }
                         try {
                             reconcileNow()
                         } catch (e: Exception) {
@@ -370,6 +382,17 @@ object AkatsukiLibrarySync {
     }
 
     /**
+     * The entry that [removed] (titled [title], dropped from the server's library) moves onto: the one empty copy of
+     * the same series on a server source, added to the library after it. A WebUI migration adds the new entry to the
+     * server's library before it drops the old one, so a sync that runs in between pulls the new one in as an empty
+     * copy; the old one, with the history and categories, is then dropped. Null when there is no such copy. Pure, so it
+     * is unit-tested.
+     */
+    internal fun migrationTarget(candidates: List<Candidate>, title: String, removed: Candidate): Candidate? =
+        twinOf(candidates.filter { it.inLibrary }, title, removed.id)
+            ?.takeIf { it.onServerSource && it.noHistory && it.addedAt >= removed.addedAt }
+
+    /**
      * Pairs (from, to) of entries to merge: an empty copy on a server source, added to the library since [since],
      * and the entry of the same series that holds the reading history or categories. That is the one such entry in
      * the library or, failing that, the entry removed from the library that was read most recently (an old source's
@@ -429,6 +452,7 @@ object AkatsukiLibrarySync {
 
     /** Moves [from] onto [to] with the app's migration: chapters read, history, categories and the rest go along. */
     private suspend fun merge(from: Manga, to: Manga, keepCategories: Boolean = false): Boolean = try {
+        movingBySync += from.id
         // categories the user already gave [to] stay; the old entry's would replace them
         val flags = if (keepCategories) AkatsukiLibraryMove.flags - MigrationFlag.CATEGORY else AkatsukiLibraryMove.flags
         globalAppGraph.migrateMangaUseCase(from, to, replace = true, presetFlags = flags)
@@ -441,6 +465,122 @@ object AkatsukiLibrarySync {
         if (e is kotlinx.coroutines.CancellationException) throw e
         logcat(throwable = e) { "Akatsuki: could not merge ${from.title} into its server entry" }
         false
+    } finally {
+        movingBySync -= from.id
+    }
+
+    /** Entries the sync itself is moving; their migration came from the server, so it is not reported back. */
+    private val movingBySync: MutableSet<Long> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** A migration the server recorded: the series at [from] moved to [to]. */
+    internal data class ServerMigration(val seq: Long, val from: Key, val to: Key)
+
+    /**
+     * The migrations to apply here: those whose old entry is in the app library and whose new entry is on one of the
+     * server's sources [ids], one per old entry (the latest). Pure, so it is unit-tested.
+     */
+    internal fun migrationsToApply(events: List<ServerMigration>, app: Set<Key>, ids: Set<Long>): List<ServerMigration> =
+        events
+            .filter { it.from in app && it.to.sourceId in ids && it.from != it.to }
+            .associateBy { it.from }
+            .values
+            .sortedBy { it.seq }
+
+    /**
+     * Moves app entries across for the migrations the server recorded since the last one applied here (in the web
+     * UI, or in another app), the way the app's own migration does: reads, history and categories go along. Called as
+     * soon as the server announces one, and on every library check in case an announcement was missed.
+     */
+    suspend fun applyServerMigrations() {
+        if (!AkatsukiPreferences.isConfigured) return
+        val ids = AkatsukiSources.sources.value.map { akatsukiSourceId(it.id) }.toSet()
+        if (ids.isEmpty()) return
+        reconcileLock.withLock {
+            val after = AkatsukiPreferences.migrationSeq
+            val data = AkatsukiClient.query(
+                """
+                query(${'$'}after: LongString) {
+                  akatsukiMigrations(after: ${'$'}after) { seq fromSourceId fromUrl toSourceId toUrl }
+                }
+                """.trimIndent(),
+                buildJsonObject { if (after != null) put("after", after.toString()) },
+            )
+            val events = data["akatsukiMigrations"]?.jsonArray.orEmpty().mapNotNull { node ->
+                val obj = node.jsonObject
+                ServerMigration(
+                    seq = obj["seq"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: return@mapNotNull null,
+                    from = Key(
+                        akatsukiSourceId(obj["fromSourceId"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null),
+                        obj["fromUrl"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null,
+                    ),
+                    to = Key(
+                        akatsukiSourceId(obj["toSourceId"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null),
+                        obj["toUrl"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null,
+                    ),
+                )
+            }
+            if (events.isEmpty()) return@withLock
+            val library = globalAppGraph.getLibraryManga.await().filter { it.manga.source in ids }
+                .associateBy { it.manga.key() }
+            var moved = 0
+            for (event in migrationsToApply(events, library.keys, ids)) {
+                val old = library[event.from]?.manga ?: continue
+                val target = globalAppGraph.networkToLocalManga(
+                    Manga.create().copy(
+                        source = event.to.sourceId,
+                        url = event.to.url,
+                        ogTitle = old.ogTitle,
+                        ogThumbnailUrl = old.ogThumbnailUrl,
+                        initialized = false,
+                    ),
+                    updateInfo = false,
+                )
+                // categories the new entry already has here (it was in the library already) stay
+                if (merge(old, target, keepCategories = library.containsKey(event.to))) moved++
+            }
+            // a move that failed (server offline) is retried with the next announcement or library check
+            if (moved == migrationsToApply(events, library.keys, ids).size) {
+                AkatsukiPreferences.migrationSeq = events.maxOf { it.seq }
+            }
+            if (moved > 0) logcat { "Akatsuki: moved $moved library entries for migrations made on the server" }
+        }
+    }
+
+    /**
+     * The app migrated [from] to [to]. When both are on the server's sources, the server is told straight away, so
+     * it takes the old entry out of its library and the web UI and other apps move theirs too.
+     */
+    fun onAppMigrated(from: Manga, to: Manga) {
+        if (from.id in movingBySync || !AkatsukiPreferences.isConfigured) return
+        val ids = AkatsukiSources.sources.value.map { akatsukiSourceId(it.id) }.toSet()
+        if (from.source !in ids || to.source !in ids) return
+        scope.launch {
+            try {
+                val rows = serverLibrary()[from.key()]?.ids.orEmpty()
+                val fromIds = rows.ifEmpty { listOfNotNull(serverId(from)) }
+                val toId = serverId(to) ?: return@launch
+                if (fromIds.isEmpty()) return@launch
+                // in the server's library first: the server downloads its chapters, and the old one leaves it
+                setInLibrary(listOf(Entry(to, emptySet(), 0)), inLibrary = true)
+                AkatsukiClient.query(
+                    """
+                    mutation(${'$'}from: [Int!]!, ${'$'}to: Int!) {
+                      akatsukiRecordMigration(fromMangaIds: ${'$'}from, toMangaId: ${'$'}to) { seq }
+                    }
+                    """.trimIndent(),
+                    buildJsonObject {
+                        put("from", ids(fromIds))
+                        put("to", toId)
+                    },
+                )
+                removeFromServer(mapOf(from.key() to rows))
+                logcat { "Akatsuki: told the server about the migration of ${from.title}" }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                // the library sync still adds the new entry; the old one then follows the removal setting
+                logcat(throwable = e) { "Akatsuki: could not tell the server about the migration of ${from.title}" }
+            }
+        }
     }
 
     /**
@@ -564,7 +704,9 @@ object AkatsukiLibrarySync {
         // back from the server's library on the next sync.
         val removed = removeFromServer(plan.removeFromServer.associateWith { server[it]?.ids.orEmpty() })
         val appCategories = if (plan.addToApp.isEmpty()) emptyMap() else globalAppGraph.getCategories.await().associate { it.name to it.id }
-        val candidates = if (plan.addToApp.isEmpty()) emptyList() else candidates(ids)
+        val candidates = if (plan.addToApp.isEmpty() && plan.removeFromApp.isEmpty()) emptyList() else candidates(ids)
+        // entries already moved onto their server entry above
+        val movedAway = HashSet<Long>()
         for (key in plan.addToApp) {
             val entry = server[key] ?: continue
             val manga = globalAppGraph.networkToLocalManga(
@@ -584,14 +726,28 @@ object AkatsukiLibrarySync {
             val twin = twinOf(candidates, entry.title, manga.id)
                 ?.let { globalAppGraph.getManga.await(it.id) }
                 ?.takeIf { it.key() in plan.removeFromApp || it.source !in ids }
-            if (twin != null && merge(twin, manga)) continue
+            if (twin != null && merge(twin, manga)) {
+                movedAway += twin.id
+                continue
+            }
             pulledFromServer += key
             globalAppGraph.updateManga.awaitUpdateFavorite(manga.id, true)
             val categoryIds = entry.categories.mapNotNull { appCategories[it] }
             if (categoryIds.isNotEmpty()) globalAppGraph.setMangaCategories.await(manga.id, categoryIds)
         }
         for (key in plan.removeFromApp) {
-            val manga = current[key]?.manga ?: continue
+            val manga = current[key]?.manga?.takeIf { it.id !in movedAway } ?: continue
+            // A WebUI migration a sync caught halfway: the new entry is already here as an empty copy. Move this one
+            // onto it, so its history and categories are not dropped with it.
+            val removed = candidates.firstOrNull { it.id == manga.id }
+            val copy = removed
+                ?.let { migrationTarget(candidates, manga.ogTitle, it) }
+                ?.let { globalAppGraph.getManga.await(it.id) }
+                ?.takeIf { it.key() in server }
+            if (copy != null && merge(manga, copy, keepCategories = candidates.any { it.id == copy.id && !it.empty })) {
+                logcat { "Akatsuki: moved ${manga.title} onto its migrated server entry" }
+                continue
+            }
             globalAppGraph.updateManga.awaitUpdateFavorite(manga.id, false)
         }
         AkatsukiPreferences.setLibraryBaseline(

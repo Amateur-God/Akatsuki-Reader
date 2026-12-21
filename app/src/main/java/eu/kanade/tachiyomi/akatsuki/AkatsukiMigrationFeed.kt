@@ -56,12 +56,18 @@ object AkatsukiMigrationFeed {
                 }
                 val outcome = runConnection()
                 // a server without the feed (older version) answers with an error: check back now and then
-                delay(if (outcome == Outcome.UNSUPPORTED) 10.minutes else 15.seconds)
+                delay(
+                    when (outcome) {
+                        Outcome.UNSUPPORTED -> 10.minutes
+                        Outcome.REFUSED -> 1.minutes
+                        Outcome.CLOSED -> 15.seconds
+                    },
+                )
             }
         }
     }
 
-    private enum class Outcome { CLOSED, UNSUPPORTED }
+    private enum class Outcome { CLOSED, REFUSED, UNSUPPORTED }
 
     private suspend fun runConnection(): Outcome {
         val done = CompletableDeferred<Outcome>()
@@ -83,7 +89,7 @@ object AkatsukiMigrationFeed {
                             put("type", "connection_init")
                             putJsonObject("payload") {
                                 AkatsukiPreferences.accessToken?.takeIf { it.isNotBlank() }
-                                    ?.let { put("Authorization", "Bearer $it") }
+                                    ?.let { put("Authorization", it) }
                             }
                         }.toString(),
                     )
@@ -106,8 +112,12 @@ object AkatsukiMigrationFeed {
                         "next" -> wake.trySend(Unit)
                         "ping" -> webSocket.send("""{"type":"pong"}""")
                         "error" -> {
-                            logcat { "Akatsuki: the server has no migration feed ($text)" }
-                            done.complete(Outcome.UNSUPPORTED)
+                            // an older server doesn't know the field; anything else is most likely an expired login,
+                            // which the next ordinary request renews
+                            val unknownField = "FieldUndefined" in text || "ValidationError" in text
+                            logcat { "Akatsuki: the server refused the migration feed ($text)" }
+                            if (!unknownField) wake.trySend(Unit)
+                            done.complete(if (unknownField) Outcome.UNSUPPORTED else Outcome.REFUSED)
                             webSocket.close(1000, null)
                         }
                         "complete" -> {

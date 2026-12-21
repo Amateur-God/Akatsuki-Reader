@@ -10,9 +10,9 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
@@ -165,6 +165,7 @@ object AkatsukiLibrarySync {
             delay(SNAPSHOT_GAP)
         }
 
+    @OptIn(kotlinx.coroutines.FlowPreview::class)
     fun start() {
         if (job?.isActive == true) return
         job = scope.launch {
@@ -187,9 +188,13 @@ object AkatsukiLibrarySync {
                 // A library update rewrites every manga row (new chapters, last update): that changes nothing the sync
                 // looks at, and re-reading the server's whole library for it every few seconds slowed everything down.
                 .distinctUntilChanged { old, new -> old.first == new.first && syncedView(old.second) == syncedView(new.second) }
-                .collectLatest { (ids, current) ->
-                    // Let bursts (bulk add, migration, reading) settle into one sync.
-                    delay(3.seconds)
+                // Let bursts (bulk add, migration, reading) settle into one sync.
+                .debounce(3.seconds)
+                // A sync runs to the end: its own changes (moving entries across) make new snapshots, and restarting
+                // it for each one, re-reading both libraries every time, is what made a migration crawl. The newest
+                // snapshot waits and goes next.
+                .conflate()
+                .collect { (ids, current) ->
                     val before = previous
                     val change = diff(before, current, AkatsukiPreferences.pendingReadPush)
                     try {
@@ -479,12 +484,19 @@ object AkatsukiLibrarySync {
      * The migrations to apply here: those whose old entry is in the app library and whose new entry is on one of the
      * server's sources [ids], one per old entry (the latest). Pure, so it is unit-tested.
      */
-    internal fun migrationsToApply(events: List<ServerMigration>, app: Set<Key>, ids: Set<Long>): List<ServerMigration> =
-        events
-            .filter { it.from in app && it.to.sourceId in ids && it.from != it.to }
-            .associateBy { it.from }
-            .values
-            .sortedBy { it.seq }
+    internal fun migrationsToApply(events: List<ServerMigration>, app: Set<Key>, ids: Set<Long>): List<ServerMigration> {
+        // the latest move of each entry; a series moved twice (A to B, then B to C) goes straight to where it ended
+        val next = events.sortedBy { it.seq }.associateBy { it.from }
+        return app.mapNotNull { start ->
+            var step = next[start] ?: return@mapNotNull null
+            val seen = hashSetOf(start)
+            while (true) {
+                if (!seen.add(step.to)) return@mapNotNull null // moved back where it was: nothing to do
+                step = next[step.to]?.takeIf { it.seq > step.seq } ?: break
+            }
+            ServerMigration(step.seq, start, step.to).takeIf { it.to.sourceId in ids }
+        }.sortedBy { it.seq }
+    }
 
     /**
      * Moves app entries across for the migrations the server recorded since the last one applied here (in the web

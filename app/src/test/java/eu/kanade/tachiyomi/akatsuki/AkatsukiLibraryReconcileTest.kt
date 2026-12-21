@@ -239,4 +239,18 @@ class AkatsukiLibraryReconcileTest {
         migrationsToApply(events, app = setOf(old, other), ids = setOf(1, 2)) shouldBe
             listOf(ServerMigration(12, old, Key(2, "/second")))
     }
+
+    @Test
+    fun `a series moved twice goes straight to where it ended, and one moved back stays`() {
+        val a = Key(1, "/a")
+        val b = Key(2, "/b")
+        val c = Key(3, "/c")
+        val ids = setOf(1L, 2L, 3L)
+        migrationsToApply(listOf(ServerMigration(1, a, b), ServerMigration(2, b, c)), setOf(a), ids) shouldBe
+            listOf(ServerMigration(2, a, c))
+        migrationsToApply(listOf(ServerMigration(1, a, b), ServerMigration(2, b, a)), setOf(a), ids).shouldBeEmpty()
+        // an older move out of the target doesn't count
+        migrationsToApply(listOf(ServerMigration(1, b, c), ServerMigration(2, a, b)), setOf(a), ids) shouldBe
+            listOf(ServerMigration(2, a, b))
+    }
 }

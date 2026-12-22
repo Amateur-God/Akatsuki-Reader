@@ -653,6 +653,23 @@ class NotificationReceiver : BroadcastReceiver() {
             return PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE)
         }
 
+        // AK -->
+        /** Returns [PendingIntent] that opens the screen installing a restored library's extensions. */
+        internal fun openRestoredExtensionsPendingActivity(context: Context): PendingIntent {
+            val intent = Intent(context, MainActivity::class.java).apply {
+                action = MainActivity.INTENT_RESTORED_EXTENSIONS
+                flags = Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra("notificationId", Notifications.ID_RESTORE_EXTENSIONS)
+            }
+            return PendingIntent.getActivity(
+                context,
+                Notifications.ID_RESTORE_EXTENSIONS,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        }
+        // AK <--
+
         // KMK -->
         /**
          * Returns [PendingIntent] that opens the error log file in an external viewer

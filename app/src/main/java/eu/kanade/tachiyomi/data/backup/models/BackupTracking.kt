@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.data.backup.models
 
+import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.protobuf.ProtoNumber
 import tachiyomi.domain.track.model.Track
@@ -7,9 +8,13 @@ import tachiyomi.domain.track.model.Track
 @Serializable
 data class BackupTracking(
     // in 1.x some of these values have different types or names
-    @ProtoNumber(1) var syncId: Int,
+    // AK --> the previous Akatsuki app left these out at their defaults; @EncodeDefault keeps writing them
+    @ProtoNumber(1) @EncodeDefault var syncId: Int = 0,
+    // AK <--
     // LibraryId is not null in 1.x
-    @ProtoNumber(2) var libraryId: Long,
+    // AK --> the previous Akatsuki app left these out at their defaults; @EncodeDefault keeps writing them
+    @ProtoNumber(2) @EncodeDefault var libraryId: Long = 0,
+    // AK <--
     @Deprecated("Use mediaId instead", level = DeprecationLevel.WARNING)
     @ProtoNumber(3)
     var mediaIdInt: Int = 0,

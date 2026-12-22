@@ -73,6 +73,10 @@ object Notifications {
     const val ID_SYNC_PROGRESS = -505
     const val ID_SYNC_COMPLETE = -506
 
+    // AK -->
+    const val ID_RESTORE_EXTENSIONS = -507
+    // AK <--
+
     /**
      * Notification channel used for Incognito Mode
      */

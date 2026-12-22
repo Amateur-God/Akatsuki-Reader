@@ -69,7 +69,7 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
         beforeSync()
 
         try {
-            val remoteSData = pullSyncData()
+            val remoteSData = pullSyncData(/* AK --> */ syncData.backup /* AK <-- */)
 
             if (remoteSData != null) {
                 // Get local unique device ID
@@ -105,7 +105,7 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
         googleDriveService.refreshToken()
     }
 
-    private fun pullSyncData(): SyncData? {
+    private /* AK --> */ suspend /* AK <-- */ fun pullSyncData(/* AK --> */ local: Backup? /* AK <-- */): SyncData? {
         val drive = googleDriveService.driveService
             ?: throw Exception(context.stringResource(SYMR.strings.google_drive_not_signed_in))
 
@@ -122,7 +122,7 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
             drive.files().get(gdriveFileId).executeMediaAsInputStream().use { inputStream ->
                 GZIPInputStream(inputStream).use { gzipInputStream ->
                     val byteArray = gzipInputStream.readBytes()
-                    val backup = protoBuf.decodeFromByteArray(Backup.serializer(), byteArray)
+                    val backup = /* AK --> */ decodeRemote(byteArray, local, protoBuf) /* AK <-- */
                     val deviceId = fileList[0].appProperties["deviceId"] ?: ""
                     return SyncData(deviceId = deviceId, backup = backup)
                 }

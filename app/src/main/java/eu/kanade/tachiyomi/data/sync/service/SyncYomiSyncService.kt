@@ -66,7 +66,7 @@ class SyncYomiSyncService(
         reportSyncEvent(SyncEventStatus.SYNC_STARTED)
 
         try {
-            val (remoteData, etag) = pullSyncData()
+            val (remoteData, etag) = pullSyncData(/* AK --> */ syncData.backup /* AK <-- */)
 
             val finalSyncData = if (remoteData != null) {
                 assert(etag.isNotEmpty()) { "ETag should never be empty if remote data is not null" }
@@ -106,7 +106,7 @@ class SyncYomiSyncService(
         }
     }
 
-    private suspend fun pullSyncData(): Pair<SyncData?, String> {
+    private suspend fun pullSyncData(/* AK --> */ local: Backup? /* AK <-- */): Pair<SyncData?, String> {
         val host = syncPreferences.clientHost().get()
         val apiKey = syncPreferences.clientAPIKey().get()
         val downloadUrl = "$host/api/sync/content"
@@ -146,7 +146,7 @@ class SyncYomiSyncService(
             }
 
             return try {
-                val backup = protoBuf.decodeFromByteArray(Backup.serializer(), byteArray)
+                val backup = /* AK --> */ decodeRemote(byteArray, local, protoBuf) /* AK <-- */
                 return Pair(SyncData(backup = backup), newETag)
             } catch (_: SerializationException) {
                 logcat(LogPriority.INFO) {

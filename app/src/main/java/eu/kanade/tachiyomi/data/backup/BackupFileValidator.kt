@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.data.backup
 
 import android.content.Context
 import android.net.Uri
+import eu.kanade.tachiyomi.akatsuki.backup.HyoukanBackupTransformer
 import eu.kanade.tachiyomi.data.track.TrackerManager
 import tachiyomi.domain.source.service.SourceManager
 import uy.kohesive.injekt.Injekt
@@ -21,7 +22,16 @@ class BackupFileValidator(
      */
     fun validate(uri: Uri): Results {
         val backup = try {
-            BackupDecoder(context).decode(uri)
+            // AK -->
+            val decoder = BackupDecoder(context)
+            val bytes = decoder.readBytes(uri)
+            val backup = decoder.decode(bytes)
+            // A backup from the previous Akatsuki app is checked as it will be restored: converted
+            HyoukanBackupTransformer(sourceManager.getAll().map { it.id })
+                .transform(backup, decoder.decodeHyoukan(bytes))
+                ?.backup
+                ?: backup
+            // AK <--
         } catch (e: Exception) {
             throw IllegalStateException(e)
         }

@@ -82,12 +82,23 @@ class ExtensionManager(
     private val installedExtensionMapFlow = MutableStateFlow(emptyMap<String, Extension.Installed>())
     val installedExtensionsFlow = installedExtensionMapFlow.mapExtensions(scope)
 
+    // AK --> The flow above only follows the map once something collects it
+    val installedExtensions: List<Extension.Installed>
+        get() = installedExtensionMapFlow.value.values.toList()
+    // AK <--
+
     private val availableExtensionMapFlow = MutableStateFlow(emptyMap<String, Extension.Available>())
 
     // SY -->
     val availableExtensionsFlow = availableExtensionMapFlow.map { it.filterNotBlacklisted().values.toList() }
         .stateIn(scope, SharingStarted.Lazily, availableExtensionMapFlow.value.values.toList())
     // SY <--
+
+    // AK -->
+    /** The extensions the stores list now, for callers outside a flow (availableExtensionsFlow starts lazily). */
+    val availableExtensions: List<Extension.Available>
+        get() = availableExtensionMapFlow.value.filterNotBlacklisted().values.toList()
+    // AK <--
 
     private val untrustedExtensionMapFlow = MutableStateFlow(emptyMap<String, Extension.Untrusted>())
     val untrustedExtensionsFlow = untrustedExtensionMapFlow.mapExtensions(scope)

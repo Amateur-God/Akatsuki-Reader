@@ -13,6 +13,7 @@ import androidx.work.WorkInfo
 import androidx.work.WorkQuery
 import androidx.work.WorkerParameters
 import eu.kanade.domain.sync.SyncPreferences
+import eu.kanade.tachiyomi.akatsuki.upgrade.LegacyUpgrade
 import eu.kanade.tachiyomi.data.SyncStatus
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.util.system.isOnline
@@ -21,7 +22,9 @@ import eu.kanade.tachiyomi.util.system.setForegroundSafely
 import eu.kanade.tachiyomi.util.system.workManager
 import kotlinx.coroutines.runBlocking
 import logcat.LogPriority
+import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.i18n.kmk.KMR
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.util.concurrent.TimeUnit
@@ -36,6 +39,14 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
     // KMK <--
 
     override suspend fun doWork(): Result {
+        // AK --> The old app's library is not converted yet: this would sync an empty or half-restored one over it
+        if (LegacyUpgrade.isPending(context)) {
+            if (tags.contains(TAG_AUTO)) return Result.retry()
+            notifier.showSyncError(context.stringResource(KMR.strings.legacy_upgrade_blocks_sync))
+            return Result.failure()
+        }
+        // AK <--
+
         if (tags.contains(TAG_AUTO)) {
             if (!context.isOnline()) {
                 return Result.retry()

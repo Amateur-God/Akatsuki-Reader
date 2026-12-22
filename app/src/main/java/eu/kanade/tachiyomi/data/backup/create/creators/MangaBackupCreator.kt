@@ -150,6 +150,7 @@ private fun Manga.toBackupManga(/* SY --> */customMangaInfo: CustomMangaInfo?/* 
         scanlatorPriority = this.scanlatorPriority,
         blacklistedChapters = this.blacklistedChapters,
         scanlatorRangeRules = this.scanlatorRangeRules,
+        fetchInterval = this.fetchInterval.takeIf { it < 0 } ?: 0,
         // AK <--
         // SY -->
     ).also { backupManga ->

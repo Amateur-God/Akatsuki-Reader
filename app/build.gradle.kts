@@ -321,6 +321,9 @@ dependencies {
 
     // Tests
     testImplementation(libs.bundles.test)
+    // AK --> The bundled SQLite for the computer the tests run on (the upgrade from the old app reads its database)
+    testImplementation(androidx.sqlite.bundled.jvm)
+    // AK <--
     testRuntimeOnly(libs.junit.platform.launcher)
 
     // For detecting memory leaks; see https://square.github.io/leakcanary/

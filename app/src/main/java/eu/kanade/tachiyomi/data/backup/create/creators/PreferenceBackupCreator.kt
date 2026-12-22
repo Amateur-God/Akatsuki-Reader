@@ -41,7 +41,8 @@ class PreferenceBackupCreator(
     }
 
     @Suppress("UNCHECKED_CAST")
-    private fun Map<String, *>.toBackupPreferences(): List<BackupPreference> {
+    /* AK --> */
+    internal /* AK <-- */ fun Map<String, *>.toBackupPreferences(): List<BackupPreference> {
         return this
             .filterKeys { !Preference.isAppState(it) }
             .mapNotNull { (key, value) ->

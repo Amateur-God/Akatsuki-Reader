@@ -18,6 +18,7 @@ import tachiyomi.core.common.i18n.pluralStringResource
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.storage.displayablePath
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.kmk.KMR
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
@@ -159,6 +160,10 @@ class BackupNotifier(private val context: Context) {
         path: String?,
         file: String?,
         sync: Boolean,
+        // AK -->
+        /** The log holds an import report, so it is offered even without errors. */
+        hasReport: Boolean = false,
+        // AK <--
     ) {
         val contentTitle = if (sync) {
             context.stringResource(MR.strings.library_sync_complete)
@@ -188,7 +193,7 @@ class BackupNotifier(private val context: Context) {
             )
 
             clearActions()
-            if (errorCount > 0 && !path.isNullOrEmpty() && !file.isNullOrEmpty()) {
+            if ((errorCount > 0 /* AK --> */ || hasReport /* AK <-- */) && !path.isNullOrEmpty() && !file.isNullOrEmpty()) {
                 val destFile = File(path, file)
                 val uri = destFile.getUriCompat(context)
 
@@ -196,7 +201,15 @@ class BackupNotifier(private val context: Context) {
                 setContentIntent(errorLogIntent)
                 addAction(
                     R.drawable.ic_folder_24dp,
-                    context.stringResource(MR.strings.action_show_errors),
+                    // AK -->
+                    if (errorCount == 0) {
+                        context.stringResource(KMR.strings.action_show_import_report)
+                    } else {
+                        // AK <--
+                        context.stringResource(MR.strings.action_show_errors)
+                        // AK -->
+                    },
+                    // AK <--
                     errorLogIntent,
                 )
             }
@@ -204,4 +217,18 @@ class BackupNotifier(private val context: Context) {
             show(Notifications.ID_RESTORE_COMPLETE)
         }
     }
+
+    // AK -->
+    /** Offers to install the extensions a restored library needs (RestoredExtensionsScreen). */
+    fun showExtensionsToInstall(count: Int) {
+        context.notificationBuilder(Notifications.CHANNEL_BACKUP_RESTORE_COMPLETE) {
+            setSmallIcon(R.drawable.ic_komikku)
+            setColor(ContextCompat.getColor(context, R.color.ic_launcher))
+            setContentTitle(context.stringResource(KMR.strings.restored_extensions_title))
+            setContentText(context.stringResource(KMR.strings.restored_extensions_notification, count))
+            setAutoCancel(true)
+            setContentIntent(NotificationReceiver.openRestoredExtensionsPendingActivity(context))
+        }.show(Notifications.ID_RESTORE_EXTENSIONS)
+    }
+    // AK <--
 }

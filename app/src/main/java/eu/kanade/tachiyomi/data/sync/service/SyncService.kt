@@ -2,6 +2,8 @@ package eu.kanade.tachiyomi.data.sync.service
 
 import android.content.Context
 import eu.kanade.domain.sync.SyncPreferences
+import eu.kanade.tachiyomi.akatsuki.backup.HyoukanBackupTransformer
+import eu.kanade.tachiyomi.data.backup.BackupDecoder
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
@@ -10,10 +12,17 @@ import eu.kanade.tachiyomi.data.backup.models.BackupPreference
 import eu.kanade.tachiyomi.data.backup.models.BackupSavedSearch
 import eu.kanade.tachiyomi.data.backup.models.BackupSource
 import eu.kanade.tachiyomi.data.backup.models.BackupSourcePreferences
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.protobuf.ProtoBuf
 import logcat.LogPriority
 import logcat.logcat
+import tachiyomi.domain.source.service.SourceManager
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
+import kotlin.time.Duration.Companion.seconds
 
 @Serializable
 data class SyncData(
@@ -27,6 +36,23 @@ abstract class SyncService(
     val syncPreferences: SyncPreferences,
 ) {
     abstract suspend fun doSync(syncData: SyncData): Backup?
+
+    // AK -->
+    /**
+     * Decodes what another device, or this one before it was upgraded, synced. The previous Akatsuki app's library is
+     * converted first: merged as it is, its server copies would come back as duplicates of the converted entries.
+     */
+    protected suspend fun decodeRemote(bytes: ByteArray, local: Backup?, protoBuf: ProtoBuf): Backup {
+        val backup = protoBuf.decodeFromByteArray(Backup.serializer(), bytes)
+        val legacy = BackupDecoder(context, protoBuf).decodeHyoukan(bytes)
+        val sourceManager = Injekt.get<SourceManager>()
+        // Sources load in the background after the app starts
+        withTimeoutOrNull(30.seconds) { sourceManager.isInitialized.first { it } }
+        val knownSourceIds = sourceManager.getAll().mapTo(HashSet()) { it.id }
+        local?.backupSources?.mapTo(knownSourceIds) { it.sourceId }
+        return HyoukanBackupTransformer(knownSourceIds).transform(backup, legacy)?.backup ?: backup
+    }
+    // AK <--
 
     /**
      * Merges the local and remote sync data into a single JSON string.

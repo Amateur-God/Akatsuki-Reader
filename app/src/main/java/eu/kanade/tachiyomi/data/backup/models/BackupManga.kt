@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.data.backup.models
 
 import eu.kanade.tachiyomi.source.model.UpdateStrategy
+import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.protobuf.ProtoNumber
 import mihon.core.common.extensions.JsonObjectEmptyBytes
@@ -13,9 +14,13 @@ import tachiyomi.domain.manga.model.limitedForRestore
 @Serializable
 class BackupManga(
     // in 1.x some of these values have different names
-    @ProtoNumber(1) var source: Long,
+    // AK --> the previous Akatsuki app left these out at their defaults; @EncodeDefault keeps writing them
+    @ProtoNumber(1) @EncodeDefault var source: Long = 0,
+    // AK <--
     // url is called key in 1.x
-    @ProtoNumber(2) var url: String,
+    // AK --> the previous Akatsuki app left these out at their defaults; @EncodeDefault keeps writing them
+    @ProtoNumber(2) @EncodeDefault var url: String = "",
+    // AK <--
     @ProtoNumber(3) var title: String = "",
     @ProtoNumber(4) var artist: String? = null,
     @ProtoNumber(5) var author: String? = null,
@@ -59,6 +64,9 @@ class BackupManga(
     @ProtoNumber(614) var scanlatorPriority: List<String> = emptyList(),
     @ProtoNumber(615) var blacklistedChapters: List<String> = emptyList(),
     @ProtoNumber(616) var scanlatorRangeRules: List<String> = emptyList(),
+    // A manual update interval (negative, see FetchInterval); 0 when it is computed. Hyoukan's number, which also
+    // wrote computed (positive) intervals here: those are recomputed on restore, as Komikku does.
+    @ProtoNumber(115) var fetchInterval: Int = 0,
     // AK <--
 
     // J2K specific values
@@ -101,6 +109,8 @@ class BackupManga(
                 .limitedForRestore(ScanlatorSettingsLimits.MAX_BLACKLIST_ENTRIES),
             scanlatorRangeRules = this@BackupManga.scanlatorRangeRules
                 .limitedForRestore(ScanlatorSettingsLimits.MAX_RANGE_RULE_ENTRIES),
+            // A manual interval survives the restore: FetchInterval keeps negative ones
+            fetchInterval = this@BackupManga.fetchInterval.takeIf { it < 0 } ?: 0,
             // AK <--
         )
     }

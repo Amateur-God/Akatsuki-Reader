@@ -1,37 +1,44 @@
 package eu.kanade.tachiyomi.data.backup.models
 
+import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.protobuf.ProtoNumber
 
 @Serializable
 data class BackupPreference(
-    @ProtoNumber(1) val key: String,
+    // AK --> the previous Akatsuki app left it out when empty; @EncodeDefault keeps writing it
+    @ProtoNumber(1) @EncodeDefault val key: String = "",
+    // AK <--
     @ProtoNumber(2) val value: PreferenceValue,
 )
 
 @Serializable
 data class BackupSourcePreferences(
-    @ProtoNumber(1) val sourceKey: String,
-    @ProtoNumber(2) val prefs: List<BackupPreference>,
+    // AK --> the previous Akatsuki app left these out at their defaults; @EncodeDefault keeps writing them
+    @ProtoNumber(1) @EncodeDefault val sourceKey: String = "",
+    @ProtoNumber(2) @EncodeDefault val prefs: List<BackupPreference> = emptyList(),
+    // AK <--
 )
 
 @Serializable
 sealed class PreferenceValue
 
+// AK --> the previous Akatsuki app left a value out at its default (an int setting of 0); @EncodeDefault keeps writing it
 @Serializable
-data class IntPreferenceValue(val value: Int) : PreferenceValue()
+data class IntPreferenceValue(@EncodeDefault val value: Int = 0) : PreferenceValue()
 
 @Serializable
-data class LongPreferenceValue(val value: Long) : PreferenceValue()
+data class LongPreferenceValue(@EncodeDefault val value: Long = 0L) : PreferenceValue()
 
 @Serializable
-data class FloatPreferenceValue(val value: Float) : PreferenceValue()
+data class FloatPreferenceValue(@EncodeDefault val value: Float = 0f) : PreferenceValue()
 
 @Serializable
-data class StringPreferenceValue(val value: String) : PreferenceValue()
+data class StringPreferenceValue(@EncodeDefault val value: String = "") : PreferenceValue()
 
 @Serializable
-data class BooleanPreferenceValue(val value: Boolean) : PreferenceValue()
+data class BooleanPreferenceValue(@EncodeDefault val value: Boolean = false) : PreferenceValue()
 
 @Serializable
-data class StringSetPreferenceValue(val value: Set<String>) : PreferenceValue()
+data class StringSetPreferenceValue(@EncodeDefault val value: Set<String> = emptySet()) : PreferenceValue()
+// AK <--

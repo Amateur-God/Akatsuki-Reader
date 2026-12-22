@@ -34,6 +34,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,6 +73,10 @@ import eu.kanade.presentation.more.settings.screen.data.RestoreBackupScreen
 import eu.kanade.presentation.util.AssistContentScreen
 import eu.kanade.presentation.util.DefaultNavigatorScreenTransition
 import eu.kanade.tachiyomi.BuildConfig
+import eu.kanade.tachiyomi.akatsuki.extension.PendingExtensionInstallsStore
+import eu.kanade.tachiyomi.akatsuki.extension.RestoredExtensionsScreen
+import eu.kanade.tachiyomi.akatsuki.upgrade.LegacyUpgradeRunner
+import eu.kanade.tachiyomi.akatsuki.upgrade.LegacyUpgradeScreen
 import eu.kanade.tachiyomi.data.BackupRestoreStatus
 import eu.kanade.tachiyomi.data.LibraryUpdateStatus
 import eu.kanade.tachiyomi.data.SyncStatus
@@ -228,6 +233,21 @@ class MainActivity : BaseActivity() {
 
         setComposeContent {
             val context = LocalContext.current
+
+            // AK --> Installed over the previous Akatsuki app: its data is converted before anything else shows
+            // Not saved with the activity: only what is on disk says whether there is anything to convert
+            var isUpgradeShown by remember { mutableStateOf(LegacyUpgradeRunner.isShown(context)) }
+            if (isUpgradeShown) {
+                LaunchedEffect(Unit) { ready = true }
+                LegacyUpgradeScreen(
+                    onSkip = {
+                        LegacyUpgradeRunner.putOff()
+                        isUpgradeShown = false
+                    },
+                )
+                return@setComposeContent
+            }
+            // AK <--
 
             var incognito by remember { mutableStateOf(getIncognitoState.await(null)) }
             val downloadOnly by preferences.downloadedOnly().collectAsState()
@@ -412,6 +432,9 @@ class MainActivity : BaseActivity() {
                 // KMK <--
                 CheckForUpdates()
                 ShowOnboarding()
+                // AK -->
+                OfferRestoredExtensions()
+                // AK <--
             }
 
             // SY -->
@@ -624,6 +647,28 @@ class MainActivity : BaseActivity() {
         }
     }
 
+    // AK -->
+    /**
+     * Shows the extensions a restore left to install, once per start until they are installed or dismissed. The
+     * notification alone is not enough: it may be off, or gone.
+     */
+    @Composable
+    private fun OfferRestoredExtensions() {
+        val context = LocalContext.current
+        val navigator = LocalNavigator.currentOrThrow
+        var isOffered by rememberSaveable { mutableStateOf(false) }
+
+        LaunchedEffect(Unit) {
+            if (isOffered || !preferences.shownOnboardingFlow().get()) return@LaunchedEffect
+            val pending = withContext(Dispatchers.IO) { PendingExtensionInstallsStore(context).readNotInstalled() }
+            isOffered = true
+            if (pending.extensions.isNotEmpty() && navigator.lastItem !is RestoredExtensionsScreen) {
+                navigator.push(RestoredExtensionsScreen())
+            }
+        }
+    }
+    // AK <--
+
     /**
      * Sets custom splash screen exit animation on devices prior to Android 12.
      *
@@ -715,6 +760,13 @@ class MainActivity : BaseActivity() {
                 }
                 null
             }
+            // AK -->
+            INTENT_RESTORED_EXTENSIONS -> {
+                navigator.popUntilRoot()
+                navigator.push(RestoredExtensionsScreen())
+                null
+            }
+            // AK <--
             INTENT_SEARCH -> {
                 val query = intent.getStringExtra(INTENT_SEARCH_QUERY)
                 if (!query.isNullOrEmpty()) {
@@ -757,6 +809,10 @@ class MainActivity : BaseActivity() {
 
     companion object {
         const val INTENT_SEARCH = "eu.kanade.tachiyomi.SEARCH"
+
+        // AK -->
+        const val INTENT_RESTORED_EXTENSIONS = "app.akatsuki.RESTORED_EXTENSIONS"
+        // AK <--
         const val INTENT_SEARCH_QUERY = "query"
         const val INTENT_SEARCH_FILTER = "filter"
     }

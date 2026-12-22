@@ -11,6 +11,7 @@ import exh.log.xLogD
 import exh.log.xLogE
 import exh.log.xLogI
 import exh.log.xLogW
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.protobuf.ProtoBuf
 import okhttp3.ConnectionPool
@@ -102,7 +103,7 @@ class WebDavSyncService(
     override suspend fun doSync(syncData: SyncData): Backup? {
         ensureFolderExists()
         try {
-            val (remoteData, etag) = pullSyncData()
+            val (remoteData, etag) = pullSyncData(/* AK --> */ syncData.backup /* AK <-- */)
 
             val finalSyncData = if (remoteData != null) {
                 assert(etag.isNotEmpty()) { "ETag should never be empty if remote data is not null" }
@@ -122,7 +123,7 @@ class WebDavSyncService(
         }
     }
 
-    private suspend fun pullSyncData(): Pair<SyncData?, String> {
+    private suspend fun pullSyncData(/* AK --> */ local: Backup? /* AK <-- */): Pair<SyncData?, String> {
         if (!validateSettings()) return Pair(null, "")
 
         val lastETag = syncPreferences.lastSyncEtag().get()
@@ -141,9 +142,10 @@ class WebDavSyncService(
                     val newETag = response.headers["ETag"]?.trim('"') ?: ""
                     val bytes = response.body.byteStream().use { it.readBytes() }
                     try {
-                        val backup = protoBuf.decodeFromByteArray(Backup.serializer(), bytes)
+                        val backup = /* AK --> */ decodeRemote(bytes, local, protoBuf) /* AK <-- */
                         Pair(SyncData(backup = backup), newETag)
-                    } catch (e: Exception) {
+                        // AK: only for bad content, as the remote is overwritten then; other failures stop the sync
+                    } catch (e: /* AK --> */ SerializationException /* AK <-- */) {
                         xLogE("Invalid backup format:", e)
                         Pair(null, "")
                     }

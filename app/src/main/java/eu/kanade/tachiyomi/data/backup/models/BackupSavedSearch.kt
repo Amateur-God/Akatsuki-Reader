@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.data.backup.models
 
+import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.protobuf.ProtoNumber
 
@@ -8,7 +9,9 @@ import kotlinx.serialization.protobuf.ProtoNumber
  */
 @Serializable
 data class BackupSavedSearch(
-    @ProtoNumber(1) val name: String,
+    // AK --> the previous Akatsuki app left it out when empty; @EncodeDefault keeps writing it
+    @ProtoNumber(1) @EncodeDefault val name: String = "",
+    // AK <--
     @ProtoNumber(2) val query: String = "",
     @ProtoNumber(3) val filterList: String = "",
     @ProtoNumber(4) val source: Long = 0,

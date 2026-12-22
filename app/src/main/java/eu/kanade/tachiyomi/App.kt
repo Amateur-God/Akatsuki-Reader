@@ -42,6 +42,7 @@ import eu.kanade.domain.base.BasePreferences
 import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.domain.ui.model.setAppCompatDelegateThemeMode
+import eu.kanade.tachiyomi.akatsuki.upgrade.LegacyUpgrade
 import eu.kanade.tachiyomi.core.security.PrivacyPreferences
 import eu.kanade.tachiyomi.crash.CrashActivity
 import eu.kanade.tachiyomi.crash.GlobalExceptionHandler
@@ -111,6 +112,13 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
     private val privacyPreferences: PrivacyPreferences by injectLazy()
 
     private val disableIncognitoReceiver = DisableIncognitoReceiver()
+
+    // AK --> Installed over the previous Akatsuki app: its data has to be out of the way before anything opens it
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base)
+        LegacyUpgrade.setAsideIfNeeded(base)
+    }
+    // AK <--
 
     @SuppressLint("LaunchActivityFromNotification")
     override fun onCreate() {

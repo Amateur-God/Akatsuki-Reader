@@ -1,0 +1,125 @@
+package eu.kanade.tachiyomi.akatsuki.extension
+
+import android.content.Context
+import eu.kanade.tachiyomi.extension.ExtensionManager
+import eu.kanade.tachiyomi.extension.model.Extension
+import eu.kanade.tachiyomi.extension.model.identityKey
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import logcat.LogPriority
+import tachiyomi.core.common.util.system.logcat
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import kotlin.time.Duration.Companion.seconds
+
+// AK -->
+/** An extension that would bring back sources a restored backup's entries use. */
+@Serializable
+data class PendingExtension(
+    /** Package and signing key ([Extension.identityKey]): another store's build of the same package is another one. */
+    val identityKey: String,
+    val name: String,
+    val storeName: String,
+    /** How many of the backup's entries are on its sources. */
+    val entryCount: Int,
+)
+
+/** What a restore left to install: the extensions to offer, and the sources no store has an extension for. */
+@Serializable
+data class PendingExtensionInstalls(
+    val extensions: List<PendingExtension> = emptyList(),
+    val unmatchedSources: List<String> = emptyList(),
+) {
+    fun without(installedKeys: Set<String>) =
+        copy(extensions = extensions.filterNot { it.identityKey in installedKeys })
+}
+
+/**
+ * Finds the extensions a restored backup needs. Neither backup format lists installed extensions, so they are found
+ * through the sources the backup's entries use: each source id the extension stores list ([Extension.Available.sources]).
+ */
+object RestoredExtensionMatcher {
+
+    data class Match(val extensions: List<PendingExtension>, val unmatchedSourceIds: Set<Long>)
+
+    /**
+     * @param entriesPerSource the backup's source ids, with how many entries are on each.
+     * @param available the extensions the stores list.
+     * @param installedSourceIds sources this app has now: installed extensions and built-in sources.
+     * @param ignoredSourceIds sources no extension can bring back (the local source, merged entries and the like).
+     */
+    fun match(
+        entriesPerSource: Map<Long, Int>,
+        available: List<Extension.Available>,
+        installedSourceIds: Set<Long>,
+        ignoredSourceIds: Set<Long> = emptySet(),
+    ): Match {
+        // When stores list the same source, the same pick each time: by store, then package
+        val bySource = HashMap<Long, Extension.Available>()
+        available.sortedWith(compareBy({ it.storeName }, { it.pkgName })).forEach { extension ->
+            extension.sources.forEach { bySource.putIfAbsent(it.id, extension) }
+        }
+
+        val missing = entriesPerSource.filterKeys { it !in installedSourceIds && it !in ignoredSourceIds }
+        val entriesPerExtension = LinkedHashMap<Extension.Available, Int>()
+        val unmatched = mutableSetOf<Long>()
+        missing.forEach { (sourceId, entries) ->
+            val extension = bySource[sourceId]
+            if (extension == null) {
+                unmatched += sourceId
+            } else {
+                entriesPerExtension[extension] = (entriesPerExtension[extension] ?: 0) + entries
+            }
+        }
+        val extensions = entriesPerExtension
+            .map { (extension, entries) ->
+                PendingExtension(extension.identityKey, extension.name, extension.storeName, entries)
+            }
+            .sortedWith(compareByDescending<PendingExtension> { it.entryCount }.thenBy { it.name })
+        return Match(extensions, unmatched)
+    }
+}
+
+/** Keeps a restore's [PendingExtensionInstalls] until the user installs them or dismisses the list. */
+class PendingExtensionInstallsStore(context: Context) {
+
+    private val file = File(context.filesDir, "akatsuki/pending_extension_installs.json")
+    private val json = Json { ignoreUnknownKeys = true }
+
+    fun read(): PendingExtensionInstalls? = try {
+        file.takeIf { it.exists() }?.readText()?.let { json.decodeFromString(PendingExtensionInstalls.serializer(), it) }
+    } catch (e: Exception) {
+        logcat(LogPriority.WARN, e) { "Could not read the extensions to install" }
+        null
+    }
+
+    /** What is left to install now. Clears the list when that is nothing. */
+    suspend fun readNotInstalled(extensionManager: ExtensionManager = Injekt.get()): PendingExtensionInstalls {
+        val pending = read() ?: return PendingExtensionInstalls()
+        // Installed extensions load in the background after the app starts
+        withTimeoutOrNull(EXTENSIONS_TIMEOUT) { extensionManager.isInitialized.first { it } }
+        val installedKeys = extensionManager.installedExtensions.mapTo(HashSet()) { it.identityKey }
+        return pending.without(installedKeys).also { if (it.extensions.isEmpty()) clear() }
+    }
+
+    fun write(pending: PendingExtensionInstalls) {
+        file.parentFile?.mkdirs()
+        val temp = File(file.parentFile, "${file.name}.tmp")
+        temp.writeText(json.encodeToString(PendingExtensionInstalls.serializer(), pending))
+        Files.move(temp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+    }
+
+    fun clear() {
+        file.delete()
+    }
+
+    private companion object {
+        val EXTENSIONS_TIMEOUT = 30.seconds
+    }
+}
+// AK <--

@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.data.backup
 
 import android.content.Context
 import android.net.Uri
+import eu.kanade.tachiyomi.akatsuki.backup.HyoukanBackup
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.protobuf.ProtoBuf
@@ -22,6 +23,13 @@ class BackupDecoder(
      * Decode a potentially-gzipped backup.
      */
     fun decode(uri: Uri): Backup {
+        // AK -->
+        return decode(readBytes(uri))
+    }
+
+    /** The backup's bytes, unzipped when it is gzipped, so more than one model can read them ([decodeHyoukan]). */
+    fun readBytes(uri: Uri): ByteArray {
+        // AK <--
         return context.contentResolver.openInputStream(uri)!!.use { inputStream ->
             val source = inputStream.source().buffer()
 
@@ -29,21 +37,39 @@ class BackupDecoder(
                 require(2)
             }
             val id1id2 = peeked.readShort()
-            val backupString = when (id1id2.toInt()) {
+            /* AK --> */ when /* AK <-- */ (id1id2.toInt()) {
                 0x1f8b -> source.gzip().buffer() // 0x1f8b is gzip magic bytes
                 MAGIC_JSON_SIGNATURE1, MAGIC_JSON_SIGNATURE2, MAGIC_JSON_SIGNATURE3 -> {
                     throw IOException(context.stringResource(MR.strings.invalid_backup_file_json))
                 }
                 else -> source
             }.use { it.readByteArray() }
-
-            try {
-                parser.decodeFromByteArray(Backup.serializer(), backupString)
-            } catch (_: SerializationException) {
-                throw IOException(context.stringResource(MR.strings.invalid_backup_file_unknown))
-            }
+            // AK -->
         }
     }
+
+    fun decode(backupString: ByteArray): Backup {
+        // AK <--
+        return try {
+            parser.decodeFromByteArray(Backup.serializer(), backupString)
+        } catch (_: SerializationException) {
+            throw IOException(context.stringResource(MR.strings.invalid_backup_file_unknown))
+        }
+    }
+
+    // AK -->
+    /**
+     * The fields a backup from the previous Akatsuki app has beyond this app's format, read from the same [bytes] as
+     * [decode] (see HyoukanBackup). Any other backup reads as empty.
+     */
+    fun decodeHyoukan(bytes: ByteArray): HyoukanBackup {
+        return try {
+            parser.decodeFromByteArray(HyoukanBackup.serializer(), bytes)
+        } catch (_: SerializationException) {
+            HyoukanBackup()
+        }
+    }
+    // AK <--
 
     companion object {
         private const val MAGIC_JSON_SIGNATURE1 = 0x7b7d // `{}`

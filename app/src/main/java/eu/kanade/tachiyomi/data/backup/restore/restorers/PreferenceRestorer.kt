@@ -35,11 +35,17 @@ class PreferenceRestorer(
     suspend fun restoreApp(
         preferences: List<BackupPreference>,
         backupCategories: List<BackupCategory>?,
+        // AK -->
+        onError: (String) -> Unit = {},
+        // AK <--
     ) {
         restorePreferences(
             preferences,
             preferenceStore,
             backupCategories,
+            // AK -->
+            onError,
+            // AK <--
         )
 
         LibraryUpdateJob.setupTask(context)
@@ -49,10 +55,15 @@ class PreferenceRestorer(
         // KMK <--
     }
 
-    suspend fun restoreSource(preferences: List<BackupSourcePreferences>) {
+    suspend fun restoreSource(
+        preferences: List<BackupSourcePreferences>,
+        // AK -->
+        onError: (String) -> Unit = {},
+        // AK <--
+    ) {
         preferences.forEach {
             val sourcePrefs = AndroidPreferenceStore(context, sourcePreferences(it.sourceKey))
-            restorePreferences(it.prefs, sourcePrefs)
+            restorePreferences(it.prefs, sourcePrefs /* AK --> */, onError = onError /* AK <-- */)
         }
     }
 
@@ -60,6 +71,9 @@ class PreferenceRestorer(
         toRestore: List<BackupPreference>,
         preferenceStore: PreferenceStore,
         backupCategories: List<BackupCategory>? = null,
+        // AK -->
+        onError: (String) -> Unit,
+        // AK <--
     ) {
         val allCategories = if (backupCategories != null) getCategories.await() else emptyList()
         val categoriesByName = allCategories.associateBy { it.name }
@@ -130,6 +144,9 @@ class PreferenceRestorer(
                 // KMK -->
                 xLogE("Failed to restore preference <$key>", e)
                 // KMK <--
+                // AK -->
+                onError("Setting $key: ${e.message}")
+                // AK <--
             }
         }
     }

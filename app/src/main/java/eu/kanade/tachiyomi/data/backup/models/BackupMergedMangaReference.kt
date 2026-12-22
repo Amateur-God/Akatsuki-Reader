@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.data.backup.models
 
+import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.protobuf.ProtoNumber
 import tachiyomi.domain.manga.model.MergedMangaReference
@@ -9,14 +10,16 @@ import tachiyomi.domain.manga.model.MergedMangaReference
  */
 @Serializable
 data class BackupMergedMangaReference(
-    @ProtoNumber(1) var isInfoManga: Boolean,
-    @ProtoNumber(2) var getChapterUpdates: Boolean,
-    @ProtoNumber(3) var chapterSortMode: Int,
-    @ProtoNumber(4) var chapterPriority: Int,
-    @ProtoNumber(5) var downloadChapters: Boolean,
-    @ProtoNumber(6) var mergeUrl: String,
-    @ProtoNumber(7) var mangaUrl: String,
-    @ProtoNumber(8) var mangaSourceId: Long,
+    // AK --> the previous Akatsuki app left these out at their defaults; @EncodeDefault keeps writing them
+    @ProtoNumber(1) @EncodeDefault var isInfoManga: Boolean = false,
+    @ProtoNumber(2) @EncodeDefault var getChapterUpdates: Boolean = false,
+    @ProtoNumber(3) @EncodeDefault var chapterSortMode: Int = 0,
+    @ProtoNumber(4) @EncodeDefault var chapterPriority: Int = 0,
+    @ProtoNumber(5) @EncodeDefault var downloadChapters: Boolean = false,
+    @ProtoNumber(6) @EncodeDefault var mergeUrl: String = "",
+    @ProtoNumber(7) @EncodeDefault var mangaUrl: String = "",
+    @ProtoNumber(8) @EncodeDefault var mangaSourceId: Long = 0,
+    // AK <--
 ) {
     fun getMergedMangaReference(): MergedMangaReference {
         return MergedMangaReference(

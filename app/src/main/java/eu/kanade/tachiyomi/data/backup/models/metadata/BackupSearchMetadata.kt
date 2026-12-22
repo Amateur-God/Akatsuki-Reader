@@ -1,15 +1,18 @@
 package eu.kanade.tachiyomi.data.backup.models.metadata
 
 import exh.metadata.sql.models.SearchMetadata
+import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.protobuf.ProtoNumber
 
 @Serializable
 data class BackupSearchMetadata(
     @ProtoNumber(1) var uploader: String? = null,
-    @ProtoNumber(2) var extra: String,
+    // AK --> the previous Akatsuki app left these out at their defaults; @EncodeDefault keeps writing them
+    @ProtoNumber(2) @EncodeDefault var extra: String = "",
     @ProtoNumber(3) var indexedExtra: String? = null,
-    @ProtoNumber(4) var extraVersion: Int,
+    @ProtoNumber(4) @EncodeDefault var extraVersion: Int = 0,
+    // AK <--
 ) {
     fun getSearchMetadata(mangaId: Long): SearchMetadata {
         return SearchMetadata(

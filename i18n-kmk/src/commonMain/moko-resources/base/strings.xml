@@ -297,4 +297,26 @@
     <string name="scanlator_ranges">Chapter ranges</string>
     <string name="scanlator_ranges_empty">No chapter ranges. A range pins one scanlator over a span of chapters during smart merge.</string>
     <!-- AK: end -->
+    <!-- AK: restoring a backup from the previous Akatsuki app, and the extensions a restored library needs -->
+    <string name="action_show_import_report">Show import report</string>
+    <string name="legacy_upgrade_blocks_sync">Sync is off until the old app\'s library is converted. Restart the app to continue the upgrade.</string>
+    <string name="legacy_upgrade_continue">Continue</string>
+    <string name="legacy_upgrade_done">Upgrade finished</string>
+    <string name="legacy_upgrade_done_summary">Your library and settings are in the new app. A backup of the converted library is at %1$s</string>
+    <string name="legacy_upgrade_errors_summary">%1$d things could not be converted. Try again, or continue without them. Continuing deletes the old app\'s data; a backup of the converted library is at %2$s</string>
+    <string name="legacy_upgrade_failed">Upgrade failed</string>
+    <string name="legacy_upgrade_failed_summary">Your old library and settings are safe and still on this device. Try again, or start with an empty library for now: the upgrade is offered again the next time the app starts.</string>
+    <string name="legacy_upgrade_more_lines">… and %1$d more</string>
+    <string name="legacy_upgrade_summary">Moving your library and settings to the new app. This can take a few minutes. Keep the app open.</string>
+    <string name="legacy_upgrade_title">Upgrading from the old app</string>
+    <string name="restored_extensions_dismiss">Dismiss</string>
+    <string name="restored_extensions_entries">%1$d entries</string>
+    <string name="restored_extensions_failed">Not installed</string>
+    <string name="restored_extensions_install">Install (%1$d)</string>
+    <string name="restored_extensions_none">Nothing left to install</string>
+    <string name="restored_extensions_notification">Extensions for your restored library: %1$d. Tap to install them.</string>
+    <string name="restored_extensions_summary">Your restored library has entries from these extensions. They install one at a time; with the default installer, Android asks to confirm each one.</string>
+    <string name="restored_extensions_title">Install extensions</string>
+    <string name="restored_extensions_unmatched">No extension store you have added has an extension for these sources</string>
+    <!-- AK: end -->
 </resources>

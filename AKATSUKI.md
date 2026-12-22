@@ -1,26 +1,33 @@
 # Akatsuki Reader
 
 A fork of [Komikku](https://github.com/komikku-app/komikku). Everything runs in the app: extensions, Cloudflare
-checks and chapter downloads. Downloaded chapters, their metadata and reading progress can be pushed to a small
-self-hosted archive server.
+checks and chapter downloads.
 
 Until December 2026 Akatsuki Reader was built on Hyoukan and used an Akatsuki Reader Server (a Suwayomi fork) as its
 extension host. That state is kept at the tag `archive/hyoukan-akatsuki-final`.
 
 ## What Akatsuki adds to Komikku
 
-Available now:
-
 - The Akatsuki theme (the default), icon and name. Installs as `app.akatsuki`.
-- Releases that follow Komikku automatically (below).
-
-Being ported from the Hyoukan-based app, one change at a time:
-
 - **FlareSolverr** for Cloudflare checks (Settings → Advanced), tried before the in-app WebView.
 - **A visible Cloudflare challenge popup** for checks that need a person (a Turnstile checkbox).
-- **Scanlator dedupe**: one chapter per number across scanlators, with priority and range rules.
+- **Smart scanlator merge**: one chapter per number across scanlators, with priority and range rules.
 - **Restore from a Hyoukan-based Akatsuki backup**, including library entries that lived on the old server.
-- **Chapter upload** to a self-hosted archive server.
+- **Install missing extensions after a restore**, from the extension stores in the backup.
+- Releases that follow Komikku automatically (below).
+
+Planned: chapter upload to a small self-hosted archive server.
+
+## Moving from the Hyoukan-based app
+
+The old app is `app.akatsuki.nomtl`, so this one installs next to it with its own library:
+
+1. In the old app, turn sync off, then make a backup (Settings → Data and storage), with app and source settings.
+2. Install this app and restore that backup. The restore log lists what has no equivalent here.
+3. Install the extensions it offers. Uninstall the old app once everything is as you want it.
+
+A build with `-Pakatsuki.applicationId=app.akatsuki.nomtl`, signed with the same key, installs over the old app instead
+and converts its data on the first start.
 
 ## Staying up to date with Komikku
 
@@ -61,8 +68,8 @@ version lines upstream changes on every release.
 1. Make `main` the default branch: Settings → General → Default branch.
 2. Add the repository secrets (Settings → Secrets and variables → Actions). Never paste their values in chat or in
    an issue.
-   - `SIGNING_KEY`: your release keystore, base64-encoded (`base64 -w0 release.jks`). Use the same keystore as the
-     Hyoukan-based releases, or the new app cannot install over the old one.
+   - `SIGNING_KEY`: your release keystore, base64-encoded (`base64 -w0 release.jks`). Keep using the same
+     one: Android refuses an update signed with another key.
    - `ALIAS`, `KEY_STORE_PASSWORD`, `KEY_PASSWORD`: the keystore's alias and passwords.
    - `SYNC_TOKEN`: a fine-grained personal access token for this repository, with **Contents** and **Workflows**
      set to read and write. Required: every rebase rewrites the Akatsuki commits, and some of them add or change files

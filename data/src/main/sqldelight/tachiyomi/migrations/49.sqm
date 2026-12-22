@@ -8,6 +8,19 @@ ALTER TABLE mangas ADD COLUMN scanlator_priority TEXT AS List<String> NOT NULL D
 ALTER TABLE mangas ADD COLUMN blacklisted_chapters TEXT AS List<String> NOT NULL DEFAULT '';
 ALTER TABLE mangas ADD COLUMN scanlator_range_rules TEXT AS List<String> NOT NULL DEFAULT '';
 
+-- Sync keeps the copy with the higher version, so a change to the scanlator merge settings bumps it, as
+-- update_manga_version does for the url, description and favorite. Writes that restore or sync a series set is_syncing and keep
+-- the version they bring.
+CREATE TRIGGER ak_update_manga_version_scanlator AFTER UPDATE OF scanlator_priority, blacklisted_chapters, scanlator_range_rules ON mangas
+WHEN new.is_syncing = 0 AND (
+    new.scanlator_priority IS NOT old.scanlator_priority OR
+    new.blacklisted_chapters IS NOT old.blacklisted_chapters OR
+    new.scanlator_range_rules IS NOT old.scanlator_range_rules
+)
+BEGIN
+    UPDATE mangas SET version = version + 1 WHERE _id = new._id;
+END;
+
 -- The stored chapter counts the library and history views read, as in series_counts.sq
 CREATE TABLE series_counts(
     manga_id INTEGER NOT NULL PRIMARY KEY,

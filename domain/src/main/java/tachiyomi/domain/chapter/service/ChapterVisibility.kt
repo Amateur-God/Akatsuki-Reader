@@ -185,6 +185,13 @@ private const val TENTHS = 10L
  * is blacklisted, and if the merge picks a different upload for its number the result falls back
  * to the unmerged list so prev/next still works and the reader's `chapterList.first { it.id == ... }`
  * lookup cannot throw. Every *other* chapter stays subject to the blacklist in that case.
+ *
+ * [chapterFlags] carries the series' bookmark filter ([Manga.CHAPTER_SHOW_BOOKMARKED] or
+ * [Manga.CHAPTER_SHOW_NOT_BOOKMARKED]), applied last. Komikku applies it in the chapter queries (applyFilter), but the
+ * merge has to see a number's bookmarked upload before it is filtered out, or it would pick another scanlator's copy
+ * instead, so the queries leave it to this function. After a merge it filters what [countVisibleChapters] counts as
+ * one chapter: a run of split parts shows whole when any part is bookmarked, and hides whole under "not bookmarked",
+ * so the list and the badges agree.
  */
 fun List<Chapter>.applyScanlatorVisibility(
     priority: List<String>,
@@ -192,41 +199,50 @@ fun List<Chapter>.applyScanlatorVisibility(
     rangeRules: List<String> = emptyList(),
     mergeEnabled: Boolean,
     alwaysVisibleChapterId: Long? = null,
+    chapterFlags: Long = 0L,
 ): List<Chapter> {
     val visible = if (blacklistedChapters.isEmpty()) {
         this
     } else {
         filterNot { it.id != alwaysVisibleChapterId && isChapterBlacklisted(it, blacklistedChapters) }
     }
-    if (!mergeEnabled) return visible
+    if (!mergeEnabled) return visible.applyBookmarkFilter(chapterFlags, alwaysVisibleChapterId)
 
     val merged = visible.applyScanlatorPriority(
         priority = effectivePriority(visible, priority),
         blacklistedChapters = blacklistedChapters.toSet(),
         rangeRules = rangeRules,
     )
-    return if (alwaysVisibleChapterId != null && merged.none { it.id == alwaysVisibleChapterId }) {
-        visible
-    } else {
-        merged
+    if (alwaysVisibleChapterId != null && merged.none { it.id == alwaysVisibleChapterId }) {
+        // The unmerged fallback has no merge units, so it filters upload by upload
+        return visible.applyBookmarkFilter(chapterFlags, alwaysVisibleChapterId)
     }
+    if (!chapterFlags.hasBookmarkFilter()) return merged
+    val units = mergeUnits(merged, priority, blacklistedChapters, rangeRules)
+        ?: return merged.applyBookmarkFilter(chapterFlags, alwaysVisibleChapterId)
+    val bookmarkedUnits = merged.filter { it.bookmark }.mapTo(HashSet()) { units.getValue(it.id) }
+    return merged.filter {
+        it.id == alwaysVisibleChapterId || chapterFlags.passesBookmarkFilter(units.getValue(it.id) in bookmarkedUnits)
+    }
+}
+
+private fun Long.hasBookmarkFilter(): Boolean =
+    this and (Manga.CHAPTER_SHOW_NOT_BOOKMARKED or Manga.CHAPTER_SHOW_BOOKMARKED) != 0L
+
+private fun Long.passesBookmarkFilter(bookmarked: Boolean): Boolean {
+    val hideBookmarked = this and Manga.CHAPTER_SHOW_NOT_BOOKMARKED != 0L
+    val onlyBookmarked = this and Manga.CHAPTER_SHOW_BOOKMARKED != 0L
+    return (!hideBookmarked || !bookmarked) && (!onlyBookmarked || bookmarked)
 }
 
 /**
  * The series' bookmark filter ([Manga.CHAPTER_SHOW_BOOKMARKED] or [Manga.CHAPTER_SHOW_NOT_BOOKMARKED] in
- * [chapterFlags]), applied to a list [applyScanlatorVisibility] has already merged.
- *
- * Komikku applies this filter in the chapter queries (applyFilter). The merge has to see a number's bookmarked upload
- * before it is filtered out, or it would pick another scanlator's copy instead, so the queries leave it to this
- * function, which each caller applies after the merge. [alwaysVisibleChapterId] is the reader's open chapter.
+ * [chapterFlags]) upload by upload, for lists the merge doesn't apply to (the chapter queries no longer apply it, see
+ * [applyScanlatorVisibility], which applies it itself). [alwaysVisibleChapterId] is the reader's open chapter.
  */
 fun List<Chapter>.applyBookmarkFilter(chapterFlags: Long, alwaysVisibleChapterId: Long? = null): List<Chapter> {
-    val hideBookmarked = chapterFlags and Manga.CHAPTER_SHOW_NOT_BOOKMARKED != 0L
-    val onlyBookmarked = chapterFlags and Manga.CHAPTER_SHOW_BOOKMARKED != 0L
-    if (!hideBookmarked && !onlyBookmarked) return this
-    return filter {
-        it.id == alwaysVisibleChapterId || ((!hideBookmarked || !it.bookmark) && (!onlyBookmarked || it.bookmark))
-    }
+    if (!chapterFlags.hasBookmarkFilter()) return this
+    return filter { it.id == alwaysVisibleChapterId || chapterFlags.passesBookmarkFilter(it.bookmark) }
 }
 
 /** The saved [priority], or when there is none the order [deriveScanlatorPriority] reads from [visible]. */
@@ -261,19 +277,8 @@ fun List<Chapter>.countVisibleChapters(
 ): ChapterCounts {
     val visible = applyScanlatorVisibility(priority, blacklistedChapters, rangeRules, mergeEnabled)
     if (!mergeEnabled) return visible.countEach()
-    val unblacklisted = if (blacklistedChapters.isEmpty()) {
-        this
-    } else {
-        filterNot { isChapterBlacklisted(it, blacklistedChapters) }
-    }
-    if (mergeLeavesListAsIs(effectivePriority(unblacklisted, priority), blacklistedChapters, rangeRules)) {
-        return visible.countEach()
-    }
-
-    val runParts = splitPartRuns(unblacklisted.filter { it.chapterNumber > 0.0 })
-    val units = visible
-        .groupBy { if (it.chapterNumber <= 0.0) UnitKey(it.id, unnumbered = true) else UnitKey(runParts[it.id] ?: it.hundredths()) }
-        .values
+    val unitOf = mergeUnits(visible, priority, blacklistedChapters, rangeRules) ?: return visible.countEach()
+    val units = visible.groupBy { unitOf.getValue(it.id) }.values
     return ChapterCounts(
         total = units.size.toLong(),
         read = units.count { unit -> unit.all { it.read } }.toLong(),
@@ -284,6 +289,28 @@ fun List<Chapter>.countVisibleChapters(
 
 /** What [countVisibleChapters] counts once: a chapter number in hundredths, or one unnumbered chapter by id. */
 private data class UnitKey(val value: Long, val unnumbered: Boolean = false)
+
+/**
+ * The unit each chapter of [merged] (this list after [applyScanlatorVisibility] merged it) counts as, by chapter id, or
+ * null when there is nothing to merge by and every upload is a unit of its own.
+ */
+private fun List<Chapter>.mergeUnits(
+    merged: List<Chapter>,
+    priority: List<String>,
+    blacklistedChapters: Collection<String>,
+    rangeRules: List<String>,
+): Map<Long, UnitKey>? {
+    val unblacklisted = if (blacklistedChapters.isEmpty()) {
+        this
+    } else {
+        filterNot { isChapterBlacklisted(it, blacklistedChapters) }
+    }
+    if (mergeLeavesListAsIs(effectivePriority(unblacklisted, priority), blacklistedChapters, rangeRules)) return null
+    val runParts = splitPartRuns(unblacklisted.filter { it.chapterNumber > 0.0 })
+    return merged.associate {
+        it.id to if (it.chapterNumber <= 0.0) UnitKey(it.id, unnumbered = true) else UnitKey(runParts[it.id] ?: it.hundredths())
+    }
+}
 
 private fun List<Chapter>.countEach() = ChapterCounts(
     total = size.toLong(),

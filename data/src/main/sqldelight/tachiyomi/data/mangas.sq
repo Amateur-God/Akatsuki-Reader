@@ -73,6 +73,20 @@ BEGIN
     );
 END;
 
+-- AK --> Sync keeps the copy with the higher version, so a change to the scanlator merge settings bumps it, as
+-- update_manga_version does for the url, description and favorite. Writes that restore or sync a series set is_syncing and keep
+-- the version they bring.
+CREATE TRIGGER ak_update_manga_version_scanlator AFTER UPDATE OF scanlator_priority, blacklisted_chapters, scanlator_range_rules ON mangas
+WHEN new.is_syncing = 0 AND (
+    new.scanlator_priority IS NOT old.scanlator_priority OR
+    new.blacklisted_chapters IS NOT old.blacklisted_chapters OR
+    new.scanlator_range_rules IS NOT old.scanlator_range_rules
+)
+BEGIN
+    UPDATE mangas SET version = version + 1 WHERE _id = new._id;
+END;
+-- AK <--
+
 getMangaById:
 SELECT *
 FROM mangas
@@ -254,12 +268,20 @@ selectLastInsertedRowId:
 SELECT last_insert_rowid();
 
 -- AK -->
-setScanlatorSettings:
+-- Restore only: the scanlator settings of a series the restore just inserted (upstream's insert query leaves them at
+-- their defaults). Marked as syncing, so they keep the backup's version; resetIsSyncingOfManga clears the mark.
+restoreScanlatorSettings:
 UPDATE mangas SET
     scanlator_priority = :scanlatorPriority,
     blacklisted_chapters = :blacklistedChapters,
-    scanlator_range_rules = :scanlatorRangeRules
+    scanlator_range_rules = :scanlatorRangeRules,
+    is_syncing = 1
 WHERE _id = :mangaId;
+
+-- The end of a series' restore from a file: clears restoreScanlatorSettings' mark if the restore's later update
+-- (which writes is_syncing = 0) did not, so later changes bump the version again
+resetIsSyncingOfManga:
+UPDATE mangas SET is_syncing = 0 WHERE _id = :mangaId AND is_syncing = 1;
 -- AK <--
 
 insertNetworkManga {

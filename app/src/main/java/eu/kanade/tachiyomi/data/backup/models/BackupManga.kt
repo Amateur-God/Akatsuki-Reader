@@ -6,6 +6,8 @@ import kotlinx.serialization.protobuf.ProtoNumber
 import mihon.core.common.extensions.JsonObjectEmptyBytes
 import tachiyomi.data.MemoColumnAdapter
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.manga.model.ScanlatorSettingsLimits
+import tachiyomi.domain.manga.model.limitedForRestore
 
 @Suppress("DEPRECATION")
 @Serializable
@@ -92,10 +94,13 @@ class BackupManga(
             notes = this@BackupManga.notes,
             initialized = this@BackupManga.initialized,
             memo = MemoColumnAdapter.decode(this@BackupManga.memo),
-            // AK -->
-            scanlatorPriority = this@BackupManga.scanlatorPriority,
-            blacklistedChapters = this@BackupManga.blacklistedChapters,
-            scanlatorRangeRules = this@BackupManga.scanlatorRangeRules,
+            // AK --> limited, since a backup or a sync comes from outside the app
+            scanlatorPriority = this@BackupManga.scanlatorPriority
+                .limitedForRestore(ScanlatorSettingsLimits.MAX_PRIORITY_ENTRIES),
+            blacklistedChapters = this@BackupManga.blacklistedChapters
+                .limitedForRestore(ScanlatorSettingsLimits.MAX_BLACKLIST_ENTRIES),
+            scanlatorRangeRules = this@BackupManga.scanlatorRangeRules
+                .limitedForRestore(ScanlatorSettingsLimits.MAX_RANGE_RULE_ENTRIES),
             // AK <--
         )
     }

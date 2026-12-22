@@ -8,6 +8,7 @@ import kotlinx.serialization.protobuf.ProtoNumber
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.parallel.Execution
 import org.junit.jupiter.api.parallel.ExecutionMode
+import tachiyomi.domain.manga.model.ScanlatorSettingsLimits
 
 /**
  * Akatsuki: the smart scanlator merge settings travel in backups (and so in sync) as BackupManga fields 614-616,
@@ -54,6 +55,19 @@ class BackupMangaScanlatorTest {
         restored.scanlatorPriority shouldBe emptyList()
         restored.blacklistedChapters shouldBe emptyList()
         restored.scanlatorRangeRules shouldBe emptyList()
+    }
+
+    @Test
+    fun `a backup's oversized scanlator settings are limited when restored`() {
+        val restored = backupManga(
+            scanlatorPriority = List(ScanlatorSettingsLimits.MAX_PRIORITY_ENTRIES + 1) { "Group $it" },
+            blacklistedChapters = listOf("1.0@Bad", "", "1.0@Bad"),
+            scanlatorRangeRules = listOf("x".repeat(ScanlatorSettingsLimits.MAX_ENTRY_LENGTH + 1), "1.0:5.0:Good"),
+        ).getMangaImpl()
+
+        restored.scanlatorPriority.size shouldBe ScanlatorSettingsLimits.MAX_PRIORITY_ENTRIES
+        restored.blacklistedChapters shouldBe listOf("1.0@Bad")
+        restored.scanlatorRangeRules shouldBe listOf("1.0:5.0:Good")
     }
 
     /** The shape of a Hyoukan backup's manga, cut down to the fields this test needs. */

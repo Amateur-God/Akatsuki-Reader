@@ -121,6 +121,14 @@ class MangaRestorer(
                 mangasQueries.resetIsSyncing()
                 chaptersQueries.resetIsSyncing()
             }
+            // AK --> restoreScanlatorSettings marks a new series as syncing so its settings keep the backup's version.
+            // The fetch-interval update in restoreMangaDetails normally clears the mark (partialUpdate writes
+            // is_syncing = 0), but that update's failure is only logged, so clear it here too, or the series' later
+            // changes would not bump its version for sync. The sync path clears every mark above.
+            else {
+                mangasQueries.resetIsSyncingOfManga(restoredManga.id)
+            }
+            // AK <--
         }
     }
 
@@ -211,14 +219,15 @@ class MangaRestorer(
         val restored = manga.copy(
             id = insertManga(manga),
         )
-        // The insert query is upstream's and leaves the scanlator settings at their defaults
+        // The insert query is upstream's and leaves the scanlator settings at their defaults. This runs inside
+        // restore()'s transaction, so the series and its settings are saved together.
         if (
             restored.scanlatorPriority.isNotEmpty() ||
             restored.blacklistedChapters.isNotEmpty() ||
             restored.scanlatorRangeRules.isNotEmpty()
         ) {
             handler.await {
-                mangasQueries.setScanlatorSettings(
+                mangasQueries.restoreScanlatorSettings(
                     scanlatorPriority = restored.scanlatorPriority,
                     blacklistedChapters = restored.blacklistedChapters,
                     scanlatorRangeRules = restored.scanlatorRangeRules,

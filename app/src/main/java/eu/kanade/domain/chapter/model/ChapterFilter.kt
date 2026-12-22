@@ -11,6 +11,7 @@ import tachiyomi.source.local.isLocal
 
 /**
  * Applies the view filters to the list of chapters obtained from the database.
+ * AK: except the bookmark filter, which applyScanlatorVisibility applies before this.
  * @return an observable of the list of chapters filtered and sorted.
  */
 fun List<Chapter>.applyFilters(
@@ -23,10 +24,11 @@ fun List<Chapter>.applyFilters(
     val isLocalManga = manga.isLocal()
     val unreadFilter = manga.unreadFilter
     val downloadedFilter = manga.downloadedFilter
-    val bookmarkedFilter = manga.bookmarkedFilter
+    // AK --> no bookmark filter here: callers pass chapters applyScanlatorVisibility has already filtered by it, treating
+    // a split chapter's parts as one chapter. Filtering upload by upload again would drop its unbookmarked parts.
+    // AK <--
 
     return filter { chapter -> applyFilter(unreadFilter) { !chapter.read } }
-        .filter { chapter -> applyFilter(bookmarkedFilter) { chapter.bookmark } }
         .filter { chapter ->
             // SY -->
             @Suppress("NAME_SHADOWING")
@@ -50,16 +52,17 @@ fun List<Chapter>.applyFilters(
 
 /**
  * Applies the view filters to the list of chapters obtained from the database.
+ * AK: except the bookmark filter, which applyScanlatorVisibility applies before this.
  * @return an observable of the list of chapters filtered and sorted.
  */
 fun List<ChapterList.Item>.applyFilters(manga: Manga): Sequence<ChapterList.Item> {
     val isLocalManga = manga.isLocal()
     val unreadFilter = manga.unreadFilter
     val downloadedFilter = manga.downloadedFilter
-    val bookmarkedFilter = manga.bookmarkedFilter
+    // AK --> no bookmark filter here, as above: the details list's chapters went through applyScanlatorVisibility
+    // AK <--
     return asSequence()
         .filter { (chapter) -> applyFilter(unreadFilter) { !chapter.read } }
-        .filter { (chapter) -> applyFilter(bookmarkedFilter) { chapter.bookmark } }
         .filter { applyFilter(downloadedFilter) { it.isDownloaded || isLocalManga } }
         .sortedWith { (chapter1), (chapter2) -> getChapterSort(manga).invoke(chapter1, chapter2) }
 }

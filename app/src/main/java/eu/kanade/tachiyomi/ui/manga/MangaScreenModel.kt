@@ -126,7 +126,6 @@ import tachiyomi.domain.chapter.interactor.UpdateChapter
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.model.ChapterUpdate
 import tachiyomi.domain.chapter.model.NoChaptersException
-import tachiyomi.domain.chapter.service.applyBookmarkFilter
 import tachiyomi.domain.chapter.service.applyScanlatorVisibility
 import tachiyomi.domain.chapter.service.calculateChapterGap
 import tachiyomi.domain.chapter.service.getChapterSort
@@ -1984,8 +1983,8 @@ class MangaScreenModel(
         blacklistedChapters = manga.blacklistedChapters,
         rangeRules = manga.scanlatorRangeRules,
         mergeEnabled = libraryPreferences.smartScanlatorMerge().get(),
+        chapterFlags = manga.chapterFlags,
     )
-        .applyBookmarkFilter(manga.chapterFlags)
 
     /**
      * Blacklists [chapters]. A chapter whose scanlator published its number more than once gets the narrowed key, so
@@ -2165,10 +2164,11 @@ class MangaScreenModel(
                 val isLocalManga = manga.isLocal()
                 val unreadFilter = manga.unreadFilter
                 val downloadedFilter = manga.downloadedFilter
-                val bookmarkedFilter = manga.bookmarkedFilter
+                // AK --> no bookmark filter here: visibleIn already applied it, treating a split chapter's parts as
+                // one chapter, and filtering upload by upload again would drop its unbookmarked parts
+                // AK <--
                 return asSequence()
                     .filter { (chapter) -> applyFilter(unreadFilter) { !chapter.read } }
-                    .filter { (chapter) -> applyFilter(bookmarkedFilter) { chapter.bookmark } }
                     .filter { applyFilter(downloadedFilter) { it.isDownloaded || isLocalManga } }
                     .sortedWith { (chapter1), (chapter2) -> getChapterSort(manga).invoke(chapter1, chapter2) }
             }

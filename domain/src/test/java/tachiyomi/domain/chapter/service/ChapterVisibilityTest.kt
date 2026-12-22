@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.parallel.Execution
 import org.junit.jupiter.api.parallel.ExecutionMode
 import tachiyomi.domain.chapter.model.Chapter
+import tachiyomi.domain.manga.model.Manga
 
 @Execution(ExecutionMode.CONCURRENT)
 class ChapterVisibilityTest {
@@ -361,4 +362,67 @@ class ChapterVisibilityTest {
 
         result.map { it.id } shouldBe listOf(1L, 2L)
     }
+
+    // AK -->
+    /** GroupA has chapters 5 and 6; GroupB split 5 into 5.1 and 5.2 and bookmarked 5.1, so its parts win 5. */
+    private fun splitWithOneBookmarkedPart() = listOf(
+        chapter(1, 5.0, "GroupA"),
+        chapter(2, 5.1, "GroupB", bookmark = true),
+        chapter(3, 5.2, "GroupB"),
+        chapter(4, 6.0, "GroupA"),
+    )
+
+    @Test
+    fun `bookmarked only shows a split chapter whole when one part is bookmarked`() {
+        val chapters = splitWithOneBookmarkedPart()
+
+        val result = chapters.applyScanlatorVisibility(
+            emptyList(),
+            emptySet(),
+            mergeEnabled = true,
+            chapterFlags = Manga.CHAPTER_SHOW_BOOKMARKED,
+        )
+
+        result.map { it.id } shouldBe listOf(2L, 3L)
+        // The badge under this filter counts bookmarked chapters: the one the list shows
+        chapters.countVisibleChapters(emptyList(), emptySet(), mergeEnabled = true).bookmarked shouldBe 1L
+    }
+
+    @Test
+    fun `not bookmarked hides a split chapter whole when one part is bookmarked`() {
+        val result = splitWithOneBookmarkedPart().applyScanlatorVisibility(
+            emptyList(),
+            emptySet(),
+            mergeEnabled = true,
+            chapterFlags = Manga.CHAPTER_SHOW_NOT_BOOKMARKED,
+        )
+
+        result.map { it.id } shouldBe listOf(4L)
+    }
+
+    @Test
+    fun `with the merge off the bookmark filter goes upload by upload`() {
+        val result = splitWithOneBookmarkedPart().applyScanlatorVisibility(
+            emptyList(),
+            emptySet(),
+            mergeEnabled = false,
+            chapterFlags = Manga.CHAPTER_SHOW_BOOKMARKED,
+        )
+
+        result.map { it.id } shouldBe listOf(2L)
+    }
+
+    @Test
+    fun `the open chapter survives the bookmark filter`() {
+        val result = splitWithOneBookmarkedPart().applyScanlatorVisibility(
+            emptyList(),
+            emptySet(),
+            mergeEnabled = true,
+            alwaysVisibleChapterId = 4L,
+            chapterFlags = Manga.CHAPTER_SHOW_BOOKMARKED,
+        )
+
+        result.map { it.id } shouldBe listOf(2L, 3L, 4L)
+    }
+    // AK <--
 }

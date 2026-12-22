@@ -89,7 +89,6 @@ import tachiyomi.domain.chapter.interactor.GetMergedChaptersByMangaId
 import tachiyomi.domain.chapter.interactor.UpdateChapter
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.model.ChapterUpdate
-import tachiyomi.domain.chapter.service.applyBookmarkFilter
 import tachiyomi.domain.chapter.service.applyScanlatorVisibility
 import tachiyomi.domain.chapter.service.getChapterSort
 import tachiyomi.domain.download.service.DownloadPreferences
@@ -302,9 +301,9 @@ class ReaderViewModel @JvmOverloads constructor(
             rangeRules = manga.scanlatorRangeRules,
             mergeEnabled = libraryPreferences.smartScanlatorMerge().get(),
             alwaysVisibleChapterId = chapterId,
-        )
             // The chapter query no longer applies the bookmark filter, so the merge sees bookmarked uploads
-            .applyBookmarkFilter(manga.chapterFlags, alwaysVisibleChapterId = chapterId)
+            chapterFlags = manga.chapterFlags,
+        )
         // AK <--
 
         val chaptersForReader = when {
@@ -323,10 +322,11 @@ class ReaderViewModel @JvmOverloads constructor(
                                 (
                                     manga.downloadedFilterRaw == Manga.CHAPTER_SHOW_NOT_DOWNLOADED &&
                                         isChapterDownloaded(it)
-                                    ) ||
-                                // SY <--
-                                (manga.bookmarkedFilterRaw == Manga.CHAPTER_SHOW_BOOKMARKED && !it.bookmark) ||
-                                (manga.bookmarkedFilterRaw == Manga.CHAPTER_SHOW_NOT_BOOKMARKED && it.bookmark)
+                                    )
+                            // SY <--
+                            // AK --> no bookmark clause (upstream's ends this expression): visibleChapters already
+                            // went through the bookmark filter, which treats a split chapter's parts as one chapter
+                            // AK <--
                         }
                         else -> false
                     }

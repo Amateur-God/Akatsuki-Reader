@@ -98,7 +98,6 @@ import tachiyomi.domain.chapter.interactor.GetBookmarkedChaptersByMangaId
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.interactor.GetMergedChaptersByMangaId
 import tachiyomi.domain.chapter.model.Chapter
-import tachiyomi.domain.chapter.service.applyBookmarkFilter
 import tachiyomi.domain.chapter.service.applyScanlatorVisibility
 import tachiyomi.domain.history.interactor.GetNextChapters
 import tachiyomi.domain.library.model.LibraryDisplayMode
@@ -871,7 +870,9 @@ class LibraryScreenModel(
     suspend fun getNextUnreadChapter(manga: Manga): Chapter? {
         // SY -->
         val mergedManga = getMergedMangaById.await(manga.id).associateBy { it.id }
-        return if (manga.id == MERGED_SOURCE_ID) {
+        // AK --> upstream compared manga.id, so merged entries read no chapters here
+        return if (manga.source == MERGED_SOURCE_ID) {
+            // AK <--
             getMergedChaptersByMangaId.await(manga.id, applyFilter = true)
         } else {
             getChaptersByMangaId.await(manga.id, applyFilter = true)
@@ -882,8 +883,8 @@ class LibraryScreenModel(
                 blacklistedChapters = manga.blacklistedChapters,
                 rangeRules = manga.scanlatorRangeRules,
                 mergeEnabled = libraryPreferences.smartScanlatorMerge().get(),
+                chapterFlags = manga.chapterFlags,
             )
-            .applyBookmarkFilter(manga.chapterFlags)
             // AK <--
             .getNextUnread(manga, downloadManager, mergedManga)
         // SY <--

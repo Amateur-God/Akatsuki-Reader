@@ -135,8 +135,8 @@ class GetNextChapters(
         blacklistedChapters = manga.blacklistedChapters,
         rangeRules = manga.scanlatorRangeRules,
         mergeEnabled = libraryPreferences.smartScanlatorMerge().get(),
+        chapterFlags = manga.chapterFlags,
     )
-        .applyBookmarkFilter(manga.chapterFlags)
     // AK <--
 
     // KMK -->

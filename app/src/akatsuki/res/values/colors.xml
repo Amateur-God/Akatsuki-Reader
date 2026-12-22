@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Akatsuki: splash screen background, Obsidian Black in light and dark mode -->
+    <color name="splash">#09090B</color>
+</resources>

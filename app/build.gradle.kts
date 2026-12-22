@@ -20,6 +20,11 @@ if (Config.includeTelemetry) {
     }
 }
 
+// AK --> identity and version are supplied by CI (-Pakatsuki.applicationId / versionName / versionCode), so the fork
+// never edits upstream's defaultConfig lines, which change on every Komikku release.
+apply(from = "akatsuki.gradle.kts")
+// AK <--
+
 shortcutHelper.setFilePath("./shortcuts.xml")
 
 android {

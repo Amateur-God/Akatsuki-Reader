@@ -29,6 +29,9 @@ enum class AppTheme(val titleRes: StringResource?) {
     MONOCHROME(MR.strings.theme_monochrome),
 
     // Aniyomi themes
+    // AK -->
+    AKATSUKI(KMR.strings.theme_akatsuki),
+    // AK <--
     CLOUDFLARE(KMR.strings.theme_cloudflare),
     DOOM(KMR.strings.theme_doom),
     MATRIX(KMR.strings.theme_matrix),

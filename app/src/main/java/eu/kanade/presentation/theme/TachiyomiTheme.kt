@@ -152,6 +152,7 @@ private val colorSchemes: Map<AppTheme, BaseColorScheme> = mapOf(
     AppTheme.YINYANG to YinYangColorScheme,
     AppTheme.YOTSUBA to YotsubaColorScheme,
     AppTheme.CLOUDFLARE to CloudflareColorScheme,
+    AppTheme.AKATSUKI to eu.kanade.tachiyomi.akatsuki.AkatsukiColorScheme, // AK
     AppTheme.COTTONCANDY to CottoncandyColorScheme,
     AppTheme.DOOM to DoomColorScheme,
     AppTheme.MATRIX to MatrixColorScheme,

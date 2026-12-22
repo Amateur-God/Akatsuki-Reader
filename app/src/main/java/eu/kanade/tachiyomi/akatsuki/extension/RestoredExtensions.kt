@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.akatsuki.extension
 
 import android.content.Context
+import eu.kanade.tachiyomi.data.library.MetadataUpdateJob
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.extension.model.Extension
 import eu.kanade.tachiyomi.extension.model.identityKey
@@ -88,7 +89,7 @@ object RestoredExtensionMatcher {
 }
 
 /** Keeps a restore's [PendingExtensionInstalls] until the user installs them or dismisses the list. */
-class PendingExtensionInstallsStore(context: Context) {
+class PendingExtensionInstallsStore(private val context: Context) {
 
     private val file = File(context.filesDir, "akatsuki/pending_extension_installs.json")
     private val json = Json { ignoreUnknownKeys = true }
@@ -106,7 +107,13 @@ class PendingExtensionInstallsStore(context: Context) {
         // Installed extensions load in the background after the app starts
         withTimeoutOrNull(EXTENSIONS_TIMEOUT) { extensionManager.isInitialized.first { it } }
         val installedKeys = extensionManager.installedExtensions.mapTo(HashSet()) { it.identityKey }
-        return pending.without(installedKeys).also { if (it.extensions.isEmpty()) clear() }
+        val left = pending.without(installedKeys)
+        if (left.extensions.isEmpty()) {
+            clear()
+            // Installed outside our screen, which would have done this
+            if (pending.fromOldApp && pending.extensions.isNotEmpty()) MetadataUpdateJob.fetchMissingCovers(context)
+        }
+        return left
     }
 
     fun write(pending: PendingExtensionInstalls) {

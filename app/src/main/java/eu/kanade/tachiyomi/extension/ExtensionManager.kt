@@ -408,6 +408,26 @@ class ExtensionManager(
             ?.let { registerNewExtension(it.extension) }
     }
 
+    // AK -->
+    /**
+     * Loads the untrusted extensions that are trusted by now, as the next app start would: a restore can add the
+     * extension store that signed extensions already on the device.
+     *
+     * @return the extensions it loaded.
+     */
+    suspend fun loadNewlyTrusted(): List<Extension.Installed> {
+        val loaded = untrustedExtensionMapFlow.value.keys.mapNotNull { pkgName ->
+            val result = ExtensionLoader.loadExtensionFromPkgName(context, pkgName) as? LoadResult.Success
+            result?.extension?.withUpdateCheck()?.also {
+                untrustedExtensionMapFlow.value -= pkgName
+                registerNewExtension(it)
+            }
+        }
+        if (loaded.isNotEmpty()) updatePendingUpdatesCount()
+        return loaded
+    }
+    // AK <--
+
     /**
      * Registers the given extension in this and the source managers.
      *

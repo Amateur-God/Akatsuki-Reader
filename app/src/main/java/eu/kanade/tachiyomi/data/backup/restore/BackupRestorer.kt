@@ -311,7 +311,10 @@ class BackupRestorer(
      */
     private suspend fun findExtensionsToInstall(backup: Backup) {
         val entriesPerSource = backup.backupManga.groupingBy { it.source }.eachCount()
-        val installed = installedSourceIds()
+        // Waits for the installed extensions, so it comes first. Then those that were on the device already, whose
+        // store this restore added.
+        val installed = installedSourceIds() +
+            extensionManager.loadNewlyTrusted().flatMap { it.sources }.map { it.id }
         val ignored = setOf(LocalSource.ID, MERGED_SOURCE_ID) +
             entriesPerSource.keys.filter(HyoukanSourceIds::isWithoutEquivalent)
         if (entriesPerSource.keys.all { it in installed || it in ignored }) {
@@ -338,12 +341,14 @@ class BackupRestorer(
         }
         if (match.extensions.isNotEmpty()) {
             notifier.showExtensionsToInstall(match.extensions.size)
-        } else {
-            fetchMissingCovers()
         }
+        if (entriesPerSource.keys.any { it in installed }) fetchMissingCovers()
     }
 
-    /** The old app's server had some covers. RestoredExtensionsScreen does this when there are extensions to install. */
+    /**
+     * The old app's server had some covers. This gets those of the extensions there are; RestoredExtensionsScreen
+     * does the same after it installs more.
+     */
     private fun fetchMissingCovers() {
         if (importReport.isNotEmpty()) MetadataUpdateJob.fetchMissingCovers(context)
     }

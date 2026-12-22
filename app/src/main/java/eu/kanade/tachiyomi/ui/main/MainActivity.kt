@@ -57,6 +57,7 @@ import eu.kanade.domain.connections.service.ConnectionsPreferences
 import eu.kanade.domain.source.interactor.GetIncognitoState
 import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.presentation.components.AppStateBanners
+import eu.kanade.presentation.components.CloudflareBypassBannerBackgroundColor
 import eu.kanade.presentation.components.DownloadedOnlyBannerBackgroundColor
 import eu.kanade.presentation.components.IncognitoModeBannerBackgroundColor
 import eu.kanade.presentation.components.IndexingBannerBackgroundColor
@@ -84,6 +85,8 @@ import eu.kanade.tachiyomi.data.notification.NotificationReceiver
 import eu.kanade.tachiyomi.data.updater.AppUpdateChecker
 import eu.kanade.tachiyomi.data.updater.AppUpdateJob
 import eu.kanade.tachiyomi.extension.api.ExtensionApi
+import eu.kanade.tachiyomi.network.NetworkPreferences
+import eu.kanade.tachiyomi.network.interceptor.CloudflareBypassStatus
 import eu.kanade.tachiyomi.ui.base.activity.BaseActivity
 import eu.kanade.tachiyomi.ui.browse.source.browse.BrowseSourceScreen
 import eu.kanade.tachiyomi.ui.browse.source.feed.SourceFeedScreen
@@ -109,6 +112,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.launchIn
@@ -135,6 +139,7 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
 import java.util.LinkedList
+import kotlin.time.Duration.Companion.milliseconds
 
 class MainActivity : BaseActivity() {
 
@@ -152,6 +157,10 @@ class MainActivity : BaseActivity() {
     private val syncStatus: SyncStatus by injectLazy()
     private val libraryUpdateStatus: LibraryUpdateStatus by injectLazy()
     // KMK <--
+
+    // AK -->
+    private val networkPreferences: NetworkPreferences by injectLazy()
+    // AK <--
 
     private val downloadCache: DownloadCache by injectLazy()
     private val chapterCache: ChapterCache by injectLazy()
@@ -238,6 +247,14 @@ class MainActivity : BaseActivity() {
             val updatingProgress by libraryUpdateStatus.progress.collectAsState()
             // KMK <--
 
+            // AK --> Debounced because the status flow ticks twice per bypass (entering and leaving), which would
+            // otherwise flash the banner. The toggle also gates the status bar colour below.
+            val cloudflareBypass by remember {
+                CloudflareBypassStatus.active.debounce(500.milliseconds)
+            }.collectAsState(initial = emptyList())
+            val showCloudflareBypassBanner by networkPreferences.showCloudflareBypassBanner.collectAsState()
+            // AK <--
+
             val isSystemInDarkTheme = isSystemInDarkTheme()
             val statusBarBackgroundColor = when {
                 // KMK -->
@@ -248,6 +265,9 @@ class MainActivity : BaseActivity() {
                 indexing -> IndexingBannerBackgroundColor
                 downloadOnly -> DownloadedOnlyBannerBackgroundColor
                 incognito -> IncognitoModeBannerBackgroundColor
+                // AK --> the Cloudflare banner sits below the others
+                showCloudflareBypassBanner && cloudflareBypass.isNotEmpty() -> CloudflareBypassBannerBackgroundColor
+                // AK <--
                 else -> MaterialTheme.colorScheme.surface
             }
             LaunchedEffect(isSystemInDarkTheme, statusBarBackgroundColor) {
@@ -315,6 +335,9 @@ class MainActivity : BaseActivity() {
                                 ?: syncingProgress.takeIf { syncing }
                                 ?: restoringProgress.takeIf { restoring },
                             // KMK <--
+                            // AK -->
+                            cloudflareBypass = cloudflareBypass.firstOrNull()?.takeIf { showCloudflareBypassBanner },
+                            // AK <--
                             modifier = Modifier.windowInsetsPadding(scaffoldInsets),
                         )
                     },

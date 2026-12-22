@@ -183,6 +183,14 @@
             android:configChanges="uiMode|orientation|screenSize"
             android:exported="false" />
 
+        <!-- AK: visible Cloudflare challenge -->
+        <activity
+            android:name=".ui.webview.CloudflareChallengeActivity"
+            android:configChanges="uiMode|orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|density"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.Tachiyomi.CloudflareChallenge" />
+
         <activity
             android:name=".extension.util.ExtensionInstallActivity"
             android:exported="false"

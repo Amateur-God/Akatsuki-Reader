@@ -243,4 +243,30 @@
     <string name="pref_discord_show_download_button_summary">Displays a button to download the app</string>
     <string name="pref_discord_show_discord_button">Show Discord Button</string>
     <string name="pref_discord_show_discord_button_summary">Displays a button to join the Discord server</string>
+    <!-- AK: FlareSolverr and the Cloudflare challenge popup -->
+    <string name="flare_solver_user_agent_update_success">FlareSolverr is working. User agent updated. Please restart the app</string>
+    <string name="flare_solver_update_user_agent_failed">FlareSolverr is not working. User agent not updated. Please check your settings</string>
+    <string name="flare_solver_error">Error contacting FlareSolverr</string>
+    <string name="flare_solver_user_agent_updated">FlareSolverr updated the user agent. Restart the app to apply it to every source</string>
+    <string name="flare_solver_user_agent_reset">FlareSolverr is off or unreachable, so the user agent it set was put back to your previous one. Restart the app to apply it to every source</string>
+    <string name="flare_solverr_url_invalid">Not a valid URL</string>
+    <string name="cloudflare_bypass_in_progress">Bypassing Cloudflare via %1$s \u00b7 %2$s</string>
+    <string name="cloudflare_verification_title">Cloudflare check</string>
+    <string name="cloudflare_verification_subtitle">%1$s wants to check you\'re human.</string>
+    <string name="cloudflare_challenge_expand">Expand</string>
+    <string name="cloudflare_challenge_collapse">Collapse</string>
+    <string name="cloudflare_bypass_method_flaresolverr">FlareSolverr</string>
+    <string name="cloudflare_bypass_method_webview">WebView</string>
+    <string name="cloudflare_challenge_recently_attempted">Cloudflare verification for this site was already attempted and did not get through. Try again in a moment.</string>
+    <string name="pref_enable_flare_solverr">Enable FlareSolverr</string>
+    <string name="pref_enable_flare_solverr_summary">Use FlareSolverr to bypass Cloudflare\'s anti-bot protection</string>
+    <string name="pref_flare_solverr_url">FlareSolverr URL</string>
+    <string name="pref_flare_solverr_url_summary">URL of the FlareSolverr instance, for example http://192.168.1.202:8191/v1. It must share this device\'s public IP address, because Cloudflare ties the clearance cookie to it</string>
+    <string name="pref_test_flare_solverr_and_update_user_agent">Test FlareSolverr and update user agent</string>
+    <string name="pref_test_flare_solverr_and_update_user_agent_summary">Test FlareSolverr to update the user agent. Only required once; then toggle as needed.</string>
+    <string name="pref_cloudflare_bypass_banner">Cloudflare bypass banner</string>
+    <string name="pref_cloudflare_bypass_banner_summary">Show a banner naming the host and method while a Cloudflare challenge is being bypassed</string>
+    <string name="pref_cloudflare_solve_popup">Cloudflare solve popups</string>
+    <string name="pref_cloudflare_solve_popup_summary">Show in-app verification prompts; when off, only automatic solving is tried.</string>
+    <!-- AK: end -->
 </resources>

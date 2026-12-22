@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.network
 
 import android.content.Context
 import eu.kanade.tachiyomi.network.interceptor.CloudflareInterceptor
+import eu.kanade.tachiyomi.network.interceptor.FlareSolverr
 import eu.kanade.tachiyomi.network.interceptor.MangaDexUserAgentInterceptor
 import eu.kanade.tachiyomi.network.interceptor.UncaughtExceptionInterceptor
 import eu.kanade.tachiyomi.network.interceptor.UserAgentInterceptor
@@ -81,10 +82,16 @@ import kotlin.random.Random
         }
     }
 
+    // AK --> FlareSolverr needs this NetworkHelper, and the CloudflareInterceptor below is built from it, so it is
+    // built here rather than injected. Lazy, because building one must not force `client`. One shared instance,
+    // because its mutex only serialises solves while they share it.
+    val flareSolverr: FlareSolverr by lazy { FlareSolverr(this, preferences) }
+    // AK <--
+
     /* SY --> */ open /* SY <-- */ val client /* KMK --> */ by lazy /* KMK <-- */ {
         clientBuilder()
             .addInterceptor(
-                CloudflareInterceptor(context, cookieJar, ::defaultUserAgentProvider),
+                CloudflareInterceptor(context, cookieJar, ::defaultUserAgentProvider, preferences, ::flareSolverr), // AK
             )
             .build()
     }
@@ -99,7 +106,7 @@ import kotlin.random.Random
         callTimeout: Long = 120,
     ) = clientBuilder(connectTimeout, readTimeout, callTimeout)
         .addInterceptor(
-            CloudflareInterceptor(context, cookieJar, ::defaultUserAgentProvider),
+            CloudflareInterceptor(context, cookieJar, ::defaultUserAgentProvider, preferences, ::flareSolverr), // AK
         )
         .build()
 

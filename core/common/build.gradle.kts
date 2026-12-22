@@ -22,6 +22,7 @@ dependencies {
     implementation(projects.i18n)
     // SY -->
     implementation(projects.i18nSy)
+    implementation(projects.i18nKmk) // AK: FlareSolverr and Cloudflare popup strings
     // SY <--
 
     api(libs.logcat)

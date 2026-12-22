@@ -214,4 +214,30 @@
     <string name="ext_store_signing_key_changed">擴充套件儲存庫 %1$s 目前指向 %2$s，其簽章金鑰不同，因此未進行更新。若您信任新的儲存庫，請先移除 %1$s 再重新加入。</string>
     <string name="mangadex_session_expired_notification_title">MangaDex 登入工作階段已過期</string>
     <string name="mangadex_session_expired_notification_text">請重新登入 MangaDex 以繼續同步您的追蹤與閱讀進度。</string>
+    <!-- AK: FlareSolverr and the Cloudflare challenge popup -->
+    <string name="flare_solver_user_agent_update_success">FlareSolverr 運作正常，已更新 User-Agent，請重新啟動應用程式</string>
+    <string name="flare_solver_update_user_agent_failed">FlareSolverr 未正常運作，未更新 User-Agent，請檢查您的設定</string>
+    <string name="flare_solver_error">連線至 FlareSolverr 時發生錯誤</string>
+    <string name="flare_solver_user_agent_updated">FlareSolverr 已更新 User-Agent。請重新啟動應用程式以套用至所有來源</string>
+    <string name="flare_solver_user_agent_reset">FlareSolverr 已關閉或無法連線，已將其設定的 User-Agent 還原為您先前的設定。請重新啟動應用程式以套用至所有來源</string>
+    <string name="flare_solverr_url_invalid">網址無效</string>
+    <string name="cloudflare_bypass_in_progress">正在透過 %1$s 繞過 Cloudflare · %2$s</string>
+    <string name="cloudflare_verification_title">Cloudflare 驗證</string>
+    <string name="cloudflare_verification_subtitle">%1$s 想確認您是真人。</string>
+    <string name="cloudflare_challenge_expand">展開</string>
+    <string name="cloudflare_challenge_collapse">收合</string>
+    <string name="cloudflare_challenge_recently_attempted">此網站的 Cloudflare 驗證剛才已嘗試過但未通過，請稍後再試。</string>
+    <string name="cloudflare_bypass_method_flaresolverr">FlareSolverr</string>
+    <string name="cloudflare_bypass_method_webview">WebView</string>
+    <string name="pref_enable_flare_solverr">啟用 FlareSolverr</string>
+    <string name="pref_enable_flare_solverr_summary">使用 FlareSolverr 繞過 Cloudflare 的防機器人保護</string>
+    <string name="pref_flare_solverr_url">FlareSolverr 網址</string>
+    <string name="pref_flare_solverr_url_summary">FlareSolverr 執行個體的網址，例如 http://192.168.1.202:8191/v1。必須與此裝置共用相同的公開 IP 位址，因為 Cloudflare 會將通關 Cookie 綁定至該 IP</string>
+    <string name="pref_test_flare_solverr_and_update_user_agent">測試 FlareSolverr 並更新 User-Agent</string>
+    <string name="pref_test_flare_solverr_and_update_user_agent_summary">測試 FlareSolverr 以更新 User-Agent。僅需執行一次，之後可依需求自由開關。</string>
+    <string name="pref_cloudflare_bypass_banner">Cloudflare 繞過橫幅</string>
+    <string name="pref_cloudflare_bypass_banner_summary">在繞過 Cloudflare 驗證時，顯示包含主機名稱與繞過方式的橫幅</string>
+    <string name="pref_cloudflare_solve_popup">Cloudflare 驗證彈出視窗</string>
+    <string name="pref_cloudflare_solve_popup_summary">顯示應用程式內的驗證提示；關閉時只嘗試自動繞過。</string>
+    <!-- AK: end -->
 </resources>

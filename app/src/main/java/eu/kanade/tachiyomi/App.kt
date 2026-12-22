@@ -12,6 +12,7 @@ import android.os.Build
 import android.webkit.WebView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.lifecycleScope
@@ -59,7 +60,9 @@ import eu.kanade.tachiyomi.di.AppModule
 import eu.kanade.tachiyomi.di.PreferenceModule
 import eu.kanade.tachiyomi.di.SYPreferenceModule
 import eu.kanade.tachiyomi.network.NetworkHelper
+import eu.kanade.tachiyomi.network.interceptor.CloudflareChallenge
 import eu.kanade.tachiyomi.ui.base.delegate.SecureActivityDelegate
+import eu.kanade.tachiyomi.ui.webview.CloudflareChallengeActivity
 import eu.kanade.tachiyomi.util.CrashLogUtil
 import eu.kanade.tachiyomi.util.system.DeviceUtil
 import eu.kanade.tachiyomi.util.system.GLUtil
@@ -232,6 +235,17 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
         if (syncPreferences.isSyncEnabled() && syncTriggerOpt.syncOnAppStart) {
             SyncDataJob.startNow(this@App)
         }
+
+        // AK --> Visible Cloudflare challenge. A challenge that needs a person (a Turnstile checkbox) cannot be solved
+        // by the interceptor's invisible WebView, so while the app is in the foreground it is shown in a popup.
+        // Registered here because core/common cannot reference an Activity.
+        CloudflareChallenge.isAppInForeground = {
+            ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        }
+        CloudflareChallenge.show = {
+            startActivity(CloudflareChallengeActivity.newIntent(this@App))
+        }
+        // AK <--
 
         initializeMigrator()
     }

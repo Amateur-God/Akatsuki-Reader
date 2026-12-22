@@ -2,6 +2,7 @@ package eu.kanade.presentation.more.settings.screen
 
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.provider.Settings
 import android.webkit.WebStorage
@@ -59,6 +60,7 @@ import eu.kanade.tachiyomi.network.PREF_DOH_NJALLA
 import eu.kanade.tachiyomi.network.PREF_DOH_QUAD101
 import eu.kanade.tachiyomi.network.PREF_DOH_QUAD9
 import eu.kanade.tachiyomi.network.PREF_DOH_SHECAN
+import eu.kanade.tachiyomi.network.interceptor.FlareSolverr
 import eu.kanade.tachiyomi.source.AndroidSourceManager
 import eu.kanade.tachiyomi.ui.more.OnboardingScreen
 import eu.kanade.tachiyomi.util.CrashLogUtil
@@ -78,10 +80,14 @@ import exh.util.toAnnotatedString
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.collections.immutable.toImmutableMap
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import logcat.LogPriority
 import okhttp3.Headers
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import tachiyomi.core.common.i18n.pluralStringResource
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.launchNonCancellable
@@ -272,6 +278,11 @@ object SettingsAdvancedScreen : SearchableSettings {
         val userAgentPref = networkPreferences.defaultUserAgent()
         val userAgent by userAgentPref.collectAsState()
 
+        // AK -->
+        val scope = rememberCoroutineScope()
+        val enableFlareSolverr by networkPreferences.enableFlareSolverr.collectAsState()
+        // AK <--
+
         return Preference.PreferenceGroup(
             title = stringResource(MR.strings.label_network),
             preferenceItems = persistentListOf(
@@ -350,9 +361,75 @@ object SettingsAdvancedScreen : SearchableSettings {
                         context.toast(MR.strings.requires_app_restart)
                     },
                 ),
+                // AK --> FlareSolverr and the Cloudflare challenge popup
+                Preference.PreferenceItem.SwitchPreference(
+                    preference = networkPreferences.enableFlareSolverr,
+                    title = stringResource(KMR.strings.pref_enable_flare_solverr),
+                    subtitle = stringResource(KMR.strings.pref_enable_flare_solverr_summary),
+                    onValueChanged = { enabled ->
+                        // Off: nothing needs FlareSolverr's User-Agent, so the setting it borrowed goes back
+                        if (!enabled && networkHelper.flareSolverr.restoreUserAgent()) {
+                            context.toast(KMR.strings.flare_solver_user_agent_reset)
+                        }
+                        true
+                    },
+                ),
+                Preference.PreferenceItem.EditTextPreference(
+                    preference = networkPreferences.flareSolverrUrl,
+                    title = stringResource(KMR.strings.pref_flare_solverr_url),
+                    subtitle = stringResource(KMR.strings.pref_flare_solverr_url_summary),
+                    enabled = enableFlareSolverr,
+                    onValueChanged = {
+                        val valid = it.trim().toHttpUrlOrNull() != null
+                        if (!valid) context.toast(KMR.strings.flare_solverr_url_invalid)
+                        valid
+                    },
+                ),
+                Preference.PreferenceItem.TextPreference(
+                    title = stringResource(KMR.strings.pref_test_flare_solverr_and_update_user_agent),
+                    subtitle = stringResource(KMR.strings.pref_test_flare_solverr_and_update_user_agent_summary),
+                    enabled = enableFlareSolverr,
+                    onClick = {
+                        scope.launch {
+                            testFlareSolverrAndUpdateUserAgent(networkHelper.flareSolverr, context)
+                        }
+                    },
+                ),
+                Preference.PreferenceItem.SwitchPreference(
+                    preference = networkPreferences.showCloudflareSolvePopup,
+                    title = stringResource(KMR.strings.pref_cloudflare_solve_popup),
+                    subtitle = stringResource(KMR.strings.pref_cloudflare_solve_popup_summary),
+                ),
+                Preference.PreferenceItem.SwitchPreference(
+                    preference = networkPreferences.showCloudflareBypassBanner,
+                    title = stringResource(KMR.strings.pref_cloudflare_bypass_banner),
+                    subtitle = stringResource(KMR.strings.pref_cloudflare_bypass_banner_summary),
+                ),
+                // AK <--
             ),
         )
     }
+
+    // AK --> Asks FlareSolverr for a page and adopts its User-Agent, which Cloudflare ties its clearance to.
+    private suspend fun testFlareSolverrAndUpdateUserAgent(flareSolverr: FlareSolverr, context: Context) {
+        try {
+            val response = withContext(Dispatchers.IO) { flareSolverr.request(url = "https://www.google.com/") }
+            val solution = response.solution
+            if (response.status == "ok" && solution != null && FlareSolverr.isValidUserAgent(solution.userAgent)) {
+                flareSolverr.adoptUserAgent(solution.userAgent)
+                context.toast(KMR.strings.flare_solver_user_agent_update_success)
+            } else {
+                logcat(LogPriority.ERROR) { "FlareSolverr test failed: ${response.message}" }
+                context.toast(KMR.strings.flare_solver_update_user_agent_failed)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logcat(LogPriority.ERROR, e) { "Failed to contact FlareSolverr" }
+            context.toast(KMR.strings.flare_solver_error)
+        }
+    }
+    // AK <--
 
     @Composable
     private fun getLibraryGroup(

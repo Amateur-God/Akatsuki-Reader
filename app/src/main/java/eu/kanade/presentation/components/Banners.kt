@@ -31,7 +31,9 @@ import androidx.compose.ui.util.fastForEach
 import androidx.compose.ui.util.fastMap
 import androidx.compose.ui.util.fastMaxBy
 import dev.icerock.moko.resources.StringResource
+import eu.kanade.tachiyomi.network.interceptor.CloudflareBypassStatus
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.kmk.KMR
 import tachiyomi.presentation.core.i18n.stringResource
 import java.math.RoundingMode
 import java.text.NumberFormat
@@ -90,6 +92,9 @@ fun AppStateBanners(
     // KMK -->
     progress: Float? = null,
     // KMK <--
+    // AK -->
+    cloudflareBypass: CloudflareBypassStatus.Bypass? = null,
+    // AK <--
 ) {
     val density = LocalDensity.current
     val mainInsets = WindowInsets.statusBars
@@ -155,7 +160,32 @@ fun AppStateBanners(
         }.fastMap { it.measure(constraints) }
         val incognitoHeight = incognitoPlaceable.fastMaxBy { it.height }?.height ?: 0
 
-        layout(constraints.maxWidth, indexingHeight + downloadedOnlyHeight + incognitoHeight) {
+        // AK --> Which Cloudflare solver a stuck request is waiting on. The last value is kept so the banner does not
+        // blink out mid-animation when the bypass ends.
+        val cloudflareBypassPlaceable = subcompose(3) {
+            val lastBypass = remember { arrayOfNulls<CloudflareBypassStatus.Bypass>(1) }
+            if (cloudflareBypass != null) lastBypass[0] = cloudflareBypass
+            AnimatedVisibility(
+                visible = cloudflareBypass != null,
+                enter = expandVertically(),
+                exit = shrinkVertically(),
+            ) {
+                val top = (mainInsetsTop - indexingHeight - downloadedOnlyHeight - incognitoHeight).coerceAtLeast(0)
+                lastBypass[0]?.let {
+                    CloudflareBypassBanner(
+                        bypass = it,
+                        modifier = Modifier.windowInsetsPadding(WindowInsets(top = top)),
+                    )
+                }
+            }
+        }.fastMap { it.measure(constraints) }
+        val cloudflareBypassHeight = cloudflareBypassPlaceable.fastMaxBy { it.height }?.height ?: 0
+        // AK <--
+
+        layout(
+            constraints.maxWidth,
+            indexingHeight + downloadedOnlyHeight + incognitoHeight /* AK --> */ + cloudflareBypassHeight, /* AK <-- */
+        ) {
             indexingPlaceable.fastForEach {
                 it.place(0, 0)
             }
@@ -165,9 +195,58 @@ fun AppStateBanners(
             incognitoPlaceable.fastForEach {
                 it.place(0, indexingHeight + downloadedOnlyHeight)
             }
+            // AK -->
+            cloudflareBypassPlaceable.fastForEach {
+                it.place(0, indexingHeight + downloadedOnlyHeight + incognitoHeight)
+            }
+            // AK <--
         }
     }
 }
+
+// AK --> Ported from jobobby04/TachiyomiSY#1124 by way of Hyoukan.
+val CloudflareBypassBannerBackgroundColor
+    @Composable get() = MaterialTheme.colorScheme.secondary
+
+@Composable
+private fun CloudflareBypassBanner(bypass: CloudflareBypassStatus.Bypass, modifier: Modifier = Modifier) {
+    val method = stringResource(
+        when (bypass.method) {
+            CloudflareBypassStatus.Method.FLARESOLVERR -> KMR.strings.cloudflare_bypass_method_flaresolverr
+            CloudflareBypassStatus.Method.WEBVIEW -> KMR.strings.cloudflare_bypass_method_webview
+        },
+    )
+    val density = LocalDensity.current
+    Row(
+        modifier = Modifier
+            .background(color = CloudflareBypassBannerBackgroundColor)
+            .fillMaxWidth()
+            .padding(8.dp)
+            .then(modifier),
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        // Sized off the measured text so the two never disagree in height, however long the host.
+        var textHeight by remember { mutableStateOf(0.dp) }
+        CircularProgressIndicator(
+            modifier = Modifier.requiredSize(textHeight),
+            color = MaterialTheme.colorScheme.onSecondary,
+            strokeWidth = textHeight / 8,
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = stringResource(KMR.strings.cloudflare_bypass_in_progress, method, bypass.host),
+            color = MaterialTheme.colorScheme.onSecondary,
+            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.labelMedium,
+            onTextLayout = {
+                with(density) {
+                    textHeight = it.size.height.toDp()
+                }
+            },
+        )
+    }
+}
+// AK <--
 
 @Composable
 private fun DownloadedOnlyModeBanner(modifier: Modifier = Modifier) {

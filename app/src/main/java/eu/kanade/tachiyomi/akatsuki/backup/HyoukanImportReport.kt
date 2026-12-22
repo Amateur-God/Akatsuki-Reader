@@ -10,6 +10,8 @@ internal data class HyoukanImportReport(
     val remappedEntries: Int,
     /** Entries folded into another copy of the same entry. */
     val mergedEntries: Int,
+    /** Entries whose cover only the old server had: it has to be fetched from their extension. */
+    val coversToFetch: Int,
     /** Subcategories made top-level categories named "Parent / Child". */
     val flattenedSubcategories: Int,
     /** Entries on old-app sources this app has nothing for: they restore as stubs. */
@@ -45,6 +47,7 @@ internal data class HyoukanImportReport(
         add("Backup from the previous Akatsuki app")
         add("Entries moved from the Akatsuki server back to their extension: $remappedEntries")
         add("Entries merged with another copy of the same entry: $mergedEntries")
+        if (coversToFetch > 0) add("Covers that were on the Akatsuki server, fetched again from the extensions: $coversToFetch")
         if (flattenedSubcategories > 0) add("Subcategories turned into \"Parent / Child\" categories: $flattenedSubcategories")
         add("Settings only the previous app used, not restored: $droppedPreferences")
         dropped.filterValues { it > 0 }.forEach { (kind, count) -> add("Not restored, no equivalent here: ${kind.label}: $count") }
@@ -57,6 +60,7 @@ internal data class HyoukanImportReport(
     class Builder {
         var remappedEntries = 0
         var mergedEntries = 0
+        var coversToFetch = 0
         var flattenedSubcategories = 0
         var droppedPreferences = 0
         var droppedSeriesGroups = 0
@@ -84,6 +88,7 @@ internal data class HyoukanImportReport(
         fun build() = HyoukanImportReport(
             remappedEntries = remappedEntries,
             mergedEntries = mergedEntries,
+            coversToFetch = coversToFetch,
             flattenedSubcategories = flattenedSubcategories,
             stubbed = stubbed.toList(),
             droppedPreferences = droppedPreferences,

@@ -10,6 +10,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkQuery
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.util.system.isRunning
 import eu.kanade.tachiyomi.util.system.setForegroundSafely
@@ -19,8 +20,10 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeoutOrNull
 import logcat.LogPriority
 import mihon.domain.source.interactor.UpdateMangaFromRemote
 import tachiyomi.core.common.util.lang.withIOContext
@@ -35,6 +38,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.fetchAndIncrement
+import kotlin.time.Duration.Companion.seconds
 
 @OptIn(ExperimentalAtomicApi::class)
 class MetadataUpdateJob(private val context: Context, workerParams: WorkerParameters) :
@@ -89,8 +93,25 @@ class MetadataUpdateJob(private val context: Context, workerParams: WorkerParame
      */
     private suspend fun addMangaToQueue() {
         mangaToUpdate = getLibraryManga.await()
+        // AK -->
+        if (inputData.getBoolean(KEY_MISSING_COVERS, false)) {
+            mangaToUpdate = mangaToUpdate.filter { it.manga.thumbnailUrl.isNullOrEmpty() }
+            awaitSources(mangaToUpdate.mapTo(HashSet()) { it.manga.source })
+        }
+        // AK <--
         notifier.showQueueSizeWarningNotificationIfNeeded(mangaToUpdate)
     }
+
+    // AK -->
+    /** An extension installed just now takes a moment to be loaded. Sources that stay missing are skipped. */
+    private suspend fun awaitSources(ids: Set<Long>) {
+        withTimeoutOrNull(SOURCES_TIMEOUT) {
+            sourceManager.sources.first { sources -> sources.mapTo(HashSet()) { it.id }.containsAll(ids) }
+        }
+        val missing = ids.filter { sourceManager.get(it) == null }
+        logcat(LogPriority.INFO) { "Fetching ${mangaToUpdate.size} missing covers; sources not installed: $missing" }
+    }
+    // AK <--
 
     private suspend fun updateMetadata() {
         val semaphore = Semaphore(5)
@@ -169,6 +190,24 @@ class MetadataUpdateJob(private val context: Context, workerParams: WorkerParame
     companion object {
         private const val TAG = "MetadataUpdate"
         private const val WORK_NAME_MANUAL = "MetadataUpdate"
+
+        // AK -->
+        private const val KEY_MISSING_COVERS = "missing_covers"
+        private val SOURCES_TIMEOUT = 30.seconds
+
+        /**
+         * Refreshes only the entries that have no cover, as after a restore from the old app, whose server had them.
+         * Waits for a refresh that is already running, which may have started before the extensions were there.
+         */
+        fun fetchMissingCovers(context: Context) {
+            val request = OneTimeWorkRequestBuilder<MetadataUpdateJob>()
+                .addTag(TAG)
+                .addTag(WORK_NAME_MANUAL)
+                .setInputData(workDataOf(KEY_MISSING_COVERS to true))
+                .build()
+            context.workManager.enqueueUniqueWork(WORK_NAME_MANUAL, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+        }
+        // AK <--
 
         fun startNow(context: Context): Boolean {
             val wm = context.workManager

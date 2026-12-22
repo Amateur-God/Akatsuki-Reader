@@ -109,4 +109,15 @@ class RestoredExtensionMatcherTest {
         PendingExtensionInstalls(match.extensions).without(setOf("ext.a_one")).extensions
             .map { it.identityKey } shouldContainExactly listOf("ext.a_two")
     }
+
+    @Test
+    fun `what is left to install still knows it came from the old app`() {
+        val pending = PendingExtensionInstalls(
+            extensions = listOf(PendingExtension("ext.a_one", "A", "Store", 1), PendingExtension("ext.b_one", "B", "Store", 1)),
+            fromOldApp = true,
+        )
+
+        pending.without(setOf("ext.a_one")).fromOldApp shouldBe true
+        PendingExtensionInstalls().fromOldApp shouldBe false
+    }
 }

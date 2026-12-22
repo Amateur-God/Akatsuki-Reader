@@ -272,6 +272,36 @@ class HyoukanBackupTransformerTest {
         transform(own).shouldBeNull()
     }
 
+    @Test
+    fun `a cover on the old server gives way to the other copy's, or is fetched again`() {
+        val onServer = "http://192.168.1.2:4567/api/v1/manga/12/thumbnail?x=1"
+        val old = OldBackup(
+            backupManga = listOf(
+                OldManga(source = serverCopy, url = "/both", version = 2, thumbnailUrl = onServer),
+                OldManga(source = extension, url = "/both", version = 1, thumbnailUrl = "https://site/both.jpg"),
+                OldManga(source = serverCopy, url = "/blank", version = 2, thumbnailUrl = ""),
+                OldManga(source = extension, url = "/blank", version = 1, thumbnailUrl = "https://site/blank.jpg"),
+                OldManga(source = serverCopy, url = "/server", thumbnailUrl = onServer),
+                OldManga(source = serverCopy, url = "/none", thumbnailUrl = ""),
+                OldManga(source = serverCopy, url = "/site", thumbnailUrl = "https://site/a.jpg"),
+                OldManga(source = extension, url = "/own", thumbnailUrl = onServer),
+            ),
+        )
+
+        val import = transform(old).shouldNotBeNull()
+
+        import.backup.backupManga.associate { it.url to it.thumbnailUrl } shouldBe mapOf(
+            "/both" to "https://site/both.jpg",
+            "/blank" to "https://site/blank.jpg",
+            "/server" to null,
+            "/none" to null,
+            "/site" to "https://site/a.jpg",
+            // An extension for the user's own server: that cover is its own
+            "/own" to onServer,
+        )
+        import.report.coversToFetch shouldBe 2
+    }
+
     // The old app's backup, with its field numbers, as far as these tests need it
 
     @Serializable
@@ -286,6 +316,7 @@ class HyoukanBackupTransformerTest {
         @ProtoNumber(1) val source: Long,
         @ProtoNumber(2) val url: String,
         @ProtoNumber(3) val title: String = "Title",
+        @ProtoNumber(9) val thumbnailUrl: String? = null,
         @ProtoNumber(13) val dateAdded: Long = 0,
         @ProtoNumber(16) val chapters: List<OldChapter> = emptyList(),
         @ProtoNumber(17) val categories: List<Long> = emptyList(),

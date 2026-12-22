@@ -28,6 +28,7 @@ import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
 import eu.kanade.tachiyomi.data.backup.restore.restorers.PreferenceRestorer
 import eu.kanade.tachiyomi.data.backup.restore.restorers.SavedSearchRestorer
 import eu.kanade.tachiyomi.data.cache.CoverCache
+import eu.kanade.tachiyomi.data.library.MetadataUpdateJob
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.util.system.createFileInCacheDir
@@ -169,6 +170,9 @@ class BackupRestorer(
         // Store source mapping for error messages
         val backupMaps = backup.backupSources
         sourceMapping = backupMaps.associate { it.sourceId to it.name }
+            // AK --> A source whose extension is gone may have no name: its id shows instead
+            .filterValues { it.isNotBlank() }
+        // AK <--
 
         if (options.libraryEntries) {
             restoreAmount += backup.backupManga.size
@@ -312,6 +316,7 @@ class BackupRestorer(
             entriesPerSource.keys.filter(HyoukanSourceIds::isWithoutEquivalent)
         if (entriesPerSource.keys.all { it in installed || it in ignored }) {
             pendingExtensionInstalls.clear()
+            fetchMissingCovers()
             return
         }
 
@@ -327,13 +332,20 @@ class BackupRestorer(
             pendingExtensionInstalls.clear()
             return
         }
-        pendingExtensionInstalls.write(PendingExtensionInstalls(match.extensions, unmatched))
+        pendingExtensionInstalls.write(PendingExtensionInstalls(match.extensions, unmatched, fromOldApp = importReport.isNotEmpty()))
         if (unmatched.isNotEmpty()) {
             extensionReport = listOf("Sources no extension store has an extension for:") + unmatched.map { "  $it" }
         }
         if (match.extensions.isNotEmpty()) {
             notifier.showExtensionsToInstall(match.extensions.size)
+        } else {
+            fetchMissingCovers()
         }
+    }
+
+    /** The old app's server had some covers. RestoredExtensionsScreen does this when there are extensions to install. */
+    private fun fetchMissingCovers() {
+        if (importReport.isNotEmpty()) MetadataUpdateJob.fetchMissingCovers(context)
     }
 
     /** Writes the old app's custom covers once their entries exist. */

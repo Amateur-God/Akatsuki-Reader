@@ -30,6 +30,7 @@ import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.util.Screen
+import eu.kanade.tachiyomi.data.library.MetadataUpdateJob
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.extension.model.InstallStep
 import eu.kanade.tachiyomi.extension.model.identityKey
@@ -59,7 +60,7 @@ class RestoredExtensionsScreen : Screen() {
     override fun Content() {
         val context = LocalContext.current
         val navigator = LocalNavigator.currentOrThrow
-        val screenModel = rememberScreenModel { RestoredExtensionsScreenModel(context) }
+        val screenModel = rememberScreenModel { RestoredExtensionsScreenModel(context.applicationContext) }
         val state by screenModel.state.collectAsState()
 
         Scaffold(
@@ -168,7 +169,7 @@ class RestoredExtensionsScreen : Screen() {
 }
 
 class RestoredExtensionsScreenModel(
-    context: Context,
+    private val context: Context,
     private val extensionManager: ExtensionManager = Injekt.get(),
     private val store: PendingExtensionInstallsStore = PendingExtensionInstallsStore(context),
 ) : StateScreenModel<RestoredExtensionsScreenModel.State>(State()) {
@@ -182,6 +183,7 @@ class RestoredExtensionsScreenModel(
         val isInstalling: Boolean = false,
         val rows: List<Row> = emptyList(),
         val unmatchedSources: List<String> = emptyList(),
+        val fromOldApp: Boolean = false,
     )
 
     init {
@@ -192,6 +194,7 @@ class RestoredExtensionsScreenModel(
                     isLoading = false,
                     rows = pending.extensions.map { Row(it) },
                     unmatchedSources = pending.unmatchedSources,
+                    fromOldApp = pending.fromOldApp,
                 )
             }
         }
@@ -210,40 +213,51 @@ class RestoredExtensionsScreenModel(
         if (state.value.isInstalling) return
         mutableState.update { it.copy(isInstalling = true) }
         screenModelScope.launchIO {
-            if (extensionManager.availableExtensions.isEmpty()) extensionManager.findAvailableExtensions()
-            val available = extensionManager.availableExtensions.associateBy { it.identityKey }
-            state.value.rows
-                .filter { it.selected && it.step != InstallStep.Installed }
-                .forEach { row ->
-                    val extension = available[row.extension.identityKey]
-                    if (extension == null) {
-                        setStep(row.extension.identityKey, InstallStep.Error)
-                        return@forEach
-                    }
-                    var last: InstallStep = InstallStep.Pending
-                    setStep(row.extension.identityKey, last)
-                    try {
-                        // The installer's flow does not end by itself: stop at the step that ends this install
-                        extensionManager.installExtension(extension)
-                            .transformWhile { step ->
-                                emit(step)
-                                !step.isCompleted()
-                            }
-                            .collect { step ->
-                                last = step
-                                setStep(row.extension.identityKey, step)
-                            }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        last = InstallStep.Error
-                    }
-                    setStep(row.extension.identityKey, if (last == InstallStep.Installed) last else InstallStep.Error)
+            try {
+                installRows()
+            } finally {
+                // Also when the user leaves partway: covers for what is installed by then
+                if (state.value.fromOldApp && state.value.rows.any { it.step == InstallStep.Installed }) {
+                    MetadataUpdateJob.fetchMissingCovers(context)
                 }
+            }
             mutableState.update { it.copy(isInstalling = false) }
             // Done when every extension is in; the sources without one stay listed in the restore log
             if (state.value.rows.all { it.step == InstallStep.Installed }) store.clear()
         }
+    }
+
+    private suspend fun installRows() {
+        if (extensionManager.availableExtensions.isEmpty()) extensionManager.findAvailableExtensions()
+        val available = extensionManager.availableExtensions.associateBy { it.identityKey }
+        state.value.rows
+            .filter { it.selected && it.step != InstallStep.Installed }
+            .forEach { row ->
+                val extension = available[row.extension.identityKey]
+                if (extension == null) {
+                    setStep(row.extension.identityKey, InstallStep.Error)
+                    return@forEach
+                }
+                var last: InstallStep = InstallStep.Pending
+                setStep(row.extension.identityKey, last)
+                try {
+                    // The installer's flow does not end by itself: stop at the step that ends this install
+                    extensionManager.installExtension(extension)
+                        .transformWhile { step ->
+                            emit(step)
+                            !step.isCompleted()
+                        }
+                        .collect { step ->
+                            last = step
+                            setStep(row.extension.identityKey, step)
+                        }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    last = InstallStep.Error
+                }
+                setStep(row.extension.identityKey, if (last == InstallStep.Installed) last else InstallStep.Error)
+            }
     }
 
     fun dismiss() {

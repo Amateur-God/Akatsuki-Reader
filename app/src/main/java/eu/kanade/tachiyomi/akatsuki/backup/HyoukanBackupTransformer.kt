@@ -60,7 +60,10 @@ internal class HyoukanBackupTransformer(private val knownSourceIds: Collection<L
                 manga.source = extensionSource
                 wasServerCopy += manga
                 report.remappedEntries++
+                // The old server served these covers, by its own entry ids
+                if (manga.thumbnailUrl.orEmpty().contains(SERVER_COVER)) manga.thumbnailUrl = null
             }
+            if (manga.thumbnailUrl.isNullOrBlank()) manga.thumbnailUrl = null
             // The old app tracked an entry with several accounts of one tracker; this app has one track per tracker
             manga.tracking = mergeTracking(manga.tracking, emptyList())
             manga.mergedMangaReferences.forEach { reference ->
@@ -85,6 +88,14 @@ internal class HyoukanBackupTransformer(private val knownSourceIds: Collection<L
                 ordered.drop(1).forEach { base.mergeIn(it) }
                 ordered.firstNotNullOfOrNull { covers[it] }?.let { covers[base] = it }
                 base
+            }
+
+        // Covers no other copy had are fetched from the extension: once it is installed, or when the entry is opened
+        entries
+            .filter { it in wasServerCopy && it.thumbnailUrl == null }
+            .forEach {
+                it.initialized = false
+                report.coversToFetch++
             }
 
         entries
@@ -275,6 +286,8 @@ internal fun BackupPreference.withSourcesMoved(serverCopies: Map<Long, Long>): B
     return copy(value = moved)
 }
 
+private val SERVER_COVER = Regex("""^https?://[^/]+/api/v1/manga/\d+/thumbnail""")
+
 private val SOURCE_ID_SETS = setOf("hidden_catalogues", "pinned_catalogues", "data_saver_excluded")
 private const val SOURCE_CATEGORY_SET = "sources_tab_source_categories"
 private const val SOURCE_ID_LIST = "migration_sources"
@@ -285,6 +298,7 @@ internal fun BackupManga.mergeIn(other: BackupManga) {
     dateAdded = listOf(dateAdded, other.dateAdded).filter { it > 0 }.minOrNull() ?: 0
     favoriteModifiedAt = listOfNotNull(favoriteModifiedAt, other.favoriteModifiedAt).maxOrNull()
     if (notes.isBlank()) notes = other.notes
+    if (thumbnailUrl == null) thumbnailUrl = other.thumbnailUrl
     if (fetchInterval >= 0 && other.fetchInterval < 0) fetchInterval = other.fetchInterval
     if (scanlatorPriority.isEmpty() && blacklistedChapters.isEmpty() && scanlatorRangeRules.isEmpty()) {
         scanlatorPriority = other.scanlatorPriority

@@ -34,6 +34,8 @@ data class PendingExtension(
 data class PendingExtensionInstalls(
     val extensions: List<PendingExtension> = emptyList(),
     val unmatchedSources: List<String> = emptyList(),
+    /** The backup came from the old app: covers its server had are fetched once the extensions are in. */
+    val fromOldApp: Boolean = false,
 ) {
     fun without(installedKeys: Set<String>) =
         copy(extensions = extensions.filterNot { it.identityKey in installedKeys })

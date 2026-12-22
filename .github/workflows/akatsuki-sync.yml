@@ -1,8 +1,13 @@
 # Akatsuki fork: follow Komikku releases automatically.
 #
-# Every 6 hours: if Komikku published a newer release, replay the Akatsuki commits onto it, then build, sign and
-# release Akatsuki Reader. A push to the main branch (new Akatsuki changes) releases too. On a rebase conflict
-# nothing is released and an issue is opened instead.
+# Every 6 hours: if Komikku published a newer release, replay the Akatsuki commits onto it and push the branch.
+# Whenever the branch's head has no release yet (it moved, or an earlier release failed), build, sign and release it.
+# A push to the main branch (new Akatsuki changes) releases the same way. On a rebase conflict, or when upstream adds
+# or changes a workflow (see sync.sh), the branch is not rebased and an issue is opened; a scheduled or manual run
+# then fails without releasing, while a push run still releases on the current base.
+#
+# Build code never sees the signing key or a token that can write: the build job runs Gradle with a read-only token,
+# a fresh sign job that runs no Gradle signs the APKs, and only the release job can write to the repository.
 #
 # One-time setup in the repository settings (see AKATSUKI.md):
 #   secrets SIGNING_KEY (base64 keystore), ALIAS, KEY_STORE_PASSWORD, KEY_PASSWORD, SYNC_TOKEN (PAT with
@@ -15,21 +20,25 @@ on:
     - cron: "17 */6 * * *"
   push:
     branches: [main]
-    paths-ignore: ["**.md", "wiki/**", ".github/branding/**", ".github/workflows/akatsuki-wiki.yml"]
+    paths-ignore: ["**.md", ".github/branding/**"]
   workflow_dispatch:
     inputs:
       force-release:
-        description: Build and release even if nothing changed
+        description: Build and release even if the branch head already has a release
         type: boolean
         default: false
 
+# One run at a time, so two runs never release the same commit: the second sees the first one's tag
 concurrency:
   group: akatsuki-sync
   cancel-in-progress: false
 
-permissions:
-  contents: write
-  issues: write
+permissions: {}
+
+# bash with pipefail (GitHub's `shell: bash`), so a failed command inside a pipeline fails the step too
+defaults:
+  run:
+    shell: bash
 
 env:
   UPSTREAM_URL: https://github.com/komikku-app/komikku.git
@@ -39,22 +48,18 @@ env:
 jobs:
   sync:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      issues: write
     outputs:
-      changed: ${{ steps.sync.outputs.changed }}
-      tag: ${{ steps.sync.outputs.tag }}
-      has_pat: ${{ steps.pat.outputs.has_pat }}
+      sha: ${{ steps.head.outputs.sha }}
+      release: ${{ steps.head.outputs.release }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.BRANCH }}
           fetch-depth: 0
           token: ${{ secrets.SYNC_TOKEN || github.token }}
-
-      - name: Check for SYNC_TOKEN
-        id: pat
-        env:
-          SYNC_TOKEN: ${{ secrets.SYNC_TOKEN }}
-        run: echo "has_pat=$([ -n "$SYNC_TOKEN" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
       - name: Rebase onto the newest Komikku release
         id: sync
@@ -70,6 +75,28 @@ jobs:
         if: steps.sync.outputs.changed == 'true'
         run: git push --force-with-lease origin "HEAD:${BRANCH}"
 
+      # Decided from state, not from what this run changed: a head without a release tag is released, so a release
+      # that failed is retried by the next run.
+      - name: Check whether the branch head has a release
+        id: head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ inputs.force-release }}
+        run: |
+          sha=$(git rev-parse HEAD)
+          # Assigned on its own, so a failed or partial listing fails the job instead of reading as "not released"
+          tags_at_head=$(gh api --paginate "repos/$GITHUB_REPOSITORY/tags" \
+            --jq ".[] | select(.commit.sha == \"$sha\") | .name")
+          released=$(grep -E '^v3\.' <<<"$tags_at_head" || true)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          if [ -z "$released" ] || [ "$FORCE" = "true" ]; then
+            echo "release=true" >> "$GITHUB_OUTPUT"
+            echo "Releasing ${sha:0:12}"
+          else
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            echo "${sha:0:12} is already released as: $released"
+          fi
+
       - name: Report a conflict
         if: steps.sync.outputs.conflict == 'true'
         env:
@@ -78,15 +105,19 @@ jobs:
           FILES: ${{ steps.sync.outputs.conflicts }}
         run: |
           title="Akatsuki: rebase onto Komikku $TAG needs a manual fix"
-          body="Replaying the Akatsuki commits onto upstream \`$TAG\` conflicted in:
+          body="Replaying the Akatsuki commits onto upstream \`$TAG\` stopped at:
 
           \`$FILES\`
 
-          Nothing was rebased; pushes to main still release on the current base. Resolve it locally:
+          Nothing was rebased; pushes to main still release on the current base. Resolve it locally, and review any
+          new or changed upstream workflow before allowing it (they run with this repository's secrets):
           \`\`\`
-          git fetch $UPSTREAM_URL --tags
-          git rebase --onto $TAG \$(cut -d' ' -f1 .akatsuki/upstream-base) main
-          # fix, then: echo \"\$(git rev-list -n1 $TAG) $TAG\" > .akatsuki/upstream-base && git commit -am 'Akatsuki: rebase onto upstream $TAG'
+          git fetch --no-tags $UPSTREAM_URL '+refs/tags/*:refs/upstream-tags/*'
+          git rebase --onto refs/upstream-tags/$TAG \$(cut -d' ' -f1 .akatsuki/upstream-base) main
+          # fix, then:
+          echo \"\$(git rev-list -n1 refs/upstream-tags/$TAG) $TAG\" > .akatsuki/upstream-base
+          git add -A .github && .github/akatsuki/sync.sh --update-allowlist
+          git add .akatsuki && git commit -am 'Akatsuki: rebase onto upstream $TAG'
           git push --force-with-lease origin main
           \`\`\`"
           # Always visible on the run page, even when the repository has Issues turned off (the default for forks).
@@ -98,56 +129,71 @@ jobs:
           else
             echo "::warning::Issues are turned off in this repository, so no issue was opened. Turn them on in Settings > General > Features to get one."
           fi
-          echo "::error::Rebase onto $TAG conflicted in: $FILES"
+          echo "::error::Rebase onto $TAG stopped at: $FILES"
           # A push of Akatsuki changes still releases, on the Komikku release the branch is on now.
           if [ "$GITHUB_EVENT_NAME" != "push" ]; then exit 1; fi
 
-  release:
+  build:
     needs: sync
-    # A push made with SYNC_TOKEN starts its own run (event "push"), which releases; without the PAT the push
-    # cannot start a run, so this run releases. A push run that itself rebased and pushed with the PAT leaves the
-    # release to the run that push starts, or the same build would be released twice.
-    if: >-
-      (needs.sync.outputs.changed == 'true' && needs.sync.outputs.has_pat != 'true') ||
-      (github.event_name == 'push' && (needs.sync.outputs.changed != 'true' || needs.sync.outputs.has_pat != 'true')) ||
-      (github.event_name == 'workflow_dispatch' && inputs.force-release &&
-        (needs.sync.outputs.changed != 'true' || needs.sync.outputs.has_pat != 'true'))
+    if: needs.sync.outputs.release == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ env.BRANCH }}
+          ref: ${{ needs.sync.outputs.sha }}
           fetch-depth: 0
+          persist-credentials: false
 
       # Versions must sort above every Hyoukan-based Akatsuki release (last: v2.0.10.1, versionCode 22901), both for
       # Android, which refuses to install a lower versionCode over a higher one, and for the in-app updater, which
       # compares the dotted version fields one by one. Name: 3.<Komikku versionCode>.<n>; code: 100000 +
-      # <Komikku versionCode> * 100 + n. Komikku's versionCode only grows, so both stay monotonic.
+      # <Komikku versionCode> * 100 + n. Komikku's versionCode only grows, so both stay monotonic. n is one above
+      # the highest n among this base's existing tags and releases (drafts included), so it never repeats a version
+      # that still exists; a number whose tag and release were both deleted can be handed out again.
       - name: Work out the version
         id: version
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           upstream_code=$(sed -nE 's/^\s*versionCode = ([0-9]+).*/\1/p' app/build.gradle.kts | head -n1)
+          if ! [[ "$upstream_code" =~ ^[0-9]+$ ]]; then
+            echo "::error::Could not read Komikku's versionCode from app/build.gradle.kts (got '$upstream_code')"; exit 1
+          fi
           prefix="3.${upstream_code}"
-          existing=$(gh release list --limit 200 --json tagName --jq ".[].tagName" | grep -cE "^v${prefix//./\\.}\.[0-9]+$" || true)
-          n=$((existing + 1))
+          pattern="^v${prefix//./\\.}\\.([0-9]+)$"
+          # Each listing assigned on its own, so a failed call fails the step instead of lowering n
+          tag_names=$(gh api --paginate "repos/$GITHUB_REPOSITORY/tags" --jq '.[].name')
+          release_names=$(gh release list --limit 1000 --json tagName --jq '.[].tagName')
+          last=$(printf '%s\n%s\n' "$tag_names" "$release_names" | sed -nE "s/${pattern}/\1/p" | sort -n | tail -n1)
+          n=$(( ${last:-0} + 1 ))
           if (( n > 99 )); then echo "::error::More than 99 releases on one Komikku base"; exit 1; fi
+          tag="v${prefix}.${n}"
+          # matching-refs answers an empty list for a free tag. Assigned on its own, so a failed call fails the step.
+          existing=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" \
+            --jq ".[] | select(.ref == \"refs/tags/$tag\") | .ref")
+          if [ -n "$existing" ]; then
+            echo "::error::Tag $tag already exists"; exit 1
+          fi
           code=$((100000 + upstream_code * 100 + n))
           echo "name=${prefix}.${n}" >> "$GITHUB_OUTPUT"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
           echo "code=${code}" >> "$GITHUB_OUTPUT"
           echo "Akatsuki Reader ${prefix}.${n} (code ${code})"
 
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
           java-version-file: .github/.java-version
           distribution: temurin
 
-      - uses: gradle/actions/setup-gradle@v5
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
 
       # Google Drive sync signs in with the app's own Google OAuth client. Without the secret the build still works,
-      # but Sign in says client_secrets.json is missing.
+      # but Sign in says client_secrets.json is missing. It is built into the app, so the build has to see it.
       - name: Write client_secrets.json
         env:
           GOOGLE_CLIENT_SECRETS_JSON: ${{ secrets.GOOGLE_CLIENT_SECRETS_JSON }}
@@ -174,39 +220,11 @@ jobs:
       - name: Unit tests
         run: ./gradlew testReleaseUnitTest
 
-      - name: Sign
-        uses: ./.github/actions/sign-apk
-        with:
-          releaseDirectory: app/build/outputs/apk/release
-          signingKeyBase64: ${{ secrets.SIGNING_KEY }}
-          alias: ${{ secrets.ALIAS }}
-          keyStorePassword: ${{ secrets.KEY_STORE_PASSWORD }}
-          keyPassword: ${{ secrets.KEY_PASSWORD }}
-
-      - name: Name the APKs
-        id: apks
-        run: |
-          v="v${{ steps.version.outputs.name }}"
-          mkdir -p out
-          for apk in app/build/outputs/apk/release/*-signed.apk; do
-            abi=$(basename "$apk" | sed -E 's/^app-(.*)-release-unsigned-signed\.apk$/\1/')
-            if [ "$abi" = "$(basename "$apk")" ]; then
-              echo "::error::Unexpected APK name: $(basename "$apk")"; exit 1
-            elif [ "$abi" = "universal" ]; then
-              cp "$apk" "out/Akatsuki-$v.apk"
-            else
-              cp "$apk" "out/Akatsuki-$abi-$v.apk"
-            fi
-          done
-          ls -l out
-          echo "tag=$v" >> "$GITHUB_OUTPUT"
-
       # Our changes since the previous release, and upstream's when the base moved
       - name: Write the release notes
         env:
           GH_TOKEN: ${{ github.token }}
-          BASE_TAG: ${{ needs.sync.outputs.tag }}
-          TAG: ${{ steps.apks.outputs.tag }}
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
           {
             echo "Akatsuki Reader, based on Komikku (upstream base: \`$(cut -s -d' ' -f2 .akatsuki/upstream-base)\`)."
@@ -214,18 +232,122 @@ jobs:
             echo "Not sure which file to pick? Most phones: \`Akatsuki-arm64-v8a-$TAG.apk\`."
           } > notes.md
           .github/akatsuki/changelog.sh notes.md
-          cat notes.md
+          # Prefixed, so a line of the notes can never be read as a workflow command
+          sed 's/^/notes| /' notes.md
 
-      - name: Remember the built commit
-        id: built
-        # the branch may have moved on while this built: tag what was built, so the next notes are right
-        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-apks
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 3
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-notes
+          path: notes.md
+          if-no-files-found: error
+          retention-days: 3
+
+  # A fresh runner with the signing key and no Gradle: nothing from the build runs here. Only the signing action is
+  # checked out, at the commit that was built.
+  sign:
+    needs: [sync, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.sync.outputs.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/actions/sign-apk
+          sparse-checkout-cone-mode: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-apks
+          path: apks
+
+      - name: Sign
+        uses: ./.github/actions/sign-apk
+        with:
+          releaseDirectory: apks
+          signingKeyBase64: ${{ secrets.SIGNING_KEY }}
+          alias: ${{ secrets.ALIAS }}
+          keyStorePassword: ${{ secrets.KEY_STORE_PASSWORD }}
+          keyPassword: ${{ secrets.KEY_PASSWORD }}
+
+      - name: Name the APKs
+        env:
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          mkdir -p out
+          for apk in apks/*-signed.apk; do
+            abi=$(basename "$apk" | sed -E 's/^app-(.*)-release-unsigned-signed\.apk$/\1/')
+            if [ "$abi" = "$(basename "$apk")" ]; then
+              echo "::error::Unexpected APK name: $(basename "$apk")"; exit 1
+            elif [ "$abi" = "universal" ]; then
+              cp "$apk" "out/Akatsuki-$TAG.apk"
+            else
+              cp "$apk" "out/Akatsuki-$abi-$TAG.apk"
+            fi
+          done
+          ls -l out
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-apks
+          path: out/*.apk
+          if-no-files-found: error
+          retention-days: 3
+
+  # The only job that can write to the repository. It runs nothing from the branch: it publishes the signed APKs.
+  release:
+    needs: [sync, build, sign]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed-apks
+          path: out
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-notes
+
+      # The release action would add these APKs to an existing release of the same tag instead of failing. And a
+      # re-run of an old failed run must not release a commit that has been released since.
+      - name: Check the tag is still free and the commit unreleased
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build.outputs.tag }}
+          SHA: ${{ needs.sync.outputs.sha }}
+          FORCE: ${{ inputs.force-release }}
+        run: |
+          existing=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" \
+            --jq ".[] | select(.ref == \"refs/tags/$TAG\") | .ref")
+          if [ -n "$existing" ]; then
+            echo "::error::Tag $TAG already exists"; exit 1
+          fi
+          tags_at_sha=$(gh api --paginate "repos/$GITHUB_REPOSITORY/tags" \
+            --jq ".[] | select(.commit.sha == \"$SHA\") | .name")
+          released=$(grep -E '^v3\.' <<<"$tags_at_sha" || true)
+          if [ -n "$released" ] && [ "$FORCE" != "true" ]; then
+            echo "::error::${SHA:0:12} was released meanwhile as: $released"; exit 1
+          fi
 
       - name: Release
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
         with:
-          tag_name: ${{ steps.apks.outputs.tag }}
-          target_commitish: ${{ steps.built.outputs.sha }}
-          name: Akatsuki Reader ${{ steps.apks.outputs.tag }}
+          tag_name: ${{ needs.build.outputs.tag }}
+          # the branch may have moved on while this built: tag what was built, so the next notes are right
+          target_commitish: ${{ needs.sync.outputs.sha }}
+          name: Akatsuki Reader ${{ needs.build.outputs.tag }}
           body_path: notes.md
           files: out/*.apk
+          fail_on_unmatched_files: true

@@ -25,8 +25,30 @@ Being ported from the Hyoukan-based app, one change at a time:
 ## Staying up to date with Komikku
 
 `.github/workflows/akatsuki-sync.yml` runs every 6 hours. When Komikku publishes a release, it replays the Akatsuki
-commits onto that tag, then builds, signs and releases `v3.<Komikku versionCode>.N`. The in-app updater follows this
-repository's releases. If the replay conflicts, nothing is released and an issue is opened with the steps to fix it.
+commits onto that tag. Whenever the branch head has no release yet, it builds, signs and releases
+`v3.<Komikku versionCode>.N`; a push to `main` releases the same way. The in-app updater follows this repository's
+releases.
+
+If the replay conflicts, or upstream adds or changes a workflow, the branch is not rebased and an issue is opened with
+the steps to fix it. That run fails without releasing; a push to `main` still releases, on the current Komikku base.
+Upstream workflows are held back because they would run with this repository's secrets: review them, then allow them
+with `.github/akatsuki/sync.sh --update-allowlist`, which rewrites `.akatsuki/workflow-allowlist`. Changes to our own
+workflows need the same step, or the next sync stops at them.
+
+In this workflow the build never sees the signing key or a token that can write: Gradle runs in a read-only job, a
+separate job that runs no Gradle signs the APKs, and only the last job can publish. (Upstream's own build workflows
+do not work this way, which is one more reason to keep them disabled, below.)
+
+### When a release fails
+
+The next scheduled run (or Actions → Akatsuki sync and release → Run workflow) sees that the branch head has no
+release tag and builds it again. While a rebase conflict or a workflow review is open, scheduled and manual runs stop
+before building; then only a push to `main` releases, until the conflict is fixed.
+
+The release step creates the release as a draft, uploads the APKs, and only then publishes it, which is when the tag
+appears. A run that fails in between leaves a draft without a tag. The retry does not need it gone: it takes the next
+version number, because the draft still counts as taken. Delete the stale draft afterwards (Releases → the draft →
+Delete) to tidy up; deleting it before the retry lets the retry reuse its number.
 
 The version is not Komikku's own: it has to sort above the Hyoukan-based releases (`v2.0.x.y`), both for Android and
 for the in-app updater. The release notes name the Komikku base.
@@ -43,10 +65,13 @@ version lines upstream changes on every release.
      Hyoukan-based releases, or the new app cannot install over the old one.
    - `ALIAS`, `KEY_STORE_PASSWORD`, `KEY_PASSWORD`: the keystore's alias and passwords.
    - `SYNC_TOKEN`: a fine-grained personal access token for this repository, with **Contents** and **Workflows**
-     set to read and write.
+     set to read and write. Required: every rebase rewrites the Akatsuki commits, and some of them add or change files
+     in `.github/workflows`, which GitHub's own token is never allowed to push. Without it the sync fails at the
+     push.
    - `GOOGLE_CLIENT_SECRETS_JSON` (optional): base64 of the Google OAuth client JSON for Google Drive sync.
 3. Under Actions, disable the upstream Komikku workflows. They need Komikku's own secrets:
-   - CI (`build_push.yml`), Release Builder, Preview builders, Benchmark Builder
+   - CI (`build_push.yml`), PR build (`build_pull_request.yml`, which signs in the same job as Gradle), Release
+     Builder, Preview builders, Benchmark Builder
    - Codeberg mirror, Update website
 
 ## Rules for fork changes

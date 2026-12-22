@@ -22,8 +22,10 @@ base_ref="$(cut -s -d' ' -f2 "$BASE_FILE")"
 # gh prints an API error's body on stdout: only a successful answer counts
 prev="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null)" || prev=""
 prev_base=""
+# refs/tags holds only this repository's tags: sync.sh keeps upstream's in refs/upstream-tags, so a release tag here
+# can never resolve to an upstream commit of the same name
 if [[ -n "$prev" ]] && git rev-parse -q --verify "refs/tags/$prev" >/dev/null; then
-  prev_base="$(git show "$prev:$BASE_FILE" 2>/dev/null | cut -d' ' -f1 || true)"
+  prev_base="$(git show "refs/tags/$prev:$BASE_FILE" 2>/dev/null | cut -d' ' -f1 || true)"
   # A previous release built on a different upstream (the Hyoukan-based releases before the move to Komikku) shares
   # no base with this one: comparing against it would list the whole upstream history as "our" changes.
   if [[ -n "$prev_base" ]] && ! git merge-base --is-ancestor "$prev_base" "$base" 2>/dev/null; then

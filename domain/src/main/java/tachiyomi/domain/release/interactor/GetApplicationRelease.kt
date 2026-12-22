@@ -85,7 +85,8 @@ class GetApplicationRelease(
         return if (isPreview) {
             // Preview builds: based on releases in "komikku-app/komikku-preview" repo
             // tagged as something like "r1234"
-            newVersion.toInt() > commitCount
+            // AK: a preview build checking Akatsuki's v3.N.n releases finds no commit count, so that is no update
+            (newVersion.toIntOrNull() ?: return false) > commitCount
         } else {
             // Release builds: based on releases in "komikku-app/komikku" repo
             // tagged as something like "v0.1.2"

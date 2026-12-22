@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.akatsuki.extension
 
 import android.content.Context
+import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.library.MetadataUpdateJob
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.extension.model.Extension
@@ -26,7 +27,7 @@ data class PendingExtension(
     val identityKey: String,
     val name: String,
     val storeName: String,
-    /** How many of the backup's entries are on its sources. */
+    /** How many of the library's entries are on its sources. */
     val entryCount: Int,
 )
 
@@ -44,14 +45,29 @@ data class PendingExtensionInstalls(
 
 /**
  * Finds the extensions a restored backup needs. Neither backup format lists installed extensions, so they are found
- * through the sources the backup's entries use: each source id the extension stores list ([Extension.Available.sources]).
+ * through the sources the backup's library uses: each source id the extension stores list ([Extension.Available.sources]).
  */
 object RestoredExtensionMatcher {
+
+    /**
+     * The sources the library in [entries] uses, with how many entries are on each. A backup also holds entries that
+     * were read but are not in the library, such as those migrated away from, often on sources that no longer exist:
+     * they only count where a merged library entry is made of them.
+     */
+    fun libraryEntriesPerSource(entries: List<BackupManga>): Map<Long, Int> =
+        entries
+            .filter { it.favorite }
+            .flatMap { entry ->
+                listOf(entry.source to entry.url) + entry.mergedMangaReferences.map { it.mangaSourceId to it.mangaUrl }
+            }
+            .distinct()
+            .groupingBy { (source, _) -> source }
+            .eachCount()
 
     data class Match(val extensions: List<PendingExtension>, val unmatchedSourceIds: Set<Long>)
 
     /**
-     * @param entriesPerSource the backup's source ids, with how many entries are on each.
+     * @param entriesPerSource source ids the library uses, with how many entries are on each.
      * @param available the extensions the stores list.
      * @param installedSourceIds sources this app has now: installed extensions and built-in sources.
      * @param ignoredSourceIds sources no extension can bring back (the local source, merged entries and the like).

@@ -41,6 +41,7 @@ import eu.kanade.presentation.more.settings.Preference
 import eu.kanade.presentation.more.settings.screen.advanced.ClearDatabaseScreen
 import eu.kanade.presentation.more.settings.screen.debug.DebugInfoScreen
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.akatsuki.progress.ReadingProgressRecoveryScreen
 import eu.kanade.tachiyomi.core.security.SecurityPreferences
 import eu.kanade.tachiyomi.data.download.DownloadCache
 import eu.kanade.tachiyomi.data.download.DownloadManager
@@ -264,6 +265,13 @@ object SettingsAdvancedScreen : SearchableSettings {
                     subtitle = stringResource(MR.strings.pref_clear_database_summary),
                     onClick = { navigator.push(ClearDatabaseScreen()) },
                 ),
+                // AK -->
+                Preference.PreferenceItem.TextPreference(
+                    title = stringResource(KMR.strings.recover_progress_title),
+                    subtitle = stringResource(KMR.strings.recover_progress_pref_summary),
+                    onClick = { navigator.push(ReadingProgressRecoveryScreen()) },
+                ),
+                // AK <--
             ),
         )
     }

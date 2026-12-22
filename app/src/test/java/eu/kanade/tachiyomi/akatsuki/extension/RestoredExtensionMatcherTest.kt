@@ -1,5 +1,7 @@
 package eu.kanade.tachiyomi.akatsuki.extension
 
+import eu.kanade.tachiyomi.data.backup.models.BackupManga
+import eu.kanade.tachiyomi.data.backup.models.BackupMergedMangaReference
 import eu.kanade.tachiyomi.extension.model.Extension
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
@@ -41,6 +43,28 @@ class RestoredExtensionMatcherTest {
             extensionListUrl = null,
         ),
     )
+
+    @Test
+    fun `only sources the library uses count, with what merged entries are made of`() {
+        val merged = BackupManga(
+            source = 6969,
+            url = "merged",
+            mergedMangaReferences = listOf(
+                BackupMergedMangaReference(mangaSourceId = 6969, mangaUrl = "merged"),
+                BackupMergedMangaReference(mangaSourceId = 2, mangaUrl = "part"),
+                BackupMergedMangaReference(mangaSourceId = 1, mangaUrl = "a"),
+            ),
+        )
+        val entries = listOf(
+            BackupManga(source = 1, url = "a"),
+            BackupManga(source = 1, url = "b"),
+            merged,
+            BackupManga(source = 2, url = "part", favorite = false),
+            BackupManga(source = 3, url = "migrated away", favorite = false),
+        )
+
+        RestoredExtensionMatcher.libraryEntriesPerSource(entries) shouldBe mapOf(1L to 2, 6969L to 1, 2L to 1)
+    }
 
     @Test
     fun `a missing source is traced to its extension, counting its entries`() {

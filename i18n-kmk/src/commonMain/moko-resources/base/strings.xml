@@ -319,4 +319,23 @@
     <string name="restored_extensions_title">Install extensions</string>
     <string name="restored_extensions_unmatched">No extension store you have added has an extension for these sources</string>
     <!-- AK: end -->
+    <!-- AK: a library update started during a sync -->
+    <string name="update_after_sync">The library update starts when the sync finishes</string>
+    <!-- AK: end -->
+    <!-- AK: progress an older copy of a library entry has -->
+    <string name="recover_progress_action">Recover (%1$d)</string>
+    <string name="recover_progress_count">Chapters to mark as read: %1$d</string>
+    <string name="recover_progress_current">In your library: read to chapter %1$s</string>
+    <string name="recover_progress_current_none">In your library: nothing read</string>
+    <string name="recover_progress_done">Recovered</string>
+    <string name="recover_progress_failed">Could not recover the progress</string>
+    <string name="recover_progress_load_first">Its chapters are loaded first</string>
+    <string name="recover_progress_no_match">No chapter here matches what was read</string>
+    <string name="recover_progress_none">No library entry is behind an older copy</string>
+    <string name="recover_progress_not_loaded">Could not load its chapters. Open the entry to see why, then try again.</string>
+    <string name="recover_progress_old">Older copy: read to chapter %1$s (%2$s)</string>
+    <string name="recover_progress_pref_summary">Find library entries that lost read chapters in a migration</string>
+    <string name="recover_progress_summary">An older copy of these entries has chapters read that your library copy does not. They are matched by title. Tick the ones to recover, and leave out any that is another series or that you are reading again on purpose.</string>
+    <string name="recover_progress_title">Recover reading progress</string>
+    <!-- AK: end -->
 </resources>

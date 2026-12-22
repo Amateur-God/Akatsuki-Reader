@@ -306,11 +306,11 @@ class BackupRestorer(
     }
 
     /**
-     * Saves the extensions the restored entries' sources come from, for the screen that installs them, and tells the
+     * Saves the extensions the restored library's sources come from, for the screen that installs them, and tells the
      * user. Runs after the restore, so the backup's extension stores are restored.
      */
     private suspend fun findExtensionsToInstall(backup: Backup) {
-        val entriesPerSource = backup.backupManga.groupingBy { it.source }.eachCount()
+        val entriesPerSource = RestoredExtensionMatcher.libraryEntriesPerSource(backup.backupManga)
         // Waits for the installed extensions, so it comes first. Then those that were on the device already, whose
         // store this restore added.
         val installed = installedSourceIds() +

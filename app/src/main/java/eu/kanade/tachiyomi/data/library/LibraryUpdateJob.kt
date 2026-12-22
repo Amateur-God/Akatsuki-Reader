@@ -160,6 +160,19 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
             }
         }
 
+        // AK --> Started during a sync: foreground first, as a worker in the background has only ten minutes
+        if (inputData.getBoolean(KEY_AFTER_SYNC, false)) {
+            try {
+                setForegroundSafely()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logcat(LogPriority.ERROR, e) { "Library update waits for the sync in the background" }
+            }
+            SyncDataJob.awaitNotRunning(context)
+        }
+        // AK <--
+
         // KMK -->
         libraryUpdateStatus.start()
 
@@ -824,6 +837,11 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         private const val KEY_MANGA_IDS = "manga_ids"
         // KMK <--
 
+        // AK -->
+        /** Whether to wait for the sync that is running before updating. */
+        private const val KEY_AFTER_SYNC = "after_sync"
+        // AK <--
+
         fun setupTask(
             context: Context,
             prefInterval: Int? = null,
@@ -895,6 +913,11 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                 return false
             }
 
+            val syncPreferences: SyncPreferences = Injekt.get()
+            // AK --> A sync that is running is the sync before this update: wait for it instead of refusing to update
+            val afterSync = syncPreferences.isSyncEnabled() && SyncDataJob.isRunning(context)
+            // AK <--
+
             val inputData = workDataOf(
                 KEY_CATEGORY to category?.id,
                 KEY_TARGET to target.name,
@@ -905,18 +928,13 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                 // KMK -->
                 KEY_MANGA_IDS to mangaIds?.toLongArray(),
                 // KMK <--
+                // AK -->
+                KEY_AFTER_SYNC to afterSync,
+                // AK <--
             )
 
-            val syncPreferences: SyncPreferences = Injekt.get()
-
             // Always sync the data before library update if syncing is enabled.
-            if (syncPreferences.isSyncEnabled()) {
-                // Check if SyncDataJob is already running
-                if (SyncDataJob.isRunning(context)) {
-                    // SyncDataJob is already running
-                    return false
-                }
-
+            if (syncPreferences.isSyncEnabled() /* AK --> */ && !afterSync /* AK <-- */) {
                 // Define the SyncDataJob
                 val syncDataJob = OneTimeWorkRequestBuilder<SyncDataJob>()
                     .addTag(SyncDataJob.TAG_MANUAL)

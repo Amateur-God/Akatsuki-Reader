@@ -3,6 +3,7 @@ package mihon.domain.migration.usecases
 import eu.kanade.domain.manga.interactor.UpdateManga
 import eu.kanade.domain.manga.model.hasCustomCover
 import eu.kanade.domain.source.service.SourcePreferences
+import eu.kanade.tachiyomi.akatsuki.progress.ReadingProgress
 import eu.kanade.tachiyomi.data.cache.CoverCache
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.track.EnhancedTracker
@@ -90,8 +91,9 @@ class MigrateMangaUseCase(
                 val updatedMangaChapters = mangaChapters.map { mangaChapter ->
                     var updatedChapter = mangaChapter
                     if (updatedChapter.isRecognizedNumber) {
-                        val prevChapter = prevMangaChapters
-                            .find { it.isRecognizedNumber && it.chapterNumber == updatedChapter.chapterNumber }
+                        // AK --> With several copies of a chapter, the read one: the first may be unread
+                        val prevChapter = ReadingProgress.furthest(prevMangaChapters, updatedChapter.chapterNumber)
+                        // AK <--
 
                         if (prevChapter != null) {
                             updatedChapter = updatedChapter.copy(
@@ -100,7 +102,10 @@ class MigrateMangaUseCase(
                                 read = prevChapter.read,
                                 // SY <--
                                 dateFetch = prevChapter.dateFetch,
-                                bookmark = prevChapter.bookmark,
+                                // AK -->
+                                bookmark = prevMangaChapters
+                                    .any { it.bookmark && it.chapterNumber == prevChapter.chapterNumber },
+                                // AK <--
                                 lastPageRead = prevChapter.lastPageRead,
                             )
                             // SY -->

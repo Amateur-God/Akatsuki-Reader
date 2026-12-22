@@ -119,6 +119,9 @@ data object LibraryTab : Tab {
         val snackbarHostState = remember { SnackbarHostState() }
 
         val onClickRefresh: (Category?) -> Boolean = { category ->
+            // AK -->
+            val isSyncing = SyncDataJob.isRunning(context)
+            // AK <--
             // SY -->
             val started = LibraryUpdateJob.startNow(
                 context = context,
@@ -135,6 +138,9 @@ data object LibraryTab : Tab {
             scope.launch {
                 val msgRes = when {
                     !started -> MR.strings.update_already_running
+                    // AK -->
+                    isSyncing -> KMR.strings.update_after_sync
+                    // AK <--
                     category != null -> MR.strings.updating_category
                     else -> MR.strings.updating_library
                 }

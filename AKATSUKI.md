@@ -14,6 +14,8 @@ extension host. That state is kept at the tag `archive/hyoukan-akatsuki-final`.
 - **Smart scanlator merge**: one chapter per number across scanlators, with priority and range rules.
 - **Restore from a Hyoukan-based Akatsuki backup**, including library entries that lived on the old server.
 - **Install missing extensions after a restore**, from the extension stores in the backup.
+- **Recover reading progress** (Settings → Advanced): lists library entries whose older copy, left behind by a
+  migration, was read further, and marks those chapters as read.
 - Releases that follow Komikku automatically (below).
 
 Planned: chapter upload to a small self-hosted archive server.

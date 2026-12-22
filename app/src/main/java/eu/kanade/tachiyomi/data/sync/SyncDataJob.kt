@@ -20,6 +20,7 @@ import eu.kanade.tachiyomi.util.system.isOnline
 import eu.kanade.tachiyomi.util.system.isRunning
 import eu.kanade.tachiyomi.util.system.setForegroundSafely
 import eu.kanade.tachiyomi.util.system.workManager
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import logcat.LogPriority
 import tachiyomi.core.common.i18n.stringResource
@@ -97,6 +98,14 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
         fun isRunning(context: Context): Boolean {
             return context.workManager.isRunning(TAG_JOB)
         }
+
+        // AK -->
+        /** Returns once no sync is running. */
+        suspend fun awaitNotRunning(context: Context) {
+            context.workManager.getWorkInfosByTagFlow(TAG_JOB)
+                .first { syncs -> syncs.none { it.state == WorkInfo.State.RUNNING } }
+        }
+        // AK <--
 
         fun setupTask(context: Context, prefInterval: Int? = null) {
             val syncPreferences = Injekt.get<SyncPreferences>()

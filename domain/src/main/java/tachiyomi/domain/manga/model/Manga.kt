@@ -46,6 +46,11 @@ data class Manga(
     val version: Long,
     val notes: String,
     val memo: JsonObject,
+    // AK --> Smart scanlator merge, per series (see ChapterVisibility.kt)
+    val scanlatorPriority: List<String> = emptyList(),
+    val blacklistedChapters: List<String> = emptyList(),
+    val scanlatorRangeRules: List<String> = emptyList(),
+    // AK <--
 ) : JavaSerializable {
 
     // SY -->

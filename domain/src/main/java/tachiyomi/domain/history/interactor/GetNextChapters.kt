@@ -6,8 +6,11 @@ import tachiyomi.domain.chapter.interactor.GetChapter
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.interactor.GetMergedChaptersByMangaId
 import tachiyomi.domain.chapter.model.Chapter
+import tachiyomi.domain.chapter.service.applyBookmarkFilter
+import tachiyomi.domain.chapter.service.applyScanlatorVisibility
 import tachiyomi.domain.chapter.service.getChapterSort
 import tachiyomi.domain.history.repository.HistoryRepository
+import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.model.Manga
 import kotlin.math.max
@@ -22,6 +25,9 @@ class GetNextChapters(
     // KMK -->
     private val getChapter: GetChapter,
     // KMK <--
+    // AK -->
+    private val libraryPreferences: LibraryPreferences,
+    // AK <--
 ) {
 
     suspend fun await(onlyUnread: Boolean = true): List<Chapter> {
@@ -36,6 +42,9 @@ class GetNextChapters(
         if (manga.source == MERGED_SOURCE_ID) {
             val chapters = getMergedChaptersByMangaId.await(mangaId, applyFilter = true)
                 .sortedWith(getChapterSort(manga, sortDescending = false))
+                // AK -->
+                .visibleIn(manga)
+            // AK <--
 
             return if (onlyUnread) {
                 chapters.filterNot { it.read }
@@ -46,6 +55,9 @@ class GetNextChapters(
         if (manga.isEhBasedManga()) {
             val chapters = getChaptersByMangaId.await(mangaId, applyFilter = true)
                 .sortedWith(getChapterSort(manga, sortDescending = false))
+                // AK --> the query no longer applies the bookmark filter, see applyBookmarkFilter
+                .applyBookmarkFilter(manga.chapterFlags)
+            // AK <--
 
             return if (onlyUnread) {
                 chapters.takeLast(1).takeUnless { it.firstOrNull()?.read == true }.orEmpty()
@@ -57,6 +69,9 @@ class GetNextChapters(
 
         val chapters = getChaptersByMangaId.await(mangaId, applyFilter = true)
             .sortedWith(getChapterSort(manga, sortDescending = false))
+            // AK -->
+            .visibleIn(manga)
+        // AK <--
 
         return if (onlyUnread) {
             chapters.filterNot { it.read }
@@ -108,6 +123,21 @@ class GetNextChapters(
             nextChapters.drop(1)
         }
     }
+
+    // AK -->
+    /**
+     * The chapters the details list shows: blacklisted chapters removed and, with the smart merge on, one upload per
+     * chapter number. Applied before the unread filter, so a number whose read upload the merge keeps is not handed
+     * back through another scanlator's unread copy.
+     */
+    private fun List<Chapter>.visibleIn(manga: Manga): List<Chapter> = applyScanlatorVisibility(
+        priority = manga.scanlatorPriority,
+        blacklistedChapters = manga.blacklistedChapters,
+        rangeRules = manga.scanlatorRangeRules,
+        mergeEnabled = libraryPreferences.smartScanlatorMerge().get(),
+    )
+        .applyBookmarkFilter(manga.chapterFlags)
+    // AK <--
 
     // KMK -->
     /**

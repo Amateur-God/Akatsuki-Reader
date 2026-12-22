@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.ZeroCornerSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Label
+import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material.icons.outlined.BookmarkRemove
 import androidx.compose.material.icons.outlined.Delete
@@ -83,6 +84,9 @@ fun MangaBottomActionMenu(
     onMarkPreviousAsReadClicked: (() -> Unit)? = null,
     onDownloadClicked: (() -> Unit)? = null,
     onDeleteClicked: (() -> Unit)? = null,
+    // AK -->
+    onBlacklistClicked: (() -> Unit)? = null,
+    // AK <--
 ) {
     AnimatedVisibility(
         visible = visible,
@@ -96,7 +100,9 @@ fun MangaBottomActionMenu(
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
             val haptic = LocalHapticFeedback.current
-            val confirm = remember { mutableStateListOf(false, false, false, false, false, false, false) }
+            // AK --> an 8th slot, for the blacklist button
+            val confirm = remember { mutableStateListOf(false, false, false, false, false, false, false, false) }
+            // AK <--
             var resetJob by remember { mutableStateOf<Job?>(null) }
             val onLongClickItem: (Int) -> Unit = { toConfirmIndex ->
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -125,6 +131,17 @@ fun MangaBottomActionMenu(
                         onClick = onBookmarkClicked,
                     )
                 }
+                // AK -->
+                if (onBlacklistClicked != null) {
+                    Button(
+                        title = stringResource(KMR.strings.action_blacklist_chapter),
+                        icon = Icons.Outlined.Block,
+                        toConfirm = confirm[7],
+                        onLongClick = { onLongClickItem(7) },
+                        onClick = onBlacklistClicked,
+                    )
+                }
+                // AK <--
                 if (onRemoveBookmarkClicked != null) {
                     Button(
                         title = stringResource(MR.strings.action_remove_bookmark),

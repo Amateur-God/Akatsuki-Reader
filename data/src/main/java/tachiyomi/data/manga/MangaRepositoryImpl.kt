@@ -1,13 +1,18 @@
 package tachiyomi.data.manga
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flatMapLatest
 import logcat.LogPriority
+import tachiyomi.core.common.util.lang.toLong
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.data.DatabaseHandler
 import tachiyomi.data.MemoColumnAdapter
+import tachiyomi.data.ScanlatorListColumnAdapter
 import tachiyomi.data.StringListColumnAdapter
 import tachiyomi.data.UpdateStrategyColumnAdapter
 import tachiyomi.domain.library.model.LibraryManga
+import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaUpdate
 import tachiyomi.domain.manga.model.MangaWithChapterCount
@@ -17,6 +22,10 @@ import java.time.ZoneId
 
 class MangaRepositoryImpl(
     private val handler: DatabaseHandler,
+    // AK --> libraryView counts chapters on two bases, one per chapter number and one per upload; the queries pick one
+    // with the smart scanlator merge switch, the same one the details list and the reader read.
+    private val libraryPreferences: LibraryPreferences,
+    // AK <--
 ) : MangaRepository {
 
     override suspend fun getMangaById(id: Long): Manga {
@@ -56,12 +65,20 @@ class MangaRepositoryImpl(
     }
 
     override suspend fun getLibraryManga(): List<LibraryManga> {
-        return handler.awaitList { libraryViewQueries.library(MangaMapper::mapLibraryManga) }
+        // AK -->
+        val merge = libraryPreferences.smartScanlatorMerge().get().toLong()
+        return handler.awaitList { libraryViewQueries.library(merge, MangaMapper::mapLibraryManga) }
+        // AK <--
     }
 
+    // AK --> re-queried when the switch changes, so the badges follow it
+    @OptIn(ExperimentalCoroutinesApi::class)
     override fun getLibraryMangaAsFlow(): Flow<List<LibraryManga>> {
-        return handler.subscribeToList { libraryViewQueries.library(MangaMapper::mapLibraryManga) }
+        return libraryPreferences.smartScanlatorMerge().changes().flatMapLatest { merge ->
+            handler.subscribeToList { libraryViewQueries.library(merge.toLong(), MangaMapper::mapLibraryManga) }
+        }
     }
+    // AK <--
 
     override fun getFavoritesBySourceId(sourceId: Long): Flow<List<Manga>> {
         return handler.subscribeToList { mangasQueries.getFavoriteBySourceId(sourceId, MangaMapper::mapManga) }
@@ -194,6 +211,11 @@ class MangaRepositoryImpl(
                     isSyncing = 0,
                     notes = value.notes,
                     memo = value.memo?.let(MemoColumnAdapter::encode),
+                    // AK -->
+                    scanlatorPriority = value.scanlatorPriority?.let(ScanlatorListColumnAdapter::encode),
+                    blacklistedChapters = value.blacklistedChapters?.let(ScanlatorListColumnAdapter::encode),
+                    scanlatorRangeRules = value.scanlatorRangeRules?.let(ScanlatorListColumnAdapter::encode),
+                    // AK <--
                 )
             }
         }
@@ -213,7 +235,10 @@ class MangaRepositoryImpl(
     }
 
     override suspend fun getReadMangaNotInLibraryView(): List<LibraryManga> {
-        return handler.awaitList { libraryViewQueries.readMangaNonLibrary(MangaMapper::mapLibraryManga) }
+        // AK -->
+        val merge = libraryPreferences.smartScanlatorMerge().get().toLong()
+        return handler.awaitList { libraryViewQueries.readMangaNonLibrary(merge, MangaMapper::mapLibraryManga) }
+        // AK <--
     }
     // SY <--
 }

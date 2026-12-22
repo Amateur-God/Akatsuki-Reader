@@ -249,6 +249,14 @@ class LibraryPreferences(
 
     fun updateMangaTitles() = preferenceStore.getBoolean("pref_update_library_manga_titles", false)
 
+    // AK --> Smart scanlator merge: one upload per chapter number. On by default: with no priority set, the merge
+    // ranks scanlators by coverage, so it collapses duplicates on a series nobody has configured. Keys match
+    // Hyoukan's, so its backups bring the setting across.
+    fun smartScanlatorMerge() = preferenceStore.getBoolean("pref_smart_scanlator_merge", true)
+
+    fun showSmartScanlatorInDetails() = preferenceStore.getBoolean("pref_show_smart_scanlator_details", true)
+    // AK <--
+
     fun disallowNonAsciiFilenames() = preferenceStore.getBoolean("disallow_non_ascii_filenames", false)
 
     // endregion

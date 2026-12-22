@@ -57,6 +57,13 @@ class UiPreferences(
 
     fun relatedMangasInOverflow() = preferenceStore.getBoolean("related_mangas_in_overflow", false)
 
+    // AK --> The scanlator-priority row on the details page, which a reader who opens it rarely may rather move to the
+    // overflow menu or hide. Same shape as the Suggestions switches above; keys match Hyoukan's.
+    fun showScanlatorPriority() = preferenceStore.getBoolean("show_scanlator_priority", true)
+
+    fun scanlatorPriorityInOverflow() = preferenceStore.getBoolean("scanlator_priority_in_overflow", false)
+    // AK <--
+
     fun showHomeOnRelatedMangas() = preferenceStore.getBoolean("show_home_on_related_mangas", true)
 
     fun readButtonPosition() = preferenceStore.getString("reading_button_position", FabPosition.End.toString())

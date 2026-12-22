@@ -2,6 +2,7 @@ package tachiyomi.domain.manga.interactor
 
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.model.Chapter
+import tachiyomi.domain.chapter.service.applyBookmarkFilter
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaUpdate
 import java.time.Instant
@@ -20,7 +21,10 @@ class FetchInterval(
         window: Pair<Long, Long>,
     ): MangaUpdate {
         val interval = manga.fetchInterval.takeIf { it < 0 } ?: calculateInterval(
-            chapters = getChaptersByMangaId.await(manga.id, applyFilter = true),
+            chapters = getChaptersByMangaId.await(manga.id, applyFilter = true)
+                // AK --> the query no longer applies the bookmark filter, see applyBookmarkFilter
+                .applyBookmarkFilter(manga.chapterFlags),
+            // AK <--
             zone = dateTime.zone,
         )
         val currentWindow = if (window.first == 0L && window.second == 0L) {

@@ -39,6 +39,11 @@ object MangaMapper {
         isSyncing: Long,
         notes: String,
         memo: JsonObject,
+        // AK -->
+        scanlatorPriority: List<String>,
+        blacklistedChapters: List<String>,
+        scanlatorRangeRules: List<String>,
+        // AK <--
     ): Manga = Manga(
         id = id,
         source = source,
@@ -67,6 +72,11 @@ object MangaMapper {
         version = version,
         notes = notes,
         memo = memo,
+        // AK -->
+        scanlatorPriority = scanlatorPriority,
+        blacklistedChapters = blacklistedChapters,
+        scanlatorRangeRules = scanlatorRangeRules,
+        // AK <--
     )
 
     fun mapLibraryManga(
@@ -99,12 +109,21 @@ object MangaMapper {
         isSyncing: Long,
         notes: String,
         memo: JsonObject,
+        // AK -->
+        scanlatorPriority: List<String>,
+        blacklistedChapters: List<String>,
+        scanlatorRangeRules: List<String>,
+        // AK <--
         totalCount: Long,
-        readCount: Double,
+        // AK --> whole counts now that they are stored (series_counts), for both merge bases
+        readCount: Long,
+        // AK <--
         latestUpload: Long,
         chapterFetchedAt: Long,
         lastRead: Long,
-        bookmarkCount: Double,
+        // AK -->
+        bookmarkCount: Long,
+        // AK <--
         // KMK -->
         bookmarkedReadCount: Long,
         // KMK <--
@@ -140,11 +159,16 @@ object MangaMapper {
             isSyncing,
             notes,
             memo,
+            // AK -->
+            scanlatorPriority,
+            blacklistedChapters,
+            scanlatorRangeRules,
+            // AK <--
         ),
         categories = categories.split(",").map { it.toLong() },
         totalChapters = totalCount,
-        readCount = readCount.toLong(),
-        bookmarkCount = bookmarkCount.toLong(),
+        readCount = readCount,
+        bookmarkCount = bookmarkCount,
         // KMK -->
         bookmarkReadCount = bookmarkedReadCount,
         chapterFlags = chapterFlags,
@@ -184,6 +208,11 @@ object MangaMapper {
         isSyncing: Long,
         notes: String,
         memo: JsonObject,
+        // AK -->
+        scanlatorPriority: List<String>,
+        blacklistedChapters: List<String>,
+        scanlatorRangeRules: List<String>,
+        // AK <--
         totalCount: Long,
     ): MangaWithChapterCount = MangaWithChapterCount(
         manga = mapManga(
@@ -216,6 +245,11 @@ object MangaMapper {
             isSyncing,
             notes,
             memo,
+            // AK -->
+            scanlatorPriority,
+            blacklistedChapters,
+            scanlatorRangeRules,
+            // AK <--
         ),
         chapterCount = totalCount,
     )

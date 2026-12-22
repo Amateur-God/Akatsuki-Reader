@@ -126,8 +126,11 @@ import tachiyomi.domain.chapter.interactor.UpdateChapter
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.model.ChapterUpdate
 import tachiyomi.domain.chapter.model.NoChaptersException
+import tachiyomi.domain.chapter.service.applyBookmarkFilter
+import tachiyomi.domain.chapter.service.applyScanlatorVisibility
 import tachiyomi.domain.chapter.service.calculateChapterGap
 import tachiyomi.domain.chapter.service.getChapterSort
+import tachiyomi.domain.chapter.service.scanlatorBlacklistKey
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.libraryUpdateError.interactor.DeleteLibraryUpdateErrors
 import tachiyomi.domain.libraryUpdateError.interactor.InsertLibraryUpdateErrors
@@ -145,6 +148,7 @@ import tachiyomi.domain.manga.interactor.NetworkToLocalManga
 import tachiyomi.domain.manga.interactor.SetCustomMangaInfo
 import tachiyomi.domain.manga.interactor.SetMangaChapterFlags
 import tachiyomi.domain.manga.interactor.UpdateMergedSettings
+import tachiyomi.domain.manga.interactor.UpdateScanlatorSettings
 import tachiyomi.domain.manga.model.CustomMangaInfo
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaCover
@@ -218,6 +222,9 @@ class MangaScreenModel(
     private val setReadStatus: SetReadStatus = Injekt.get(),
     private val updateChapter: UpdateChapter = Injekt.get(),
     private val updateManga: UpdateManga = Injekt.get(),
+    // AK -->
+    private val updateScanlatorSettings: UpdateScanlatorSettings = Injekt.get(),
+    // AK <--
     private val getCategories: GetCategories = Injekt.get(),
     private val getTracks: GetTracks = Injekt.get(),
     private val addTracks: AddTracks = Injekt.get(),
@@ -375,13 +382,23 @@ class MangaScreenModel(
                 .combine(downloadCache.changes) { state, _ -> state }
                 .combine(downloadManager.queueState) { state, _ -> state }
                 // SY <--
+                // AK -->
+                .combine(libraryPreferences.smartScanlatorMerge().changes()) { state, _ -> state }
+                // AK <--
                 .flowWithLifecycle(lifecycle)
                 .collectLatest { (manga, chapters /* SY --> */, flatMetadata, mergedData /* SY <-- */) ->
-                    val chapterItems = chapters.toChapterListItems(manga /* SY --> */, mergedData /* SY <-- */)
+                    val chapterItems = chapters
+                        // AK -->
+                        .visibleIn(manga)
+                        // AK <--
+                        .toChapterListItems(manga /* SY --> */, mergedData /* SY <-- */)
                     updateSuccessState {
                         it.copy(
                             manga = manga,
                             chapters = chapterItems,
+                            // AK -->
+                            unmergedChapters = chapters,
+                            // AK <--
                             // SY -->
                             meta = raiseMetadata(flatMetadata, it.source),
                             mergedData = mergedData,
@@ -441,11 +458,15 @@ class MangaScreenModel(
                         .map { sourceManager.getOrStub(it) },
                 )
             }
-            val chapters = if (manga.source == MERGED_SOURCE_ID) {
+            // AK -->
+            val unmergedChapters = if (manga.source == MERGED_SOURCE_ID) {
                 getMergedChaptersByMangaId.await(mangaId, applyFilter = true)
             } else {
                 getMangaAndChapters.awaitChapters(mangaId, applyFilter = true)
             }
+            val chapters = unmergedChapters
+                .visibleIn(manga)
+                // AK <--
                 .toChapterListItems(manga, mergedData)
             val meta = getFlatMetadata.await(mangaId)
             // SY <--
@@ -455,7 +476,9 @@ class MangaScreenModel(
             }
 
             val needRefreshInfo = !manga.initialized
-            val needRefreshChapter = chapters.isEmpty()
+            // AK --> the source's list, so a series whose chapters are all blacklisted is not re-fetched every time
+            val needRefreshChapter = unmergedChapters.isEmpty()
+            // AK <--
 
             // Show what we have earlier
             mutableState.update {
@@ -467,6 +490,9 @@ class MangaScreenModel(
                     source = source,
                     isFromSource = isFromSource,
                     chapters = chapters,
+                    // AK -->
+                    unmergedChapters = unmergedChapters,
+                    // AK <--
                     // SY -->
                     availableScanlators = if (manga.source == MERGED_SOURCE_ID) {
                         getAvailableScanlators.awaitMerge(mangaId)
@@ -1947,6 +1973,49 @@ class MangaScreenModel(
         }
     }
 
+    // AK -->
+    /**
+     * The chapters the details list shows: blacklisted chapters removed and, with the smart merge on, one upload per
+     * chapter number (see applyScanlatorVisibility). The reader, the library's continue button and the next-chapter
+     * lookup use the same function, so they agree on which chapters exist.
+     */
+    private fun List<Chapter>.visibleIn(manga: Manga): List<Chapter> = applyScanlatorVisibility(
+        priority = manga.scanlatorPriority,
+        blacklistedChapters = manga.blacklistedChapters,
+        rangeRules = manga.scanlatorRangeRules,
+        mergeEnabled = libraryPreferences.smartScanlatorMerge().get(),
+    )
+        .applyBookmarkFilter(manga.chapterFlags)
+
+    /**
+     * Blacklists [chapters]. A chapter whose scanlator published its number more than once gets the narrowed key, so
+     * its twin stays. A lone upload gets the broad key, which survives the source changing the chapter's url.
+     */
+    fun blacklistChapters(chapters: List<Chapter>) {
+        if (chapters.isEmpty()) return
+        // The selected chapters drop out of the list, so the selection bar must close with them
+        toggleAllSelection(false)
+        val siblings = successState?.unmergedChapters.orEmpty()
+        val newEntries = chapters.map { chapter ->
+            val hasSiblings = siblings.any { other ->
+                other.id != chapter.id &&
+                    other.chapterNumber == chapter.chapterNumber &&
+                    other.scanlator?.trim().orEmpty() == chapter.scanlator?.trim().orEmpty()
+            }
+            if (hasSiblings && chapter.url.isNotBlank()) {
+                scanlatorBlacklistKey(chapter.chapterNumber, chapter.scanlator, chapter.url)
+            } else {
+                scanlatorBlacklistKey(chapter.chapterNumber, chapter.scanlator)
+            }
+        }
+        screenModelScope.launchIO {
+            updateScanlatorSettings.await(mangaId) { manga ->
+                MangaUpdate(id = mangaId, blacklistedChapters = (manga.blacklistedChapters + newEntries).distinct())
+            }
+        }
+    }
+    // AK <--
+
     // SY -->
     fun showEditMangaInfoDialog() {
         mutableState.update { state ->
@@ -1988,6 +2057,10 @@ class MangaScreenModel(
             val source: Source,
             val isFromSource: Boolean,
             val chapters: List<ChapterList.Item>,
+            // AK --> Every chapter of the series bar excluded scanlators, before the blacklist, the smart merge and the
+            // bookmark filter cut it down to [chapters]. blacklistChapters needs the uploads the merge hides.
+            val unmergedChapters: List<Chapter> = emptyList(),
+            // AK <--
             val availableScanlators: ImmutableSet<String>,
             val excludedScanlators: ImmutableSet<String>,
             val trackingCount: Int = 0,

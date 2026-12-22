@@ -19,7 +19,7 @@ class GetMergedChaptersByMangaId(
     suspend fun await(
         mangaId: Long,
         dedupe: Boolean = true,
-        /** Filter excluded scanlators & bookmarked/unbookmarked filter */
+        /** Filter excluded scanlators (AK: the bookmark filter is applied after the merge, applyBookmarkFilter) */
         applyFilter: Boolean = false,
     ): List<Chapter> {
         return transformMergedChapters(
@@ -32,7 +32,7 @@ class GetMergedChaptersByMangaId(
     suspend fun subscribe(
         mangaId: Long,
         dedupe: Boolean = true,
-        /** Filter excluded scanlators & bookmarked/unbookmarked filter */
+        /** Filter excluded scanlators (AK: the bookmark filter is applied after the merge, applyBookmarkFilter) */
         applyFilter: Boolean = false,
     ): Flow<List<Chapter>> {
         return try {
@@ -48,7 +48,7 @@ class GetMergedChaptersByMangaId(
 
     private suspend fun getFromDatabase(
         mangaId: Long,
-        /** Filter excluded scanlators & bookmarked/unbookmarked filter */
+        /** Filter excluded scanlators (AK: the bookmark filter is applied after the merge, applyBookmarkFilter) */
         applyFilter: Boolean = false,
     ): List<Chapter> {
         return try {
@@ -58,6 +58,12 @@ class GetMergedChaptersByMangaId(
             emptyList()
         }
     }
+
+    // AK --> The chapter count recount (RefreshSeriesCounts) loads the rows itself, so that a failed read is an error
+    // rather than an empty list counted as zero chapters, and applies the same dedupe the list does
+    fun dedupe(mangaReferences: List<MergedMangaReference>, chapterList: List<Chapter>): List<Chapter> =
+        dedupeChapterList(mangaReferences, chapterList)
+    // AK <--
 
     private fun transformMergedChapters(
         mangaReferences: List<MergedMangaReference>,

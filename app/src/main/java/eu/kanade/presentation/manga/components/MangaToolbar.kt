@@ -28,11 +28,14 @@ import eu.kanade.tachiyomi.ui.browse.source.feed.SourceFeedScreen
 import eu.kanade.tachiyomi.ui.manga.MangaScreen
 import eu.kanade.tachiyomi.util.system.isDebugBuildType
 import kotlinx.collections.immutable.persistentListOf
+import tachiyomi.core.common.preference.toggle
+import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
 import tachiyomi.i18n.sy.SYMR
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.theme.active
+import tachiyomi.presentation.core.util.collectAsState
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
@@ -56,6 +59,9 @@ fun MangaToolbar(
     onClearManga: () -> Unit,
     onOpenMangaFolder: (() -> Unit)?,
     // KMK <--
+    // AK -->
+    onClickScanlatorPriority: (() -> Unit)?,
+    // AK <--
     onClickRecommend: (() -> Unit)?,
     onClickMerge: (() -> Unit)?,
     onClickMergedSettings: (() -> Unit)?,
@@ -81,6 +87,11 @@ fun MangaToolbar(
     }
     val isHomeEnabled = Injekt.get<UiPreferences>().showHomeOnRelatedMangas().get()
     // KMK <--
+    // AK -->
+    val libraryPreferences = remember { Injekt.get<LibraryPreferences>() }
+    val smartScanlatorMerge by libraryPreferences.smartScanlatorMerge().collectAsState()
+    val showSmartScanlator by libraryPreferences.showSmartScanlatorInDetails().collectAsState()
+    // AK <--
 
     val isActionMode = actionModeCounter > 0
     AppBar(
@@ -190,6 +201,17 @@ fun MangaToolbar(
                             onClick = onClickEditNotes,
                         ),
                     )
+                    // AK -->
+                    if (showSmartScanlator) {
+                        add(
+                            AppBar.OverflowAction(
+                                title = stringResource(KMR.strings.pref_smart_scanlator_merge),
+                                checked = smartScanlatorMerge,
+                                onClick = { libraryPreferences.smartScanlatorMerge().toggle() },
+                            ),
+                        )
+                    }
+                    // AK <--
                     // SY -->
                     if (onClickMerge != null) {
                         add(
@@ -257,6 +279,16 @@ fun MangaToolbar(
                             ),
                         )
                     }
+                    // AK -->
+                    if (onClickScanlatorPriority != null) {
+                        add(
+                            AppBar.OverflowAction(
+                                title = stringResource(KMR.strings.scanlator_priority),
+                                onClick = onClickScanlatorPriority,
+                            ),
+                        )
+                    }
+                    // AK <--
                     if (isDebugBuildType) {
                         add(
                             AppBar.OverflowAction(

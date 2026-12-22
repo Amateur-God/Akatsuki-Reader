@@ -5,7 +5,10 @@ import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.interactor.GetMergedChaptersByMangaId
 import tachiyomi.domain.chapter.model.Chapter
+import tachiyomi.domain.chapter.service.applyScanlatorVisibility
+import tachiyomi.domain.chapter.service.isChapterBlacklisted
 import tachiyomi.domain.download.service.DownloadPreferences
+import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.model.Manga
 
 /**
@@ -20,6 +23,9 @@ class FilterChaptersForDownload(
     private val getMergedChaptersByMangaId: GetMergedChaptersByMangaId,
     private val downloadPreferences: DownloadPreferences,
     private val getCategories: GetCategories,
+    // AK -->
+    private val libraryPreferences: LibraryPreferences,
+    // AK <--
 ) {
 
     /**
@@ -39,23 +45,46 @@ class FilterChaptersForDownload(
             return emptyList()
         }
 
-        if (!downloadPreferences.downloadNewUnreadChaptersOnly().get()) return newChapters
-
         // SY -->
         val existingChapters = if (manga.source == MERGED_SOURCE_ID) {
             getMergedChaptersByMangaId.await(manga.id, /* KMK --> */ applyFilter = true /* KMK <-- */)
         } else {
             getChaptersByMangaId.await(manga.id, /* KMK --> */ applyFilter = true /* KMK <-- */)
         }
+        // SY <--
+
+        // AK --> Only chapters the chapter list shows are downloaded, whatever the download preferences say: not a
+        // blacklisted chapter, and with the smart merge on not another scanlator's copy of a number the merge shows
+        // from someone else. The merge is judged on the whole series, as the list judges it. Checked before the
+        // unread-only branch, which returns the list it is given.
+        val mergeEnabled = libraryPreferences.smartScanlatorMerge().get()
+        val visibleIds = if (mergeEnabled) {
+            existingChapters
+                .applyScanlatorVisibility(
+                    priority = manga.scanlatorPriority,
+                    blacklistedChapters = manga.blacklistedChapters,
+                    rangeRules = manga.scanlatorRangeRules,
+                    mergeEnabled = true,
+                )
+                .mapTo(HashSet()) { it.id }
+        } else {
+            null
+        }
+        val allowed = newChapters.filter {
+            !isChapterBlacklisted(it, manga.blacklistedChapters) && (visibleIds == null || it.id in visibleIds)
+        }
+        if (allowed.isEmpty()) return emptyList()
+
+        if (!downloadPreferences.downloadNewUnreadChaptersOnly().get()) return allowed
+        // AK <--
 
         val readChapterNumbers = existingChapters
-            // SY <--
             .asSequence()
             .filter { it.read && it.isRecognizedNumber }
             .map { it.chapterNumber }
             .toSet()
 
-        return newChapters.filterNot { it.chapterNumber in readChapterNumbers }
+        return /* AK --> */ allowed /* AK <-- */.filterNot { it.chapterNumber in readChapterNumbers }
     }
 
     /**

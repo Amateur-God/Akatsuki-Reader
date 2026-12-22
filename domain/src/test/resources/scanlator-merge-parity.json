@@ -1,0 +1,153 @@
+{
+  "about": "Akatsuki smart scanlator merge, with the merge on: 'visible' is what the chapter list shows (applyScanlatorVisibility), and 'counts' is what the library and history badges count (countVisibleChapters), as [total, read, bookmarked, bookmarked and read]. ScanlatorMergeParityTest checks both.",
+  "cases": [
+    {
+      "name": "no named scanlator and nothing configured: every upload stays",
+      "chapters": [
+        { "id": 1, "number": 4.0, "scanlator": null, "read": true },
+        { "id": 2, "number": 4.0, "scanlator": null }
+      ],
+      "visible": [1, 2],
+      "counts": [2, 1, 0, 0]
+    },
+    {
+      "name": "no named scanlator but a blacklist: the merge applies",
+      "blacklist": ["9.0@X"],
+      "chapters": [
+        { "id": 1, "number": 4.0, "scanlator": null, "read": true },
+        { "id": 2, "number": 4.0, "scanlator": null }
+      ],
+      "visible": [1],
+      "counts": [1, 1, 0, 0]
+    },
+    {
+      "name": "read state outranks a range rule",
+      "rangeRules": ["1.0:10.0:B"],
+      "chapters": [
+        { "id": 1, "number": 5.0, "scanlator": "A", "read": true },
+        { "id": 2, "number": 5.0, "scanlator": "B" }
+      ],
+      "visible": [1],
+      "counts": [1, 1, 0, 0]
+    },
+    {
+      "name": "a range rule picks among unread uploads",
+      "priority": ["A"],
+      "rangeRules": ["1.0:10.0:B"],
+      "chapters": [
+        { "id": 1, "number": 5.0, "scanlator": "A" },
+        { "id": 2, "number": 5.0, "scanlator": "B" }
+      ],
+      "visible": [2],
+      "counts": [1, 0, 0, 0]
+    },
+    {
+      "name": "read outranks a bookmark",
+      "chapters": [
+        { "id": 1, "number": 5.0, "scanlator": "A", "read": true },
+        { "id": 2, "number": 5.0, "scanlator": "B", "bookmark": true }
+      ],
+      "visible": [1],
+      "counts": [1, 1, 0, 0]
+    },
+    {
+      "name": "between two read uploads the bookmarked one wins",
+      "chapters": [
+        { "id": 1, "number": 5.0, "scanlator": "A", "read": true },
+        { "id": 2, "number": 5.0, "scanlator": "B", "read": true, "bookmark": true }
+      ],
+      "visible": [2],
+      "counts": [1, 1, 1, 1]
+    },
+    {
+      "name": "between unread uploads the bookmarked one wins over priority",
+      "priority": ["A"],
+      "chapters": [
+        { "id": 1, "number": 5.0, "scanlator": "A" },
+        { "id": 2, "number": 5.0, "scanlator": "B", "bookmark": true }
+      ],
+      "visible": [2],
+      "counts": [1, 0, 1, 0]
+    },
+    {
+      "name": "a run read part way is shown and counts unread",
+      "chapters": [
+        { "id": 1, "number": 31.0, "scanlator": "Whole" },
+        { "id": 2, "number": 31.1, "scanlator": "Parts", "read": true },
+        { "id": 3, "number": 31.2, "scanlator": "Parts" }
+      ],
+      "visible": [2, 3],
+      "counts": [1, 0, 0, 0]
+    },
+    {
+      "name": "a run read completely counts read",
+      "chapters": [
+        { "id": 1, "number": 31.0, "scanlator": "Whole" },
+        { "id": 2, "number": 31.1, "scanlator": "Parts", "read": true },
+        { "id": 3, "number": 31.2, "scanlator": "Parts", "read": true }
+      ],
+      "visible": [2, 3],
+      "counts": [1, 1, 0, 0]
+    },
+    {
+      "name": "a whole chapter read completely wins over a run read part way",
+      "priority": ["Parts", "Whole"],
+      "chapters": [
+        { "id": 1, "number": 31.0, "scanlator": "Whole", "read": true },
+        { "id": 2, "number": 31.1, "scanlator": "Parts", "read": true },
+        { "id": 3, "number": 31.2, "scanlator": "Parts" }
+      ],
+      "visible": [1],
+      "counts": [1, 1, 0, 0]
+    },
+    {
+      "name": "parts of chapter 0 never merge",
+      "chapters": [
+        { "id": 1, "number": 0.0, "scanlator": "A" },
+        { "id": 2, "number": 0.1, "scanlator": "B" },
+        { "id": 3, "number": 0.2, "scanlator": "B" }
+      ],
+      "visible": [1, 2, 3],
+      "counts": [3, 0, 0, 0]
+    },
+    {
+      "name": "unnumbered chapters are never merged",
+      "chapters": [
+        { "id": 1, "number": -1.0, "scanlator": "A" },
+        { "id": 2, "number": -1.0, "scanlator": "B", "read": true }
+      ],
+      "visible": [1, 2],
+      "counts": [2, 1, 0, 0]
+    },
+    {
+      "name": "a blacklisted read upload no longer holds its number",
+      "blacklist": ["5.0@A"],
+      "chapters": [
+        { "id": 1, "number": 5.0, "scanlator": "A", "read": true },
+        { "id": 2, "number": 5.0, "scanlator": "B" }
+      ],
+      "visible": [2],
+      "counts": [1, 0, 0, 0]
+    },
+    {
+      "name": "a blank url never matches a narrowed key",
+      "blacklist": ["5.0@A#"],
+      "chapters": [
+        { "id": 1, "number": 5.0, "scanlator": "A", "url": "" },
+        { "id": 2, "number": 6.0, "scanlator": "A" }
+      ],
+      "visible": [1, 2],
+      "counts": [2, 0, 0, 0]
+    },
+    {
+      "name": "whitespace around a name does not escape its blacklist key",
+      "blacklist": ["5.0@A"],
+      "chapters": [
+        { "id": 1, "number": 5.0, "scanlator": "\tA\u00a0" },
+        { "id": 2, "number": 6.0, "scanlator": "A" }
+      ],
+      "visible": [2],
+      "counts": [1, 0, 0, 0]
+    }
+  ]
+}

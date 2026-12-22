@@ -98,6 +98,8 @@ import tachiyomi.domain.chapter.interactor.GetBookmarkedChaptersByMangaId
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.interactor.GetMergedChaptersByMangaId
 import tachiyomi.domain.chapter.model.Chapter
+import tachiyomi.domain.chapter.service.applyBookmarkFilter
+import tachiyomi.domain.chapter.service.applyScanlatorVisibility
 import tachiyomi.domain.history.interactor.GetNextChapters
 import tachiyomi.domain.library.model.LibraryDisplayMode
 import tachiyomi.domain.library.model.LibraryGroup
@@ -873,7 +875,17 @@ class LibraryScreenModel(
             getMergedChaptersByMangaId.await(manga.id, applyFilter = true)
         } else {
             getChaptersByMangaId.await(manga.id, applyFilter = true)
-        }.getNextUnread(manga, downloadManager, mergedManga)
+        }
+            // AK --> the chapters the details list shows, so continue never opens a hidden copy or a blacklisted chapter
+            .applyScanlatorVisibility(
+                priority = manga.scanlatorPriority,
+                blacklistedChapters = manga.blacklistedChapters,
+                rangeRules = manga.scanlatorRangeRules,
+                mergeEnabled = libraryPreferences.smartScanlatorMerge().get(),
+            )
+            .applyBookmarkFilter(manga.chapterFlags)
+            // AK <--
+            .getNextUnread(manga, downloadManager, mergedManga)
         // SY <--
     }
 

@@ -89,6 +89,8 @@ import tachiyomi.domain.chapter.interactor.GetMergedChaptersByMangaId
 import tachiyomi.domain.chapter.interactor.UpdateChapter
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.model.ChapterUpdate
+import tachiyomi.domain.chapter.service.applyBookmarkFilter
+import tachiyomi.domain.chapter.service.applyScanlatorVisibility
 import tachiyomi.domain.chapter.service.getChapterSort
 import tachiyomi.domain.download.service.DownloadPreferences
 import tachiyomi.domain.history.interactor.GetNextChapters
@@ -291,9 +293,23 @@ class ReaderViewModel @JvmOverloads constructor(
         val selectedChapter = chapters.find { it.id == chapterId }
             ?: error("Requested chapter of id $chapterId not found in chapter list")
 
+        // AK --> The chapters the details list shows: blacklisted ones removed and, with the smart merge on, one upload
+        // per chapter number (split parts included), so next and previous skip another scanlator's copy. The open
+        // chapter always stays, even when the merge or the blacklist would hide it.
+        val visibleChapters = chapters.applyScanlatorVisibility(
+            priority = manga.scanlatorPriority,
+            blacklistedChapters = manga.blacklistedChapters,
+            rangeRules = manga.scanlatorRangeRules,
+            mergeEnabled = libraryPreferences.smartScanlatorMerge().get(),
+            alwaysVisibleChapterId = chapterId,
+        )
+            // The chapter query no longer applies the bookmark filter, so the merge sees bookmarked uploads
+            .applyBookmarkFilter(manga.chapterFlags, alwaysVisibleChapterId = chapterId)
+        // AK <--
+
         val chaptersForReader = when {
             (readerPreferences.skipRead().get() || readerPreferences.skipFiltered().get()) -> {
-                val filteredChapters = chapters.filterNot {
+                val filteredChapters = /* AK --> */ visibleChapters /* AK <-- */.filterNot {
                     when {
                         readerPreferences.skipRead().get() && it.read -> true
                         readerPreferences.skipFiltered().get() -> {
@@ -322,13 +338,14 @@ class ReaderViewModel @JvmOverloads constructor(
                     filteredChapters + listOf(selectedChapter)
                 }
             }
-            else -> chapters
+            else -> /* AK --> */ visibleChapters /* AK <-- */
         }
 
         chaptersForReader
             .sortedWith(getChapterSort(manga, sortDescending = false))
             .run {
-                if (readerPreferences.skipDupe().get()) {
+                // AK: off while the smart merge is on, as its setting shows: the merge already keeps one copy
+                if (readerPreferences.skipDupe().get() && !libraryPreferences.smartScanlatorMerge().get()) {
                     removeDuplicates(selectedChapter)
                 } else {
                     this
@@ -730,7 +747,8 @@ class ReaderViewModel @JvmOverloads constructor(
             if (!isNextChapterDownloaded) return@launchIO
 
             val chaptersToDownload = getNextChapters.await(manga.id, nextChapter.id!!).run {
-                if (readerPreferences.skipDupe().get()) {
+                // AK: off while the smart merge is on, as its setting shows
+                if (readerPreferences.skipDupe().get() && !libraryPreferences.smartScanlatorMerge().get()) {
                     removeDuplicates(nextChapter.toDomainChapter()!!)
                 } else {
                     this

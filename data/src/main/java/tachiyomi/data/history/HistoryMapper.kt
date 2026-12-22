@@ -31,8 +31,10 @@ object HistoryMapper {
         // KMK -->
         read: Boolean,
         lastPageRead: Long,
-        totalCount: Double,
-        readCount: Double,
+        // AK --> whole counts now that they are stored (series_counts), for both merge bases
+        totalCount: Long,
+        readCount: Long,
+        // AK <--
         // KMK <--
         readAt: Date?,
         readDuration: Long,
@@ -47,8 +49,8 @@ object HistoryMapper {
         // KMK -->
         read = read,
         lastPageRead = lastPageRead,
-        totalCountCalculated = totalCount.toLong(),
-        readCountCalculated = readCount.toLong(),
+        totalCountCalculated = totalCount,
+        readCountCalculated = readCount,
         // KMK <--
         readAt = readAt,
         readDuration = readDuration,

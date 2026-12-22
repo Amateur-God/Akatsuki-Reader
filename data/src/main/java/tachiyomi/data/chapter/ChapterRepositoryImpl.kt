@@ -9,7 +9,6 @@ import tachiyomi.data.MemoColumnAdapter
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.model.ChapterUpdate
 import tachiyomi.domain.chapter.repository.ChapterRepository
-import tachiyomi.domain.manga.model.Manga
 
 class ChapterRepositoryImpl(
     private val handler: DatabaseHandler,
@@ -90,8 +89,11 @@ class ChapterRepositoryImpl(
                 mangaId,
                 applyFilter.toLong(),
                 // KMK -->
-                Manga.CHAPTER_SHOW_NOT_BOOKMARKED,
-                Manga.CHAPTER_SHOW_BOOKMARKED,
+                // AK --> no bookmark filter here: the smart merge must see bookmarked uploads, so callers apply it
+                // after the merge (applyBookmarkFilter)
+                0L,
+                0L,
+                // AK <--
                 // KMK <--
                 ChapterMapper::mapChapter,
             )
@@ -129,8 +131,11 @@ class ChapterRepositoryImpl(
                 mangaId,
                 applyFilter.toLong(),
                 // KMK -->
-                Manga.CHAPTER_SHOW_NOT_BOOKMARKED,
-                Manga.CHAPTER_SHOW_BOOKMARKED,
+                // AK --> no bookmark filter here: the smart merge must see bookmarked uploads, so callers apply it
+                // after the merge (applyBookmarkFilter)
+                0L,
+                0L,
+                // AK <--
                 // KMK <--
                 ChapterMapper::mapChapter,
             )
@@ -158,8 +163,11 @@ class ChapterRepositoryImpl(
                 mangaId,
                 applyFilter.toLong(),
                 // KMK -->
-                Manga.CHAPTER_SHOW_NOT_BOOKMARKED,
-                Manga.CHAPTER_SHOW_BOOKMARKED,
+                // AK --> no bookmark filter here: the smart merge must see bookmarked uploads, so callers apply it
+                // after the merge (applyBookmarkFilter)
+                0L,
+                0L,
+                // AK <--
                 // KMK <--
                 ChapterMapper::mapChapter,
             )
@@ -175,8 +183,11 @@ class ChapterRepositoryImpl(
                 mangaId,
                 applyFilter.toLong(),
                 // KMK -->
-                Manga.CHAPTER_SHOW_NOT_BOOKMARKED,
-                Manga.CHAPTER_SHOW_BOOKMARKED,
+                // AK --> no bookmark filter here: the smart merge must see bookmarked uploads, so callers apply it
+                // after the merge (applyBookmarkFilter)
+                0L,
+                0L,
+                // AK <--
                 // KMK <--
                 ChapterMapper::mapChapter,
             )

@@ -15,6 +15,7 @@ import androidx.compose.foundation.text.input.clearText
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Search
@@ -298,6 +299,9 @@ fun AppBarActions(
                         showMenu = false
                     },
                     text = { Text(it.title, fontWeight = FontWeight.Normal) },
+                    // AK -->
+                    trailingIcon = checkedOverflowIcon(it.checked),
+                    // AK <--
                 )
             }
         }
@@ -541,5 +545,18 @@ sealed interface AppBar {
     data class OverflowAction(
         val title: String,
         val onClick: () -> Unit,
+        // AK --> a toggle shows a check while on, null for a plain action
+        val checked: Boolean? = null,
+        // AK <--
     ) : AppBarAction
 }
+
+// AK -->
+/** Trailing check icon for a toggle [AppBar.OverflowAction] that is on; nothing otherwise. */
+private fun checkedOverflowIcon(checked: Boolean?): (@Composable () -> Unit)? =
+    if (checked == true) {
+        { Icon(imageVector = Icons.Outlined.Check, contentDescription = null) }
+    } else {
+        null
+    }
+// AK <--

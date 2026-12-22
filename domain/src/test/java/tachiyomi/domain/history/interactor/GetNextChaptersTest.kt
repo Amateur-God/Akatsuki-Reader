@@ -5,15 +5,19 @@ import exh.source.MERGED_SOURCE_ID
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.parallel.Execution
 import org.junit.jupiter.api.parallel.ExecutionMode
+import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.domain.chapter.interactor.GetChapter
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.interactor.GetMergedChaptersByMangaId
 import tachiyomi.domain.chapter.model.Chapter
+import tachiyomi.domain.chapter.service.scanlatorBlacklistKey
+import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.model.Manga
 
@@ -25,12 +29,28 @@ class GetNextChaptersTest {
     private val getManga = mockk<GetManga>()
     private val getChapter = mockk<GetChapter>()
 
+    // AK --> the smart scanlator merge is off for Komikku's own cases, which are about its filters. One preference
+    // object is handed out on every call: InMemoryPreferenceStore returns a new one each time, so a value set on it
+    // would be lost.
+    private val smartScanlatorMerge = InMemoryPreferenceStore.InMemoryPreference(
+        "pref_smart_scanlator_merge",
+        false,
+        true,
+    )
+    private val libraryPreferences = mockk<LibraryPreferences> {
+        every { smartScanlatorMerge() } returns smartScanlatorMerge
+    }
+    // AK <--
+
     private val getNextChapters = GetNextChapters(
         getChaptersByMangaId = getChaptersByMangaId,
         getMergedChaptersByMangaId = getMergedChaptersByMangaId,
         getManga = getManga,
         historyRepository = mockk(),
         getChapter = getChapter,
+        // AK -->
+        libraryPreferences = libraryPreferences,
+        // AK <--
     )
 
     private val numberSortManga = Manga.create().copy(id = MANGA_ID, chapterFlags = Manga.CHAPTER_SORTING_NUMBER)
@@ -378,6 +398,83 @@ class GetNextChaptersTest {
         getNextChapters.await(MANGA_ID, 1, onlyUnread = false).ids() shouldBe listOf(2L, 3)
         coVerify(exactly = 1) { getManga.await(MANGA_ID) }
     }
+
+    // AK -->
+    @Test
+    fun `with the smart merge on, the next chapter skips another scanlator's copy of the same number`() = runTest {
+        libraryPreferences.smartScanlatorMerge().set(true)
+        setUp(
+            numberSortManga,
+            listOf(
+                chapter(1, 1.0, read = true, scanlator = "A"),
+                chapter(2, 1.0, scanlator = "B"),
+                chapter(3, 2.0, scanlator = "A"),
+                chapter(4, 2.0, scanlator = "B"),
+            ),
+        )
+
+        // The merge keeps A's read chapter 1, so B's unread copy is not handed back as the next chapter
+        getNextChapters.await(MANGA_ID, 1, onlyUnread = true).ids() shouldBe listOf(3L)
+    }
+
+    @Test
+    fun `with the smart merge on, the parts of a split chapter are not next after the whole chapter`() = runTest {
+        libraryPreferences.smartScanlatorMerge().set(true)
+        setUp(
+            numberSortManga.copy(scanlatorPriority = listOf("A", "B")),
+            listOf(
+                chapter(1, 31.0, read = true, scanlator = "A"),
+                chapter(2, 31.1, scanlator = "B"),
+                chapter(3, 31.2, scanlator = "B"),
+                chapter(4, 32.0, scanlator = "A"),
+            ),
+        )
+
+        getNextChapters.await(MANGA_ID, 1, onlyUnread = false).ids() shouldBe listOf(4L)
+    }
+
+    @Test
+    fun `with the smart merge off, another scanlator's copy of the same number is next`() = runTest {
+        setUp(
+            numberSortManga,
+            listOf(
+                chapter(1, 1.0, read = true, scanlator = "A"),
+                chapter(2, 1.0, scanlator = "B"),
+                chapter(3, 2.0, scanlator = "A"),
+            ),
+        )
+
+        getNextChapters.await(MANGA_ID, 1, onlyUnread = true).ids() shouldBe listOf(2L, 3)
+    }
+
+    @Test
+    fun `the merge sees a bookmarked upload the bookmark filter then hides`() = runTest {
+        libraryPreferences.smartScanlatorMerge().set(true)
+        setUp(
+            numberSortManga.copy(
+                chapterFlags = Manga.CHAPTER_SORTING_NUMBER or Manga.CHAPTER_SHOW_NOT_BOOKMARKED,
+            ),
+            listOf(
+                chapter(1, 1.0, read = true, scanlator = "A").copy(bookmark = true),
+                chapter(2, 1.0, scanlator = "B"),
+                chapter(3, 2.0, scanlator = "A"),
+            ),
+        )
+
+        // A's read, bookmarked chapter 1 wins the number and is then hidden, so B's copy is not offered instead
+        getNextChapters.await(MANGA_ID, onlyUnread = true).ids() shouldBe listOf(3L)
+    }
+
+    @Test
+    fun `a blacklisted chapter is never next`() = runTest {
+        setUp(
+            numberSortManga.copy(blacklistedChapters = listOf(scanlatorBlacklistKey(2.0, KEPT))),
+            listOf(chapter(1, 1.0, read = true), chapter(2, 2.0), chapter(3, 3.0)),
+        )
+
+        getNextChapters.await(MANGA_ID, 1, onlyUnread = true).ids() shouldBe listOf(3L)
+    }
+    // AK <--
 
     companion object {
         private const val MANGA_ID = 1L

@@ -17,6 +17,7 @@ import eu.kanade.tachiyomi.util.system.hasDisplayCutout
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.collections.immutable.toImmutableMap
+import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
 import tachiyomi.i18n.sy.SYMR
@@ -215,6 +216,10 @@ object SettingsReaderScreen : SearchableSettings {
 
     @Composable
     private fun getReadingGroup(readerPreferences: ReaderPreferences): Preference.PreferenceGroup {
+        // AK --> with the smart scanlator merge on, the chapter list already holds one copy per number
+        val libraryPreferences = remember { Injekt.get<LibraryPreferences>() }
+        val smartScanlatorMerge by libraryPreferences.smartScanlatorMerge().collectAsState()
+        // AK <--
         return Preference.PreferenceGroup(
             title = stringResource(MR.strings.pref_category_reading),
             preferenceItems = persistentListOf(
@@ -229,6 +234,10 @@ object SettingsReaderScreen : SearchableSettings {
                 Preference.PreferenceItem.SwitchPreference(
                     preference = readerPreferences.skipDupe(),
                     title = stringResource(MR.strings.pref_skip_dupe_chapters),
+                    // AK -->
+                    subtitle = stringResource(KMR.strings.pref_skip_dupe_merge_on).takeIf { smartScanlatorMerge },
+                    enabled = !smartScanlatorMerge,
+                    // AK <--
                 ),
                 Preference.PreferenceItem.SwitchPreference(
                     preference = readerPreferences.alwaysShowChapterTransition(),

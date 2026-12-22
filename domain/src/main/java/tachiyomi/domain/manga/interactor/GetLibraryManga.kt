@@ -6,15 +6,22 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.retry
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.domain.chapter.interactor.RefreshSeriesCounts
 import tachiyomi.domain.library.model.LibraryManga
 import tachiyomi.domain.manga.repository.MangaRepository
 import kotlin.time.Duration.Companion.seconds
 
 class GetLibraryManga(
     private val mangaRepository: MangaRepository,
+    // AK -->
+    private val refreshSeriesCounts: RefreshSeriesCounts,
+    // AK <--
 ) {
 
     suspend fun await(): List<LibraryManga> {
+        // AK --> a one-off read gets counts with every queued series recounted
+        refreshSeriesCounts.awaitQuietly()
+        // AK <--
         return mangaRepository.getLibraryManga()
     }
 

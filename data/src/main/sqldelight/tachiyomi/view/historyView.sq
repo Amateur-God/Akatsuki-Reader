@@ -13,10 +13,16 @@ SELECT
     mangas.chapter_flags AS chapterFlags,
     chapters.read AS read,
     chapters.last_page_read AS lastPageRead,
+    -- AK -->
     coalesce(C.total, 0) AS totalCount,
-    coalesce(C.readCount, 0) AS readCount,
-    coalesce(C.bookmarkCount, 0) AS bookmarkCount,
-    coalesce(C.bookmarkReadCount, 0) AS bookmarkReadCount,
+    coalesce(C.read_count, 0) AS readCount,
+    coalesce(C.bookmark_count, 0) AS bookmarkCount,
+    coalesce(C.bookmark_read_count, 0) AS bookmarkReadCount,
+    coalesce(C.total_uploads, 0) AS totalUploads,
+    coalesce(C.read_uploads, 0) AS readUploads,
+    coalesce(C.bookmark_uploads, 0) AS bookmarkUploads,
+    coalesce(C.bookmark_read_uploads, 0) AS bookmarkReadUploads,
+    -- AK <--
     -- KMK <--
     history.last_read AS readAt,
     history.time_read AS readDuration,
@@ -35,22 +41,10 @@ JOIN (
 ) AS max_last_read
 ON chapters.manga_id = max_last_read.manga_id
 -- KMK -->
-LEFT JOIN(
-    SELECT
-        chapters.manga_id,
-        count(*) AS total,
-        sum(read) AS readCount,
-        sum(bookmark) AS bookmarkCount,
-        sum(CASE WHEN bookmark = 1 AND read = 1 THEN 1 ELSE 0 END) AS bookmarkReadCount,
-        excluded_scanlators.scanlator AS ex_scanlator
-    FROM chapters
-    LEFT JOIN excluded_scanlators
-    ON chapters.manga_id = excluded_scanlators.manga_id
-    AND chapters.scanlator = excluded_scanlators.scanlator
-    WHERE ex_scanlator IS NULL
-    GROUP BY chapters.manga_id
-) AS C
-ON mangas._id = C.manga_id;
+-- AK --> the counts are stored (series_counts.sq)
+LEFT JOIN series_counts C
+ON C.manga_id = mangas._id;
+-- AK <--
 -- KMK <--
 
 history:
@@ -67,16 +61,36 @@ chapterNumber,
 -- KMK -->
 read,
 lastPageRead,
+-- AK --> the chapter basis follows the smart merge switch, as in libraryView
 CASE
-    WHEN (chapterFlags & :bookmarkUnmask) != 0 THEN totalCount - bookmarkCount
-    WHEN (chapterFlags & :bookmarkMask) != 0 THEN bookmarkCount
-    ELSE totalCount
+    WHEN :smartScanlatorMerge = 1 THEN
+        CASE
+            WHEN (chapterFlags & :bookmarkUnmask) != 0 THEN totalCount - bookmarkCount
+            WHEN (chapterFlags & :bookmarkMask) != 0 THEN bookmarkCount
+            ELSE totalCount
+        END
+    ELSE
+        CASE
+            WHEN (chapterFlags & :bookmarkUnmask) != 0 THEN totalUploads - bookmarkUploads
+            WHEN (chapterFlags & :bookmarkMask) != 0 THEN bookmarkUploads
+            ELSE totalUploads
+        END
 END AS totalCountCalculated,
 CASE
-    WHEN (chapterFlags & :bookmarkUnmask) != 0 THEN readCount - bookmarkReadCount
-    WHEN (chapterFlags & :bookmarkMask) != 0 THEN bookmarkReadCount
-    ELSE readCount
+    WHEN :smartScanlatorMerge = 1 THEN
+        CASE
+            WHEN (chapterFlags & :bookmarkUnmask) != 0 THEN readCount - bookmarkReadCount
+            WHEN (chapterFlags & :bookmarkMask) != 0 THEN bookmarkReadCount
+            ELSE readCount
+        END
+    ELSE
+        CASE
+            WHEN (chapterFlags & :bookmarkUnmask) != 0 THEN readUploads - bookmarkReadUploads
+            WHEN (chapterFlags & :bookmarkMask) != 0 THEN bookmarkReadUploads
+            ELSE readUploads
+        END
 END AS readCountCalculated,
+-- AK <--
 -- KMK <--
 readAt,
 readDuration
@@ -109,16 +123,36 @@ chapterNumber,
 -- KMK -->
 read,
 lastPageRead,
+-- AK --> the chapter basis follows the smart merge switch, as in libraryView
 CASE
-    WHEN (chapterFlags & :bookmarkUnmask) != 0 THEN totalCount - bookmarkCount
-    WHEN (chapterFlags & :bookmarkMask) != 0 THEN bookmarkCount
-    ELSE totalCount
+    WHEN :smartScanlatorMerge = 1 THEN
+        CASE
+            WHEN (chapterFlags & :bookmarkUnmask) != 0 THEN totalCount - bookmarkCount
+            WHEN (chapterFlags & :bookmarkMask) != 0 THEN bookmarkCount
+            ELSE totalCount
+        END
+    ELSE
+        CASE
+            WHEN (chapterFlags & :bookmarkUnmask) != 0 THEN totalUploads - bookmarkUploads
+            WHEN (chapterFlags & :bookmarkMask) != 0 THEN bookmarkUploads
+            ELSE totalUploads
+        END
 END AS totalCount,
 CASE
-    WHEN (chapterFlags & :bookmarkUnmask) != 0 THEN readCount - bookmarkReadCount
-    WHEN (chapterFlags & :bookmarkMask) != 0 THEN bookmarkReadCount
-    ELSE readCount
+    WHEN :smartScanlatorMerge = 1 THEN
+        CASE
+            WHEN (chapterFlags & :bookmarkUnmask) != 0 THEN readCount - bookmarkReadCount
+            WHEN (chapterFlags & :bookmarkMask) != 0 THEN bookmarkReadCount
+            ELSE readCount
+        END
+    ELSE
+        CASE
+            WHEN (chapterFlags & :bookmarkUnmask) != 0 THEN readUploads - bookmarkReadUploads
+            WHEN (chapterFlags & :bookmarkMask) != 0 THEN bookmarkReadUploads
+            ELSE readUploads
+        END
 END AS readCount,
+-- AK <--
 -- KMK <--
 readAt,
 readDuration

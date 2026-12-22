@@ -240,4 +240,27 @@
     <string name="pref_cloudflare_solve_popup">Cloudflare 驗證彈出視窗</string>
     <string name="pref_cloudflare_solve_popup_summary">顯示應用程式內的驗證提示；關閉時只嘗試自動繞過。</string>
     <!-- AK: end -->
+    <!-- AK: smart scanlator merge -->
+    <string name="action_blacklist_chapter">封鎖章節</string>
+    <string name="action_exclude_scanlator">排除漢化組</string>
+    <string name="blacklist_empty">沒有已封鎖的章節</string>
+    <string name="blacklisted_chapters">已封鎖的章節</string>
+    <string name="pref_show_smart_scanlator_details">在詳情頁顯示漢化組篩選</string>
+    <string name="pref_show_smart_scanlator_details_summary">在藏書詳情畫面中顯示智慧漢化組控制項</string>
+    <string name="pref_smart_scanlator_merge">智慧漢化組合併</string>
+    <string name="pref_smart_scanlator_merge_summary">跨漢化組為每個章節編號僅顯示一個版本，優先選擇最完整者</string>
+    <string name="scanlator_chapter_count">%1$d 章</string>
+    <string name="scanlator_coverage_more">還有 %1$d 個</string>
+    <string name="scanlator_preference">漢化組偏好設定</string>
+    <string name="scanlator_priority">漢化組優先順序</string>
+    <string name="scanlator_priority_auto">依涵蓋率自動排序。拖曳即可釘選自訂順序。</string>
+    <string name="scanlator_priority_description">優先顯示您設定的漢化組章節</string>
+    <string name="scanlator_priority_merge_off">開啟智慧漢化組合併即可重新排序。</string>
+    <string name="scanlator_range_add">新增範圍</string>
+    <string name="scanlator_range_from">起始章節</string>
+    <string name="scanlator_range_scanlator">偏好漢化組</string>
+    <string name="scanlator_range_to">結束章節</string>
+    <string name="scanlator_ranges">章節範圍</string>
+    <string name="scanlator_ranges_empty">尚無章節範圍。設定範圍可在智慧合併時將特定章節區間指定給單一漢化組。</string>
+    <!-- AK: end -->
 </resources>

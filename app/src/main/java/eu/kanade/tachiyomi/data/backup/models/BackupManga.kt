@@ -53,6 +53,12 @@ class BackupManga(
     @ProtoNumber(602) var customStatus: Int = 0,
     @ProtoNumber(603) var customThumbnailUrl: String? = null,
 
+    // AK --> Smart scanlator merge settings. The numbers are Hyoukan's, so its backups restore them as they are.
+    @ProtoNumber(614) var scanlatorPriority: List<String> = emptyList(),
+    @ProtoNumber(615) var blacklistedChapters: List<String> = emptyList(),
+    @ProtoNumber(616) var scanlatorRangeRules: List<String> = emptyList(),
+    // AK <--
+
     // J2K specific values
     @ProtoNumber(800) var customTitle: String? = null,
     @ProtoNumber(801) var customArtist: String? = null,
@@ -86,6 +92,11 @@ class BackupManga(
             notes = this@BackupManga.notes,
             initialized = this@BackupManga.initialized,
             memo = MemoColumnAdapter.decode(this@BackupManga.memo),
+            // AK -->
+            scanlatorPriority = this@BackupManga.scanlatorPriority,
+            blacklistedChapters = this@BackupManga.blacklistedChapters,
+            scanlatorRangeRules = this@BackupManga.scanlatorRangeRules,
+            // AK <--
         )
     }
 }

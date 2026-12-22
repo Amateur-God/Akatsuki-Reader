@@ -439,6 +439,9 @@ object SettingsAdvancedScreen : SearchableSettings {
         val context = LocalContext.current
         // KMK -->
         val uiPreferences = remember { Injekt.get<UiPreferences>() }
+        // AK -->
+        val smartScanlatorMerge by libraryPreferences.smartScanlatorMerge().collectAsState()
+        // AK <--
         // KMK <--
 
         return Preference.PreferenceGroup(
@@ -481,6 +484,19 @@ object SettingsAdvancedScreen : SearchableSettings {
                     title = stringResource(MR.strings.pref_disallow_non_ascii_filenames),
                     subtitle = stringResource(MR.strings.pref_disallow_non_ascii_filenames_details),
                 ),
+                // AK -->
+                Preference.PreferenceItem.SwitchPreference(
+                    preference = libraryPreferences.smartScanlatorMerge(),
+                    title = stringResource(KMR.strings.pref_smart_scanlator_merge),
+                    subtitle = stringResource(KMR.strings.pref_smart_scanlator_merge_summary),
+                ),
+                Preference.PreferenceItem.SwitchPreference(
+                    preference = libraryPreferences.showSmartScanlatorInDetails(),
+                    title = stringResource(KMR.strings.pref_show_smart_scanlator_details),
+                    subtitle = stringResource(KMR.strings.pref_show_smart_scanlator_details_summary),
+                    enabled = smartScanlatorMerge,
+                ),
+                // AK <--
             ),
         )
     }

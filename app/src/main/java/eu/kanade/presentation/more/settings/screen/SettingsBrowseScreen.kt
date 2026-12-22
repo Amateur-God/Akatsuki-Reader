@@ -55,6 +55,9 @@ object SettingsBrowseScreen : SearchableSettings {
         // KMK -->
         val relatedMangasInOverflow by uiPreferences.expandRelatedMangas().collectAsState()
         // KMK <--
+        // AK -->
+        val showScanlatorPriority by uiPreferences.showScanlatorPriority().collectAsState()
+        // AK <--
         return listOf(
             // SY -->
             Preference.PreferenceGroup(
@@ -78,6 +81,20 @@ object SettingsBrowseScreen : SearchableSettings {
                         title = stringResource(KMR.strings.put_related_mangas_in_overflow),
                         subtitle = stringResource(KMR.strings.put_related_mangas_in_overflow_summary),
                     ),
+                    // AK --> The details page's scanlator-priority entry: shown or hidden, and
+                    // moved into the toolbar overflow like the Suggestions entry above.
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = uiPreferences.showScanlatorPriority(),
+                        title = stringResource(KMR.strings.pref_show_scanlator_priority),
+                        subtitle = stringResource(KMR.strings.pref_show_scanlator_priority_summary),
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        preference = uiPreferences.scanlatorPriorityInOverflow(),
+                        enabled = showScanlatorPriority,
+                        title = stringResource(KMR.strings.put_scanlator_priority_in_overflow),
+                        subtitle = stringResource(KMR.strings.put_scanlator_priority_in_overflow_summary),
+                    ),
+                    // AK <--
                     Preference.PreferenceItem.SwitchPreference(
                         preference = uiPreferences.showHomeOnRelatedMangas(),
                         title = stringResource(KMR.strings.pref_show_home_on_related_mangas),

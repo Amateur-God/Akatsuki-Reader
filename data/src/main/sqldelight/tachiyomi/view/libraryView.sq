@@ -1,107 +1,70 @@
--- NOTE: must update MERGED_SOURCE_ID (6969) here
+-- AK --> The chapter counts are stored per series, merged entries included, in series_counts (see series_counts.sq),
+-- so the view reads them instead of counting chapters, and merged entries need no branch of their own.
 CREATE VIEW libraryView AS
 SELECT
     M.*,
     coalesce(C.total, 0) AS totalCount,
-    coalesce(C.readCount, 0) AS readCount,
-    coalesce(C.latestUpload, 0) AS latestUpload,
-    coalesce(C.fetchedAt, 0) AS chapterFetchedAt,
-    coalesce(C.lastRead, 0) AS lastRead,
-    coalesce(C.bookmarkCount, 0) AS bookmarkCount,
+    coalesce(C.read_count, 0) AS readCount,
+    coalesce(C.latest_upload, 0) AS latestUpload,
+    coalesce(C.fetched_at, 0) AS chapterFetchedAt,
+    coalesce(C.last_read, 0) AS lastRead,
+    coalesce(C.bookmark_count, 0) AS bookmarkCount,
     -- KMK -->
-    coalesce(C.bookmarkReadCount, 0) AS bookmarkedReadCount,
+    coalesce(C.bookmark_read_count, 0) AS bookmarkedReadCount,
     -- KMK <--
+    coalesce(C.total_uploads, 0) AS totalUploads,
+    coalesce(C.read_uploads, 0) AS readUploads,
+    coalesce(C.bookmark_uploads, 0) AS bookmarkUploads,
+    coalesce(C.bookmark_read_uploads, 0) AS bookmarkedReadUploads,
     coalesce(MC.categories, '0') AS categories
 FROM mangas M
-LEFT JOIN (
-    SELECT
-        chapters.manga_id,
-        count(*) AS total,
-        sum(read) AS readCount,
-        coalesce(max(chapters.date_upload), 0) AS latestUpload,
-        coalesce(max(history.last_read), 0) AS lastRead,
-        coalesce(max(chapters.date_fetch), 0) AS fetchedAt,
-        sum(chapters.bookmark) AS bookmarkCount,
-        -- KMK -->
-        sum(CASE WHEN chapters.bookmark = 1 AND chapters.read = 1 THEN 1 ELSE 0 END) AS bookmarkReadCount,
-        -- KMK <--
-        excluded_scanlators.scanlator AS ex_scanlator
-    FROM chapters
-    LEFT JOIN excluded_scanlators
-    ON chapters.manga_id = excluded_scanlators.manga_id
-    AND chapters.scanlator = excluded_scanlators.scanlator
-    LEFT JOIN history
-    ON chapters._id = history.chapter_id
-    WHERE ex_scanlator IS NULL
-    GROUP BY chapters.manga_id
-) AS C
-ON M._id = C.manga_id
+LEFT JOIN series_counts C
+ON C.manga_id = M._id
 LEFT JOIN (
     SELECT manga_id, group_concat(category_id) AS categories
     FROM mangas_categories
     GROUP BY manga_id
 ) AS MC
-ON MC.manga_id = M._id
-WHERE M.source <> 6969
-UNION
-SELECT
-    M.*,
-    coalesce(C.total, 0) AS totalCount,
-    coalesce(C.readCount, 0) AS readCount,
-    coalesce(C.latestUpload, 0) AS latestUpload,
-    coalesce(C.fetchedAt, 0) AS chapterFetchedAt,
-    coalesce(C.lastRead, 0) AS lastRead,
-    coalesce(C.bookmarkCount, 0) AS bookmarkCount,
-    -- KMK -->
-    coalesce(C.bookmarkReadCount, 0) AS bookmarkedReadCount,
-    -- KMK <--
-    coalesce(MC.categories, '0') AS categories
-FROM mangas M
-LEFT JOIN (
-    SELECT merged.manga_id,merged.merge_id
-    FROM merged
-    GROUP BY merged.merge_id
-) AS ME
-ON ME.merge_id = M._id
-LEFT JOIN(
-    SELECT
-        ME.merge_id,
-        count(*) AS total,
-        sum(read) AS readCount,
-        coalesce(max(chapters.date_upload), 0) AS latestUpload,
-        coalesce(max(history.last_read), 0) AS lastRead,
-        coalesce(max(chapters.date_fetch), 0) AS fetchedAt,
-        sum(chapters.bookmark) AS bookmarkCount,
-        -- KMK -->
-        sum(CASE WHEN chapters.bookmark = 1 AND chapters.read = 1 THEN 1 ELSE 0 END) AS bookmarkReadCount,
-        -- KMK <--
-        excluded_scanlators.scanlator AS ex_scanlator
-    FROM chapters
-    LEFT JOIN excluded_scanlators
-    ON chapters.manga_id = excluded_scanlators.manga_id
-    AND chapters.scanlator = excluded_scanlators.scanlator
-    LEFT JOIN history
-    ON chapters._id = history.chapter_id
-    LEFT JOIN merged ME
-    ON ME.manga_id = chapters.manga_id
-    WHERE ex_scanlator IS NULL
-    GROUP BY ME.merge_id
-) AS C
-ON M._id = C.merge_id  -- ON ME.merge_id = C.merge_id
-LEFT JOIN (
-    SELECT manga_id, group_concat(category_id) AS categories
-    FROM mangas_categories
-    GROUP BY manga_id
-) AS MC
-ON MC.manga_id = M._id
-WHERE M.source = 6969;
+ON MC.manga_id = M._id;
+-- AK <--
 
 library:
-SELECT *
+SELECT
+    _id, source, url, artist, author, description, genre, title, status, thumbnail_url, favorite, last_update,
+    next_update, initialized, viewer, chapter_flags, cover_last_modified, date_added, filtered_scanlators,
+    update_strategy, calculate_interval, last_modified_at, favorite_modified_at, version, is_syncing, notes, memo,
+    scanlator_priority, blacklisted_chapters, scanlator_range_rules,
+    -- AK --> One basis or the other, never a mixture: unreadCount's set arithmetic only holds while all four share it.
+    CASE WHEN :smartScanlatorMerge = 1 THEN totalCount ELSE totalUploads END AS totalCount,
+    CASE WHEN :smartScanlatorMerge = 1 THEN readCount ELSE readUploads END AS readCount,
+    latestUpload,
+    chapterFetchedAt,
+    lastRead,
+    CASE WHEN :smartScanlatorMerge = 1 THEN bookmarkCount ELSE bookmarkUploads END AS bookmarkCount,
+    CASE WHEN :smartScanlatorMerge = 1 THEN bookmarkedReadCount ELSE bookmarkedReadUploads END AS bookmarkedReadCount,
+    -- AK <--
+    categories
 FROM libraryView
 WHERE libraryView.favorite = 1;
 
 readMangaNonLibrary:
-SELECT *
+SELECT
+    _id, source, url, artist, author, description, genre, title, status, thumbnail_url, favorite, last_update,
+    next_update, initialized, viewer, chapter_flags, cover_last_modified, date_added, filtered_scanlators,
+    update_strategy, calculate_interval, last_modified_at, favorite_modified_at, version, is_syncing, notes, memo,
+    scanlator_priority, blacklisted_chapters, scanlator_range_rules,
+    -- AK --> One basis or the other, never a mixture: unreadCount's set arithmetic only holds while all four share it.
+    CASE WHEN :smartScanlatorMerge = 1 THEN totalCount ELSE totalUploads END AS totalCount,
+    CASE WHEN :smartScanlatorMerge = 1 THEN readCount ELSE readUploads END AS readCount,
+    latestUpload,
+    chapterFetchedAt,
+    lastRead,
+    CASE WHEN :smartScanlatorMerge = 1 THEN bookmarkCount ELSE bookmarkUploads END AS bookmarkCount,
+    CASE WHEN :smartScanlatorMerge = 1 THEN bookmarkedReadCount ELSE bookmarkedReadUploads END AS bookmarkedReadCount,
+    -- AK <--
+    categories
 FROM libraryView
-WHERE libraryView.favorite = 0 AND libraryView.readCount != 0;
+WHERE libraryView.favorite = 0
+-- AK --> read on the basis the switch picks
+AND CASE WHEN :smartScanlatorMerge = 1 THEN libraryView.readCount ELSE libraryView.readUploads END != 0;
+-- AK <--

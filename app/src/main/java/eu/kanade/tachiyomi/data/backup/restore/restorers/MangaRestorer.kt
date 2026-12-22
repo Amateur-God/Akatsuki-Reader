@@ -12,6 +12,7 @@ import exh.EXHMigrations
 import exh.source.MERGED_SOURCE_ID
 import tachiyomi.data.DatabaseHandler
 import tachiyomi.data.MemoColumnAdapter
+import tachiyomi.data.ScanlatorListColumnAdapter
 import tachiyomi.data.UpdateStrategyColumnAdapter
 import tachiyomi.data.manga.MangaMapper
 import tachiyomi.data.manga.MergedMangaMapper
@@ -154,6 +155,11 @@ class MangaRestorer(
             notes = newer.notes,
             memo = newer.memo,
             // KMK <--
+            // AK --> the newer copy's scanlator settings, like its notes
+            scanlatorPriority = newer.scanlatorPriority,
+            blacklistedChapters = newer.blacklistedChapters,
+            scanlatorRangeRules = newer.scanlatorRangeRules,
+            // AK <--
             initialized = this.initialized || newer.initialized,
             version = newer.version,
         )
@@ -188,6 +194,11 @@ class MangaRestorer(
                 isSyncing = 1,
                 notes = manga.notes,
                 memo = manga.memo.let(MemoColumnAdapter::encode),
+                // AK -->
+                scanlatorPriority = manga.scanlatorPriority.let(ScanlatorListColumnAdapter::encode),
+                blacklistedChapters = manga.blacklistedChapters.let(ScanlatorListColumnAdapter::encode),
+                scanlatorRangeRules = manga.scanlatorRangeRules.let(ScanlatorListColumnAdapter::encode),
+                // AK <--
             )
         }
         return manga
@@ -196,9 +207,27 @@ class MangaRestorer(
     private suspend fun restoreNewManga(
         manga: Manga,
     ): Manga {
-        return manga.copy(
+        // AK -->
+        val restored = manga.copy(
             id = insertManga(manga),
         )
+        // The insert query is upstream's and leaves the scanlator settings at their defaults
+        if (
+            restored.scanlatorPriority.isNotEmpty() ||
+            restored.blacklistedChapters.isNotEmpty() ||
+            restored.scanlatorRangeRules.isNotEmpty()
+        ) {
+            handler.await {
+                mangasQueries.setScanlatorSettings(
+                    scanlatorPriority = restored.scanlatorPriority,
+                    blacklistedChapters = restored.blacklistedChapters,
+                    scanlatorRangeRules = restored.scanlatorRangeRules,
+                    mangaId = restored.id,
+                )
+            }
+        }
+        return restored
+        // AK <--
     }
 
     private suspend fun restoreChapters(manga: Manga, backupChapters: List<BackupChapter>) {

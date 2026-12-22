@@ -30,6 +30,12 @@ data class MangaUpdate(
     // SY -->
     val filteredScanlators: List<String>? = null,
     // SY <--
+    // AK --> Not copied by toMangaUpdate(): only the scanlator settings screen writes them, so an update built from
+    // an older snapshot of the manga cannot undo a change made there.
+    val scanlatorPriority: List<String>? = null,
+    val blacklistedChapters: List<String>? = null,
+    val scanlatorRangeRules: List<String>? = null,
+    // AK <--
 )
 
 fun Manga.toMangaUpdate(): MangaUpdate {

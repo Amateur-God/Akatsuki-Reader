@@ -1,0 +1,251 @@
+import kotlin.String;
+import kotlin.collections.List;
+
+-- AK --> Akatsuki: smart scanlator merge (ported from Hyoukan), and stored chapter counts.
+-- Per series: the scanlator priority, the chapter blacklist and the chapter range rules, each a JSON array of strings
+-- (ScanlatorListColumnAdapter).
+ALTER TABLE mangas ADD COLUMN scanlator_priority TEXT AS List<String> NOT NULL DEFAULT '';
+ALTER TABLE mangas ADD COLUMN blacklisted_chapters TEXT AS List<String> NOT NULL DEFAULT '';
+ALTER TABLE mangas ADD COLUMN scanlator_range_rules TEXT AS List<String> NOT NULL DEFAULT '';
+
+-- The stored chapter counts the library and history views read, as in series_counts.sq
+CREATE TABLE series_counts(
+    manga_id INTEGER NOT NULL PRIMARY KEY,
+    total INTEGER NOT NULL,
+    read_count INTEGER NOT NULL,
+    bookmark_count INTEGER NOT NULL,
+    bookmark_read_count INTEGER NOT NULL,
+    total_uploads INTEGER NOT NULL,
+    read_uploads INTEGER NOT NULL,
+    bookmark_uploads INTEGER NOT NULL,
+    bookmark_read_uploads INTEGER NOT NULL,
+    latest_upload INTEGER NOT NULL,
+    fetched_at INTEGER NOT NULL,
+    last_read INTEGER NOT NULL,
+    FOREIGN KEY(manga_id) REFERENCES mangas (_id)
+    ON DELETE CASCADE
+);
+
+CREATE TABLE series_counts_dirty(
+    manga_id INTEGER NOT NULL,
+    claimed INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(manga_id, claimed)
+) WITHOUT ROWID;
+
+CREATE TABLE series_counts_state(
+    id INTEGER NOT NULL PRIMARY KEY CHECK (id = 0),
+    seen_chapter_id INTEGER NOT NULL,
+    rules_version INTEGER NOT NULL
+);
+
+CREATE INDEX merged_manga_id_index ON merged(manga_id);
+
+-- Until the first recount, every series shows its uploads, as stock Komikku counted them (merged entries show none
+-- for those seconds). The rules version is 0, so RefreshSeriesCounts recounts every series when it first runs.
+INSERT INTO series_counts(
+    manga_id, total, read_count, bookmark_count, bookmark_read_count,
+    total_uploads, read_uploads, bookmark_uploads, bookmark_read_uploads,
+    latest_upload, fetched_at, last_read
+)
+SELECT
+    C.manga_id,
+    count(*),
+    sum(CASE WHEN C.read = 1 THEN 1 ELSE 0 END),
+    sum(CASE WHEN C.bookmark = 1 THEN 1 ELSE 0 END),
+    sum(CASE WHEN C.bookmark = 1 AND C.read = 1 THEN 1 ELSE 0 END),
+    count(*),
+    sum(CASE WHEN C.read = 1 THEN 1 ELSE 0 END),
+    sum(CASE WHEN C.bookmark = 1 THEN 1 ELSE 0 END),
+    sum(CASE WHEN C.bookmark = 1 AND C.read = 1 THEN 1 ELSE 0 END),
+    coalesce(max(C.date_upload), 0),
+    coalesce(max(C.date_fetch), 0),
+    coalesce(max(H.last_read), 0)
+FROM chapters C
+LEFT JOIN excluded_scanlators ES
+ON ES.manga_id = C.manga_id
+AND ES.scanlator = C.scanlator
+LEFT JOIN history H
+ON H.chapter_id = C._id
+WHERE ES.scanlator IS NULL
+GROUP BY C.manga_id;
+
+INSERT INTO series_counts_state(id, seen_chapter_id, rules_version)
+VALUES (0, (SELECT coalesce(max(_id), 0) FROM chapters), 0);
+
+CREATE TRIGGER series_counts_chapter_delete AFTER DELETE ON chapters
+BEGIN
+    UPDATE series_counts_state SET seen_chapter_id = (SELECT coalesce(max(_id), 0) FROM chapters)
+    WHERE seen_chapter_id > (SELECT coalesce(max(_id), 0) FROM chapters);
+    INSERT INTO series_counts_dirty(manga_id) VALUES (old.manga_id) ON CONFLICT DO NOTHING;
+    INSERT INTO series_counts_dirty(manga_id)
+    SELECT merge_id FROM merged WHERE manga_id = old.manga_id
+    ON CONFLICT DO NOTHING;
+END;
+
+CREATE TRIGGER series_counts_chapter_update AFTER UPDATE ON chapters
+WHEN new.read IS NOT old.read
+    OR new.bookmark IS NOT old.bookmark
+    OR new.chapter_number IS NOT old.chapter_number
+    OR new.scanlator IS NOT old.scanlator
+    OR new.url IS NOT old.url
+    OR new.manga_id IS NOT old.manga_id
+    OR new.source_order IS NOT old.source_order
+    OR new.date_upload IS NOT old.date_upload
+    OR new.date_fetch IS NOT old.date_fetch
+BEGIN
+    INSERT INTO series_counts_dirty(manga_id) VALUES (new.manga_id) ON CONFLICT DO NOTHING;
+    INSERT INTO series_counts_dirty(manga_id) VALUES (old.manga_id) ON CONFLICT DO NOTHING;
+    INSERT INTO series_counts_dirty(manga_id)
+    SELECT merge_id FROM merged WHERE manga_id = new.manga_id OR manga_id = old.manga_id
+    ON CONFLICT DO NOTHING;
+END;
+
+CREATE TRIGGER series_counts_history_insert AFTER INSERT ON history
+BEGIN
+    INSERT INTO series_counts_dirty(manga_id)
+    SELECT manga_id FROM chapters WHERE _id = new.chapter_id
+    ON CONFLICT DO NOTHING;
+    INSERT INTO series_counts_dirty(manga_id)
+    SELECT merged.merge_id FROM chapters JOIN merged ON merged.manga_id = chapters.manga_id
+    WHERE chapters._id = new.chapter_id
+    ON CONFLICT DO NOTHING;
+END;
+
+CREATE TRIGGER series_counts_history_update AFTER UPDATE ON history
+WHEN new.last_read IS NOT old.last_read OR new.chapter_id IS NOT old.chapter_id
+BEGIN
+    INSERT INTO series_counts_dirty(manga_id)
+    SELECT manga_id FROM chapters WHERE _id = new.chapter_id OR _id = old.chapter_id
+    ON CONFLICT DO NOTHING;
+    INSERT INTO series_counts_dirty(manga_id)
+    SELECT merged.merge_id FROM chapters JOIN merged ON merged.manga_id = chapters.manga_id
+    WHERE chapters._id = new.chapter_id OR chapters._id = old.chapter_id
+    ON CONFLICT DO NOTHING;
+END;
+
+CREATE TRIGGER series_counts_history_delete AFTER DELETE ON history
+BEGIN
+    INSERT INTO series_counts_dirty(manga_id)
+    SELECT manga_id FROM chapters WHERE _id = old.chapter_id
+    ON CONFLICT DO NOTHING;
+    INSERT INTO series_counts_dirty(manga_id)
+    SELECT merged.merge_id FROM chapters JOIN merged ON merged.manga_id = chapters.manga_id
+    WHERE chapters._id = old.chapter_id
+    ON CONFLICT DO NOTHING;
+END;
+
+CREATE TRIGGER series_counts_manga_update AFTER UPDATE ON mangas
+WHEN new.scanlator_priority IS NOT old.scanlator_priority
+    OR new.blacklisted_chapters IS NOT old.blacklisted_chapters
+    OR new.scanlator_range_rules IS NOT old.scanlator_range_rules
+    OR new.source IS NOT old.source
+BEGIN
+    INSERT INTO series_counts_dirty(manga_id) VALUES (new._id) ON CONFLICT DO NOTHING;
+END;
+
+CREATE TRIGGER series_counts_excluded_insert AFTER INSERT ON excluded_scanlators
+BEGIN
+    INSERT INTO series_counts_dirty(manga_id) VALUES (new.manga_id) ON CONFLICT DO NOTHING;
+END;
+
+CREATE TRIGGER series_counts_excluded_delete AFTER DELETE ON excluded_scanlators
+BEGIN
+    INSERT INTO series_counts_dirty(manga_id) VALUES (old.manga_id) ON CONFLICT DO NOTHING;
+END;
+
+CREATE TRIGGER series_counts_merged_insert AFTER INSERT ON merged
+BEGIN
+    INSERT INTO series_counts_dirty(manga_id) VALUES (new.merge_id) ON CONFLICT DO NOTHING;
+END;
+
+CREATE TRIGGER series_counts_merged_update AFTER UPDATE ON merged
+BEGIN
+    INSERT INTO series_counts_dirty(manga_id) VALUES (new.merge_id) ON CONFLICT DO NOTHING;
+    INSERT INTO series_counts_dirty(manga_id) VALUES (old.merge_id) ON CONFLICT DO NOTHING;
+END;
+
+CREATE TRIGGER series_counts_merged_delete AFTER DELETE ON merged
+BEGIN
+    INSERT INTO series_counts_dirty(manga_id) VALUES (old.merge_id) ON CONFLICT DO NOTHING;
+END;
+
+-- A schema bump does not re-create a view on its own, so both are dropped and recreated, the definitions kept identical
+-- to libraryView.sq and historyView.sq
+DROP VIEW IF EXISTS libraryView;
+
+CREATE VIEW libraryView AS
+SELECT
+    M.*,
+    coalesce(C.total, 0) AS totalCount,
+    coalesce(C.read_count, 0) AS readCount,
+    coalesce(C.latest_upload, 0) AS latestUpload,
+    coalesce(C.fetched_at, 0) AS chapterFetchedAt,
+    coalesce(C.last_read, 0) AS lastRead,
+    coalesce(C.bookmark_count, 0) AS bookmarkCount,
+    -- KMK -->
+    coalesce(C.bookmark_read_count, 0) AS bookmarkedReadCount,
+    -- KMK <--
+    coalesce(C.total_uploads, 0) AS totalUploads,
+    coalesce(C.read_uploads, 0) AS readUploads,
+    coalesce(C.bookmark_uploads, 0) AS bookmarkUploads,
+    coalesce(C.bookmark_read_uploads, 0) AS bookmarkedReadUploads,
+    coalesce(MC.categories, '0') AS categories
+FROM mangas M
+LEFT JOIN series_counts C
+ON C.manga_id = M._id
+LEFT JOIN (
+    SELECT manga_id, group_concat(category_id) AS categories
+    FROM mangas_categories
+    GROUP BY manga_id
+) AS MC
+ON MC.manga_id = M._id;
+
+DROP VIEW IF EXISTS historyView;
+
+CREATE VIEW historyView AS
+SELECT
+    history._id AS id,
+    mangas._id AS mangaId,
+    chapters._id AS chapterId,
+    mangas.title,
+    mangas.thumbnail_url AS thumbnailUrl,
+    mangas.source,
+    mangas.favorite,
+    mangas.cover_last_modified,
+    chapters.chapter_number AS chapterNumber,
+    -- KMK -->
+    mangas.chapter_flags AS chapterFlags,
+    chapters.read AS read,
+    chapters.last_page_read AS lastPageRead,
+    -- AK -->
+    coalesce(C.total, 0) AS totalCount,
+    coalesce(C.read_count, 0) AS readCount,
+    coalesce(C.bookmark_count, 0) AS bookmarkCount,
+    coalesce(C.bookmark_read_count, 0) AS bookmarkReadCount,
+    coalesce(C.total_uploads, 0) AS totalUploads,
+    coalesce(C.read_uploads, 0) AS readUploads,
+    coalesce(C.bookmark_uploads, 0) AS bookmarkUploads,
+    coalesce(C.bookmark_read_uploads, 0) AS bookmarkReadUploads,
+    -- AK <--
+    -- KMK <--
+    history.last_read AS readAt,
+    history.time_read AS readDuration,
+    max_last_read.last_read AS maxReadAt,
+    max_last_read.chapter_id AS maxReadAtChapterId
+FROM mangas
+JOIN chapters
+ON mangas._id = chapters.manga_id
+JOIN history
+ON chapters._id = history.chapter_id
+JOIN (
+    SELECT chapters.manga_id,chapters._id AS chapter_id, MAX(history.last_read) AS last_read
+    FROM chapters JOIN history
+    ON chapters._id = history.chapter_id
+    GROUP BY chapters.manga_id
+) AS max_last_read
+ON chapters.manga_id = max_last_read.manga_id
+-- KMK -->
+-- AK --> the counts are stored (series_counts.sq)
+LEFT JOIN series_counts C
+ON C.manga_id = mangas._id;
+-- AK <--

@@ -146,6 +146,11 @@ private fun Manga.toBackupManga(/* SY --> */customMangaInfo: CustomMangaInfo?/* 
         notes = this.notes,
         initialized = this.initialized,
         memo = MemoColumnAdapter.encode(this.memo),
+        // AK -->
+        scanlatorPriority = this.scanlatorPriority,
+        blacklistedChapters = this.blacklistedChapters,
+        scanlatorRangeRules = this.scanlatorRangeRules,
+        // AK <--
         // SY -->
     ).also { backupManga ->
         customMangaInfo?.let {

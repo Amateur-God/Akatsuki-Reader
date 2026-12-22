@@ -51,6 +51,7 @@ import tachiyomi.data.DateColumnAdapter
 import tachiyomi.data.History
 import tachiyomi.data.Mangas
 import tachiyomi.data.MemoColumnAdapter
+import tachiyomi.data.ScanlatorListColumnAdapter
 import tachiyomi.data.StringListColumnAdapter
 import tachiyomi.data.UpdateStrategyColumnAdapter
 import tachiyomi.domain.manga.interactor.GetCustomMangaInfo
@@ -134,6 +135,11 @@ class AppModule(val app: Application) : InjektModule {
                     genreAdapter = StringListColumnAdapter,
                     update_strategyAdapter = UpdateStrategyColumnAdapter,
                     memoAdapter = MemoColumnAdapter,
+                    // AK -->
+                    scanlator_priorityAdapter = ScanlatorListColumnAdapter,
+                    blacklisted_chaptersAdapter = ScanlatorListColumnAdapter,
+                    scanlator_range_rulesAdapter = ScanlatorListColumnAdapter,
+                    // AK <--
                 ),
                 chaptersAdapter = Chapters.Adapter(
                     memoAdapter = MemoColumnAdapter,

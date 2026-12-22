@@ -2,6 +2,7 @@ package eu.kanade.presentation.manga
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -62,6 +63,8 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.util.fastAll
 import androidx.compose.ui.util.fastAny
 import androidx.compose.ui.util.fastMap
+import cafe.adriel.voyager.navigator.LocalNavigator
+import cafe.adriel.voyager.navigator.currentOrThrow
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import eu.kanade.domain.source.service.SourcePreferences
@@ -99,6 +102,7 @@ import eu.kanade.tachiyomi.ui.manga.ChapterList
 import eu.kanade.tachiyomi.ui.manga.MangaScreenModel
 import eu.kanade.tachiyomi.ui.manga.MergedMangaData
 import eu.kanade.tachiyomi.ui.manga.PagePreviewState
+import eu.kanade.tachiyomi.ui.manga.scanlator.ScanlatorPreferenceScreen
 import eu.kanade.tachiyomi.util.system.copyToClipboard
 import exh.metadata.MetadataUtil
 import exh.source.MERGED_SOURCE_ID
@@ -185,6 +189,9 @@ fun MangaScreen(
     onMultiMarkAsReadClicked: (List<Chapter>, markAsRead: Boolean) -> Unit,
     onMarkPreviousAsReadClicked: (Chapter) -> Unit,
     onMultiDeleteClicked: (List<Chapter>) -> Unit,
+    // AK -->
+    onBlacklistClicked: (List<Chapter>) -> Unit,
+    // AK <--
 
     // For chapter swipe
     onChapterSwipe: (ChapterList.Item, LibraryPreferences.ChapterSwipeAction) -> Unit,
@@ -259,6 +266,9 @@ fun MangaScreen(
             onMultiMarkAsReadClicked = onMultiMarkAsReadClicked,
             onMarkPreviousAsReadClicked = onMarkPreviousAsReadClicked,
             onMultiDeleteClicked = onMultiDeleteClicked,
+            // AK -->
+            onBlacklistClicked = onBlacklistClicked,
+            // AK <--
             onChapterSwipe = onChapterSwipe,
             onChapterSelected = onChapterSelected,
             onAllChapterSelected = onAllChapterSelected,
@@ -321,6 +331,9 @@ fun MangaScreen(
             onMultiMarkAsReadClicked = onMultiMarkAsReadClicked,
             onMarkPreviousAsReadClicked = onMarkPreviousAsReadClicked,
             onMultiDeleteClicked = onMultiDeleteClicked,
+            // AK -->
+            onBlacklistClicked = onBlacklistClicked,
+            // AK <--
             onChapterSwipe = onChapterSwipe,
             onChapterSelected = onChapterSelected,
             onAllChapterSelected = onAllChapterSelected,
@@ -395,6 +408,9 @@ private fun MangaScreenSmallImpl(
     onMultiMarkAsReadClicked: (List<Chapter>, markAsRead: Boolean) -> Unit,
     onMarkPreviousAsReadClicked: (Chapter) -> Unit,
     onMultiDeleteClicked: (List<Chapter>) -> Unit,
+    // AK -->
+    onBlacklistClicked: (List<Chapter>) -> Unit,
+    // AK <--
 
     // For chapter swipe
     onChapterSwipe: (ChapterList.Item, LibraryPreferences.ChapterSwipeAction) -> Unit,
@@ -440,6 +456,12 @@ private fun MangaScreenSmallImpl(
     val relatedMangasEnabled by Injekt.get<SourcePreferences>().relatedMangas().collectAsState()
     val expandRelatedMangas by uiPreferences.expandRelatedMangas().collectAsState()
     val showRelatedMangasInOverflow by uiPreferences.relatedMangasInOverflow().collectAsState()
+    // AK --> The row and its overflow twin open the same screen, and only one of them shows.
+    val showScanlatorPriority by uiPreferences.showScanlatorPriority().collectAsState()
+    val showScanlatorPriorityInOverflow by uiPreferences.scanlatorPriorityInOverflow().collectAsState()
+    val navigator = LocalNavigator.currentOrThrow
+    val openScanlatorPriority: () -> Unit = { navigator.push(ScanlatorPreferenceScreen(state.manga.id)) }
+    // AK <--
 
     var layoutSize by remember { mutableStateOf(IntSize.Zero) }
     var fabSize by remember { mutableStateOf(IntSize.Zero) }
@@ -489,6 +511,11 @@ private fun MangaScreenSmallImpl(
                 onClickSourceSettings = onClickSourceSettingsClicked,
                 onClearManga = onClearManga,
                 onOpenMangaFolder = onOpenMangaFolder,
+                // AK -->
+                onClickScanlatorPriority = openScanlatorPriority.takeIf {
+                    showScanlatorPriority && showScanlatorPriorityInOverflow
+                },
+                // AK <--
                 onClickRelatedMangas = onRelatedMangasScreenClick.takeIf {
                     !expandRelatedMangas &&
                         showRelatedMangasInOverflow &&
@@ -521,6 +548,9 @@ private fun MangaScreenSmallImpl(
                 onMarkPreviousAsReadClicked = onMarkPreviousAsReadClicked,
                 onDownloadChapter = onDownloadChapter,
                 onMultiDeleteClicked = onMultiDeleteClicked,
+                // AK -->
+                onBlacklistClicked = onBlacklistClicked,
+                // AK <--
                 fillFraction = 1f,
             )
         },
@@ -768,6 +798,14 @@ private fun MangaScreenSmallImpl(
                     }
                     // SY <--
 
+                    // AK -->
+                    if (showScanlatorPriority && !showScanlatorPriorityInOverflow) {
+                        item(key = "scanlator-preference-${state.manga.id}") {
+                            ScanlatorPriorityRow(state.manga.scanlatorPriority, openScanlatorPriority)
+                        }
+                    }
+                    // AK <--
+
                     item(
                         key = MangaScreenItem.CHAPTER_HEADER,
                         contentType = MangaScreenItem.CHAPTER_HEADER,
@@ -855,6 +893,9 @@ private fun MangaScreenLargeImpl(
     onMultiMarkAsReadClicked: (List<Chapter>, markAsRead: Boolean) -> Unit,
     onMarkPreviousAsReadClicked: (Chapter) -> Unit,
     onMultiDeleteClicked: (List<Chapter>) -> Unit,
+    // AK -->
+    onBlacklistClicked: (List<Chapter>) -> Unit,
+    // AK <--
 
     // For swipe actions
     onChapterSwipe: (ChapterList.Item, LibraryPreferences.ChapterSwipeAction) -> Unit,
@@ -899,6 +940,12 @@ private fun MangaScreenLargeImpl(
     val relatedMangasEnabled by Injekt.get<SourcePreferences>().relatedMangas().collectAsState()
     val expandRelatedMangas by uiPreferences.expandRelatedMangas().collectAsState()
     val showRelatedMangasInOverflow by uiPreferences.relatedMangasInOverflow().collectAsState()
+    // AK --> The row and its overflow twin open the same screen, and only one of them shows.
+    val showScanlatorPriority by uiPreferences.showScanlatorPriority().collectAsState()
+    val showScanlatorPriorityInOverflow by uiPreferences.scanlatorPriorityInOverflow().collectAsState()
+    val navigator = LocalNavigator.currentOrThrow
+    val openScanlatorPriority: () -> Unit = { navigator.push(ScanlatorPreferenceScreen(state.manga.id)) }
+    // AK <--
 
     var layoutSize by remember { mutableStateOf(IntSize.Zero) }
     var fabSize by remember { mutableStateOf(IntSize.Zero) }
@@ -941,6 +988,11 @@ private fun MangaScreenLargeImpl(
                 onClickSourceSettings = onClickSourceSettingsClicked,
                 onClearManga = onClearManga,
                 onOpenMangaFolder = onOpenMangaFolder,
+                // AK -->
+                onClickScanlatorPriority = openScanlatorPriority.takeIf {
+                    showScanlatorPriority && showScanlatorPriorityInOverflow
+                },
+                // AK <--
                 onClickRelatedMangas = onRelatedMangasScreenClick.takeIf {
                     !expandRelatedMangas &&
                         showRelatedMangasInOverflow &&
@@ -976,6 +1028,9 @@ private fun MangaScreenLargeImpl(
                     onMarkPreviousAsReadClicked = onMarkPreviousAsReadClicked,
                     onDownloadChapter = onDownloadChapter,
                     onMultiDeleteClicked = onMultiDeleteClicked,
+                    // AK -->
+                    onBlacklistClicked = onBlacklistClicked,
+                    // AK <--
                     fillFraction = 0.5f,
                 )
             }
@@ -1203,6 +1258,14 @@ private fun MangaScreenLargeImpl(
                             }
                             // KMK <--
 
+                            // AK -->
+                            if (showScanlatorPriority && !showScanlatorPriorityInOverflow) {
+                                item(key = "scanlator-preference-${state.manga.id}") {
+                                    ScanlatorPriorityRow(state.manga.scanlatorPriority, openScanlatorPriority)
+                                }
+                            }
+                            // AK <--
+
                             item(
                                 key = MangaScreenItem.CHAPTER_HEADER,
                                 contentType = MangaScreenItem.CHAPTER_HEADER,
@@ -1249,6 +1312,9 @@ private fun SharedMangaBottomActionMenu(
     onMarkPreviousAsReadClicked: (Chapter) -> Unit,
     onDownloadChapter: ((List<ChapterList.Item>, ChapterDownloadAction) -> Unit)?,
     onMultiDeleteClicked: (List<Chapter>) -> Unit,
+    // AK -->
+    onBlacklistClicked: (List<Chapter>) -> Unit,
+    // AK <--
     fillFraction: Float,
     modifier: Modifier = Modifier,
 ) {
@@ -1280,8 +1346,52 @@ private fun SharedMangaBottomActionMenu(
         }.takeIf {
             selected.fastAny { it.downloadState == Download.State.DOWNLOADED }
         },
+        // AK -->
+        onBlacklistClicked = {
+            onBlacklistClicked(selected.fastMap { it.chapter })
+        },
+        // AK <--
     )
 }
+
+// AK -->
+/**
+ * The details page's entry to [ScanlatorPreferenceScreen]. It shows the first two names of the
+ * saved priority, or a description while none is saved.
+ */
+@Composable
+private fun ScanlatorPriorityRow(
+    scanlatorPriority: List<String>,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = MaterialTheme.padding.medium)
+            .padding(vertical = MaterialTheme.padding.small),
+    ) {
+        Text(
+            text = stringResource(KMR.strings.scanlator_priority),
+            style = MaterialTheme.typography.titleMedium,
+        )
+        Text(
+            text = if (scanlatorPriority.isEmpty()) {
+                stringResource(KMR.strings.scanlator_priority_description)
+            } else {
+                buildString {
+                    append(scanlatorPriority.take(2).joinToString(separator = ", "))
+                    val remaining = scanlatorPriority.size - 2
+                    if (remaining > 0) append(" +$remaining")
+                }
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+// AK <--
 
 private fun LazyListScope.sharedChapterItems(
     manga: Manga,

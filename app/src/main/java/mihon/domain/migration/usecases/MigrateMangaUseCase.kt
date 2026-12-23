@@ -16,6 +16,7 @@ import tachiyomi.domain.category.interactor.SetMangaCategories
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.interactor.UpdateChapter
 import tachiyomi.domain.chapter.model.toChapterUpdate
+import tachiyomi.domain.chapter.service.hundredths
 import tachiyomi.domain.history.interactor.GetHistory
 import tachiyomi.domain.history.interactor.UpsertHistory
 import tachiyomi.domain.history.model.HistoryUpdate
@@ -92,7 +93,7 @@ class MigrateMangaUseCase(
                     var updatedChapter = mangaChapter
                     if (updatedChapter.isRecognizedNumber) {
                         // AK --> With several copies of a chapter, the read one: the first may be unread
-                        val prevChapter = ReadingProgress.furthest(prevMangaChapters, updatedChapter.chapterNumber)
+                        val prevChapter = ReadingProgress.furthest(prevMangaChapters, updatedChapter.hundredths())
                         // AK <--
 
                         if (prevChapter != null) {
@@ -104,7 +105,7 @@ class MigrateMangaUseCase(
                                 dateFetch = prevChapter.dateFetch,
                                 // AK -->
                                 bookmark = prevMangaChapters
-                                    .any { it.bookmark && it.chapterNumber == prevChapter.chapterNumber },
+                                    .any { it.bookmark && it.hundredths() == prevChapter.hundredths() },
                                 // AK <--
                                 lastPageRead = prevChapter.lastPageRead,
                             )

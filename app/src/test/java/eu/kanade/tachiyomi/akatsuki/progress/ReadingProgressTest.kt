@@ -62,6 +62,16 @@ class ReadingProgressTest {
     }
 
     @Test
+    fun `a decimal number restored from a backup matches a fresh one`() {
+        fun restored(number: Double, read: Boolean) = chapter(number.toFloat().toDouble(), read)
+        val old = listOf(restored(10.1, read = true), restored(10.2, read = false), restored(11.0, read = true))
+
+        // 10.1 was skipped here although 12 is read; 10.2 was left unread in the old copy
+        marked(listOf(chapter(10.1), chapter(10.2), chapter(12.0, read = true)), old) shouldContainExactly listOf(10.1)
+        ReadingProgress.furthest(old, 1010)?.read shouldBe true
+    }
+
+    @Test
     fun `chapters without a number are never matched`() {
         marked(listOf(chapter(-1.0)), listOf(chapter(-1.0, read = true), chapter(5.0, read = true))).shouldBeEmpty()
         marked(chapters(1), listOf(chapter(-1.0, read = true))).shouldBeEmpty()
@@ -70,8 +80,8 @@ class ReadingProgressTest {
     @Test
     fun `of several copies of a chapter the read one counts, then the furthest`() {
         val copies = listOf(chapter(1.0, id = 1), chapter(1.0, id = 2, page = 9), chapter(1.0, read = true, id = 3))
-        ReadingProgress.furthest(copies, 1.0)?.id shouldBe 3
-        ReadingProgress.furthest(copies.dropLast(1), 1.0)?.id shouldBe 2
-        ReadingProgress.furthest(copies, 2.0) shouldBe null
+        ReadingProgress.furthest(copies, 100)?.id shouldBe 3
+        ReadingProgress.furthest(copies.dropLast(1), 100)?.id shouldBe 2
+        ReadingProgress.furthest(copies, 200) shouldBe null
     }
 }

@@ -44,6 +44,15 @@ Upstream workflows are held back because they would run with this repository's s
 with `.github/akatsuki/sync.sh --update-allowlist`, which rewrites `.akatsuki/workflow-allowlist`. Changes to our own
 workflows need the same step, or the next sync stops at them.
 
+### Database migrations
+
+`49.sqm` and `50.sqm` are ours, and installed apps have already run them. When Komikku adds a migration with a number
+we use, keep ours as it is and rename Komikku's to the next free number. If ours moved instead, installed apps would
+run it a second time, crash on the columns it already added, and never run Komikku's. If Komikku's migration recreates
+`libraryView` or `historyView`, make it create our versions. Check with `./gradlew verifySqlDelightMigration`.
+
+### How a release is built
+
 In this workflow the build never sees the signing key or a token that can write: Gradle runs in a read-only job, a
 separate job that runs no Gradle signs the APKs, and only the last job can publish. (Upstream's own build workflows
 do not work this way, which is one more reason to keep them disabled, below.)

@@ -1,4 +1,4 @@
--- AK --> Akatsuki: each series' chapter counts, stored (migration 49).
+-- AK --> Akatsuki: each series' chapter counts, stored (migrations 49 and 50).
 -- The library and history badges read them from here instead of counting every chapter on every query. They are
 -- computed in Kotlin by RefreshSeriesCounts with the same rules as the chapter list (countVisibleChapters), so the
 -- badges follow the list, smart scanlator merge and merged entries' dedupe included. A series is recounted when it is
@@ -63,6 +63,7 @@ CREATE TRIGGER series_counts_chapter_update AFTER UPDATE ON chapters
 WHEN new.read IS NOT old.read
     OR new.bookmark IS NOT old.bookmark
     OR new.chapter_number IS NOT old.chapter_number
+    OR new.name IS NOT old.name
     OR new.scanlator IS NOT old.scanlator
     OR new.url IS NOT old.url
     OR new.manga_id IS NOT old.manga_id

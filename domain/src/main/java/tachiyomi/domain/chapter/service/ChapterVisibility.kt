@@ -112,7 +112,24 @@ private fun mergeLeavesListAsIs(
 private const val HUNDREDTHS = 100L
 
 /** The chapter number in hundredths, the unit blacklist keys and the merge compare numbers in. */
-private fun Chapter.hundredths(): Long = Math.round(chapterNumber * HUNDREDTHS)
+fun Chapter.hundredths(): Long = Math.round(chapterNumber * HUNDREDTHS)
+
+private val VOLUME = Regex("""\bvol(?:ume)?[ .]{0,2}(\d+)""", RegexOption.IGNORE_CASE)
+private val SEASON = Regex("""\b(?:season[ .]{0,2}|s)(\d+)""", RegexOption.IGNORE_CASE)
+
+/**
+ * Whether the numbering starts over with a volume or season: one scanlator has the same number under two of them, as in
+ * "Vol.1 Ch.1" and "Vol.2 Ch.1". The number then doesn't say which chapter it is, so nothing may be merged by it.
+ */
+private fun List<Chapter>.numberingRestarts(): Boolean =
+    filter { it.chapterNumber > 0.0 }
+        .groupBy { it.scanlator?.trim() to it.hundredths() }
+        .values
+        .any { uploads ->
+            uploads.size > 1 && listOf(VOLUME, SEASON).any { label ->
+                uploads.mapNotNull { label.find(it.name)?.groupValues?.get(1)?.trimStart('0') }.distinct().size > 1
+            }
+        }
 
 /**
  * Finds the uploads that are parts of a split chapter, mapped to the whole chapter they stand for (in hundredths).
@@ -173,7 +190,7 @@ private const val TENTHS = 10L
  * Merging is per chapter *number*, not per scanlator, so a series where one group published 1-50
  * and another 51-100 keeps all of it - the primary wins the numbers it has and the other covers
  * the rest. Chapters with no usable number are never deduplicated, since there is nothing to
- * deduplicate them against.
+ * deduplicate them against. Neither is a series whose numbering starts over ([numberingRestarts]).
  *
  * [mergeEnabled] is the global user switch. Passing a non-empty [priority] alone does not force a
  * merge, so the toggle can always turn this off. It is passed in rather than read here because
@@ -206,7 +223,7 @@ fun List<Chapter>.applyScanlatorVisibility(
     } else {
         filterNot { it.id != alwaysVisibleChapterId && isChapterBlacklisted(it, blacklistedChapters) }
     }
-    if (!mergeEnabled) return visible.applyBookmarkFilter(chapterFlags, alwaysVisibleChapterId)
+    if (!mergeEnabled || numberingRestarts()) return visible.applyBookmarkFilter(chapterFlags, alwaysVisibleChapterId)
 
     val merged = visible.applyScanlatorPriority(
         priority = effectivePriority(visible, priority),
@@ -276,7 +293,7 @@ fun List<Chapter>.countVisibleChapters(
     mergeEnabled: Boolean,
 ): ChapterCounts {
     val visible = applyScanlatorVisibility(priority, blacklistedChapters, rangeRules, mergeEnabled)
-    if (!mergeEnabled) return visible.countEach()
+    if (!mergeEnabled || numberingRestarts()) return visible.countEach()
     val unitOf = mergeUnits(visible, priority, blacklistedChapters, rangeRules) ?: return visible.countEach()
     val units = visible.groupBy { unitOf.getValue(it.id) }.values
     return ChapterCounts(

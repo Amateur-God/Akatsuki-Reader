@@ -8,6 +8,7 @@ import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.model.ChapterUpdate
 import tachiyomi.domain.chapter.repository.ChapterRepository
+import tachiyomi.domain.chapter.service.hundredths
 import tachiyomi.domain.history.interactor.GetHistory
 import tachiyomi.domain.history.interactor.UpsertHistory
 import tachiyomi.domain.history.model.HistoryUpdate
@@ -97,25 +98,25 @@ class ReadingProgressRecovery(
         val toMark = ReadingProgress.chaptersToMarkRead(getChapters.await(manga.id), oldChapters)
         if (toMark.isEmpty()) return Outcome.NOTHING_TO_MARK
 
-        val bookmarked = oldChapters.filter { it.bookmark }.mapTo(HashSet()) { it.chapterNumber }
+        val bookmarked = oldChapters.filter { it.bookmark }.mapTo(HashSet()) { it.hundredths() }
         chapterRepository.updateAll(
             toMark.map {
-                ChapterUpdate(id = it.id, read = true, bookmark = it.bookmark || it.chapterNumber in bookmarked)
+                ChapterUpdate(id = it.id, read = true, bookmark = it.bookmark || it.hundredths() in bookmarked)
             },
         )
 
         val hasHistory = getHistory.await(manga.id).mapTo(HashSet()) { it.chapterId }
         val oldHistory = oldCopies.flatMap { getHistory.await(it.id) }.associateBy { it.chapterId }
         val historyByNumber = oldChapters
-            .mapNotNull { chapter -> oldHistory[chapter.id]?.let { chapter.chapterNumber to it } }
+            .mapNotNull { chapter -> oldHistory[chapter.id]?.let { chapter.hundredths() to it } }
             .groupBy({ it.first }, { it.second })
         upsertHistory.awaitAll(
             toMark
                 // One per chapter number, so reading time is not counted once per scanlator
-                .distinctBy { it.chapterNumber }
+                .distinctBy { it.hundredths() }
                 .filter { it.id !in hasHistory }
                 .mapNotNull { chapter ->
-                    val latest = historyByNumber[chapter.chapterNumber]
+                    val latest = historyByNumber[chapter.hundredths()]
                         ?.filter { it.readAt != null }
                         ?.maxByOrNull { it.readAt!! }
                         ?: return@mapNotNull null

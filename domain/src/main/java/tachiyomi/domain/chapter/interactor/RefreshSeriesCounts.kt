@@ -146,7 +146,7 @@ class RefreshSeriesCounts(
          * The version of the counting rules. Raise it whenever a change to the chapter list's rules can change a count,
          * and every series is recounted on the next start.
          */
-        const val RULES_VERSION = 1L
+        const val RULES_VERSION = 2L
 
         private const val BATCH = 50L
         private const val DEBOUNCE_MILLIS = 300L

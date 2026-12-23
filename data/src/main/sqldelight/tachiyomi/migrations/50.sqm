@@ -1,0 +1,22 @@
+-- AK --> Akatsuki: a renamed chapter can change its series' counts, since the volume and season are read from the name
+DROP TRIGGER series_counts_chapter_update;
+
+CREATE TRIGGER series_counts_chapter_update AFTER UPDATE ON chapters
+WHEN new.read IS NOT old.read
+    OR new.bookmark IS NOT old.bookmark
+    OR new.chapter_number IS NOT old.chapter_number
+    OR new.name IS NOT old.name
+    OR new.scanlator IS NOT old.scanlator
+    OR new.url IS NOT old.url
+    OR new.manga_id IS NOT old.manga_id
+    OR new.source_order IS NOT old.source_order
+    OR new.date_upload IS NOT old.date_upload
+    OR new.date_fetch IS NOT old.date_fetch
+BEGIN
+    INSERT INTO series_counts_dirty(manga_id) VALUES (new.manga_id) ON CONFLICT DO NOTHING;
+    INSERT INTO series_counts_dirty(manga_id) VALUES (old.manga_id) ON CONFLICT DO NOTHING;
+    INSERT INTO series_counts_dirty(manga_id)
+    SELECT merge_id FROM merged WHERE manga_id = new.manga_id OR manga_id = old.manga_id
+    ON CONFLICT DO NOTHING;
+END;
+-- AK <--

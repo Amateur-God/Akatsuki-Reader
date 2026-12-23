@@ -58,6 +58,24 @@ class ChapterVisibilityTest {
     }
 
     @Test
+    fun `a series whose numbering starts over is not merged`() {
+        fun merged(first: String, second: String): Pair<List<Long>, Long> {
+            val chapters = listOf(
+                chapter(1, 1.0, "GroupA").copy(name = first),
+                chapter(2, 1.0, "GroupA").copy(name = second),
+            )
+            return chapters.applyScanlatorVisibility(emptyList(), emptySet(), mergeEnabled = true).map { it.id } to
+                chapters.countVisibleChapters(emptyList(), emptySet(), mergeEnabled = true).total
+        }
+
+        merged("Vol.1 Ch.1", "Vol.2 Ch.1") shouldBe (listOf(1L, 2L) to 2L)
+        merged("S1 Ch.1", "Season 2 Ch.1") shouldBe (listOf(1L, 2L) to 2L)
+        // The same chapter uploaded again
+        merged("Vol.1 Ch.1", "Vol.01 Ch.1 v2") shouldBe (listOf(1L) to 1L)
+        merged("Ch.1", "Vol.2 Ch.1") shouldBe (listOf(1L) to 1L)
+    }
+
+    @Test
     fun `counts with the merge off count every upload left after the blacklist`() {
         val chapters = listOf(
             chapter(1, 1.0, "GroupA", read = true),

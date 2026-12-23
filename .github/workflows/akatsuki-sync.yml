@@ -119,7 +119,8 @@ jobs:
           git add -A .github && .github/akatsuki/sync.sh --update-allowlist
           git add .akatsuki && git commit -am 'Akatsuki: rebase onto upstream $TAG'
           git push --force-with-lease origin main
-          \`\`\`"
+          \`\`\`
+          If a database migration (.sqm) clashes, never renumber ours: see 'Database migrations' in AKATSUKI.md."
           # Always visible on the run page, even when the repository has Issues turned off (the default for forks).
           printf '## %s\n\n%s\n' "$title" "$body" >> "$GITHUB_STEP_SUMMARY"
           if [ "$(gh api "repos/$GITHUB_REPOSITORY" --jq .has_issues)" = "true" ]; then
@@ -217,8 +218,8 @@ jobs:
           -Pakatsuki.versionName=${{ steps.version.outputs.name }}
           -Pakatsuki.versionCode=${{ steps.version.outputs.code }}
 
-      - name: Unit tests
-        run: ./gradlew testReleaseUnitTest
+      - name: Unit tests and database migrations
+        run: ./gradlew testReleaseUnitTest verifySqlDelightMigration
 
       # Our changes since the previous release, and upstream's when the base moved
       - name: Write the release notes

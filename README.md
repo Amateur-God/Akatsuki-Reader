@@ -1,3 +1,6 @@
+<!-- AK -->
+> **This is Akatsuki Reader, a fork of Komikku.** Download it from [its own releases](https://github.com/Amateur-God/Akatsuki-Reader/releases/latest); [AKATSUKI.md](AKATSUKI.md) lists what it adds. Everything below is Komikku's own README, and its links go to Komikku.
+
 <div align="center">
 
 <a href="https://komikku-app.github.io">
